@@ -161,6 +161,9 @@ export default class SceneSystem {
         if (Config.ENGINE_MODE === "runtime") {
             this._initializeEntityScripts();
             this.game.scriptSystem.startAll();
+            if (this.game.camera && this.game.renderer?.gl) {
+                this.game.camera.update(0, world, this.game.renderer.gl.canvas);
+            }
             this.game.audioSystem.handleSceneTransition(world.entities);
             this.game.audioSystem.startSceneAutoplay(world);
 

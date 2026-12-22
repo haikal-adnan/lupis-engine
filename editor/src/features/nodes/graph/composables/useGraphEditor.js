@@ -126,13 +126,18 @@ export function useGraphEditor() {
 
   // Instantiates a blueprint template at target coordinates
   const addNodeFromTemplate = (template, position) => {
+    const defaultData = template.defaultData || {}
     const payload = {
       id: GenerateUUID(),
       type: template.type,
       dynamicMode: template.dynamicMode ?? 'none',
       name: template.label,
       position,
-      ...template.defaultData
+      ...defaultData,
+      settings: {
+        ...defaultData.settings,
+        description: defaultData.settings?.description ?? template.description ?? ''
+      }
     }
 
     store.addNodeToActive(payload)

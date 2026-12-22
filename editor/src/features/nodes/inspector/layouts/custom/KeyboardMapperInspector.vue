@@ -120,23 +120,54 @@ const triggerOptions = [
 
 const mappings = computed(() => props.node.data?.mappings || []);
 
+function normalizeKey(raw) {
+  const k = String(raw ?? '').trim().toLowerCase();
+  return k === '' && raw === ' ' ? 'space' : (k === ' ' ? 'space' : k);
+}
+
 function generateMappingCode(mappingList) {
+  const hasHoldThreshold = mappingList.some(m => (m.trigger || 'press') === 'hold' && Number(m.threshold) > 0);
   const lines = [
-    'context.onTick(() => {',
+    'context.onTick((dt) => {',
     '  const keyboard = context.input && context.input.keyboard;',
     '  if (!keyboard) return;'
   ];
 
+  if (hasHoldThreshold) {
+    lines.push('  if (!context.state.keyHoldTimers) context.state.keyHoldTimers = {};');
+    lines.push('  if (!context.state.keyHoldFired) context.state.keyHoldFired = {};');
+    lines.push('  const holdTimers = context.state.keyHoldTimers;');
+    lines.push('  const holdFired = context.state.keyHoldFired;');
+    lines.push("  const safeDtMs = (typeof dt === 'number' && !isNaN(dt) ? dt : 0) * 1000;");
+  }
+
+  mappingList.forEach((_, idx) => {
+    lines.push(`  outputs.onKey${idx} = false;`);
+  });
+
   mappingList.forEach((m, idx) => {
-    const k = (m.key || '').toLowerCase();
+    const k = normalizeKey(m.key).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    if (!k) return;
     const trigger = m.trigger || 'press';
-    const outPort = 'onKey' + idx;
+    const outPort = `onKey${idx}`;
     if (trigger === 'hold') {
-      lines.push("  if (keyboard.isDown('" + k + "')) { context.triggerFlow('" + outPort + "'); outputs." + outPort + " = true; }");
+      const threshold = Math.max(0, Number(m.threshold) || 0);
+      if (threshold > 0) {
+        const repeat = Boolean(m.repeat);
+        lines.push(`  if (keyboard.isDown('${k}')) {`);
+        lines.push(`    holdTimers['${outPort}'] = (holdTimers['${outPort}'] || 0) + safeDtMs;`);
+        lines.push(repeat
+          ? `    if (holdTimers['${outPort}'] >= ${threshold}) { holdTimers['${outPort}'] = 0; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`
+          : `    if (holdTimers['${outPort}'] >= ${threshold} && !holdFired['${outPort}']) { holdFired['${outPort}'] = true; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`
+        );
+        lines.push(`  } else { holdTimers['${outPort}'] = 0; holdFired['${outPort}'] = false; }`);
+      } else {
+        lines.push(`  if (keyboard.isDown('${k}')) { outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`);
+      }
     } else if (trigger === 'release') {
-      lines.push("  if (keyboard.isJustUp('" + k + "')) { context.triggerFlow('" + outPort + "'); outputs." + outPort + " = true; }");
+      lines.push(`  if (keyboard.isReleased('${k}')) { outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`);
     } else {
-      lines.push("  if (keyboard.isJustDown('" + k + "')) { context.triggerFlow('" + outPort + "'); outputs." + outPort + " = true; }");
+      lines.push(`  if (keyboard.isPressed('${k}')) { outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`);
     }
   });
 
@@ -156,6 +187,9 @@ function syncPorts(newMappings) {
   const validOutputIds = new Set(newOutputs.map(p => p.id));
   if (store.activeScript?.edges) {
     store.activeScript.edges = store.activeScript.edges.filter(edge => {
+      if (edge.target === props.node.id) {
+        return false;
+      }
       if (edge.source === props.node.id) {
         return validOutputIds.has(edge.sourceHandle);
       }
@@ -166,12 +200,14 @@ function syncPorts(newMappings) {
   const generatedCode = generateMappingCode(newMappings);
 
   store.updateNodeInActive(props.node.id, {
+    role: 'event',
+    inputs: [],
+    outputs: newOutputs,
     data: {
       ...props.node.data,
       mappings: newMappings,
       code: generatedCode
-    },
-    outputs: newOutputs
+    }
   });
 }
 
@@ -189,6 +225,22 @@ function addMapping() {
 function removeMapping(index) {
   const newList = [...mappings.value];
   newList.splice(index, 1);
+
+  if (store.activeScript?.edges) {
+    const removedHandle = `onKey${index}`;
+    store.activeScript.edges = store.activeScript.edges
+      .filter(edge => !(edge.source === props.node.id && edge.sourceHandle === removedHandle))
+      .map(edge => {
+        if (edge.source === props.node.id && String(edge.sourceHandle).startsWith('onKey')) {
+          const handleIdx = parseInt(String(edge.sourceHandle).replace('onKey', ''), 10);
+          if (!isNaN(handleIdx) && handleIdx > index) {
+            return { ...edge, sourceHandle: `onKey${handleIdx - 1}` };
+          }
+        }
+        return edge;
+      });
+  }
+
   syncPorts(newList);
 }
 

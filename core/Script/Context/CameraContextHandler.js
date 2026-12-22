@@ -13,7 +13,7 @@ export class CameraContextHandler {
       // Smoothly follows a target entity with lerp and offset
       follow: (targetEntity, speed, offset = { x: 0, y: 0 }) => {
         const effectiveSpeed = (typeof speed === 'number' && !isNaN(speed)) ? speed : (camera?.defaultLerp ?? camera?.lerp ?? 0.1);
-        camera?.setTarget(targetEntity, effectiveSpeed, offset);
+        camera?.setTarget(targetEntity, effectiveSpeed, offset, game?.world, game?.renderer?.gl?.canvas);
       },
 
       stopFollow: () => {
@@ -22,7 +22,7 @@ export class CameraContextHandler {
 
       setTarget: (targetEntity, speed, offset = { x: 0, y: 0 }) => {
         const effectiveSpeed = (typeof speed === 'number' && !isNaN(speed)) ? speed : (camera?.defaultLerp ?? camera?.lerp ?? 0.1);
-        camera?.setTarget(targetEntity, effectiveSpeed, offset);
+        camera?.setTarget(targetEntity, effectiveSpeed, offset, game?.world, game?.renderer?.gl?.canvas);
       },
 
       clearTarget: () => {

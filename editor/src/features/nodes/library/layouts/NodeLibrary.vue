@@ -173,13 +173,18 @@ const sidebarSearchResults = computed(() => {
 
 const handleAddNodeToCanvas = (template) => {
   const centerPos = getCenterPos();
+  const defaultData = template.defaultData || {};
   const newNodePayload = {
     id: GenerateUUID(),
     type: template.type,
     dynamicData: template.dynamicData ? JSON.parse(JSON.stringify(template.dynamicData)) : null,
     name: template.label,
     position: { x: centerPos.x - 100, y: centerPos.y - 50 },
-    ...template.defaultData
+    ...defaultData,
+    settings: {
+      ...defaultData.settings,
+      description: defaultData.settings?.description ?? template.description ?? ''
+    }
   };
 
   store.addNodeToActive(newNodePayload);

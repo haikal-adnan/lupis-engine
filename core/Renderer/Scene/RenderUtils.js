@@ -488,6 +488,27 @@ export default class RenderUtils {
         if (!s) return;
         const globalA = (s.opacity ?? 1) * currentOpacity;
 
+        if (globalA > 0 && s.lockToTransform) {
+            renderQueue.push({
+                type: "shape",
+                entityId,
+                transformData: trans,
+                shapeOptions: {
+                    type: "rectangle",
+                    isFilled: s.isFilled ?? true,
+                    color: s.color || "#0066FF",
+                    fillOpacity: (s.fillOpacity ?? 0.3) * globalA,
+                    outlineWidth: s.outlineWidth ?? 0,
+                    outlineColor: s.outlineColor || "#0066FF",
+                    outlineOpacity: (s.outlineOpacity ?? 1.0) * globalA,
+                    cornerRadius: 0,
+                    sides: 4,
+                    flipX, flipY
+                }
+            });
+            return;
+        }
+
         if (globalA > 0 && Array.isArray(s.elements) && s.elements.length > 0) {
             renderQueue.push({
                 type: "shape",

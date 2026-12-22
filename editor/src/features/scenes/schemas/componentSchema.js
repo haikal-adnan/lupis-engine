@@ -239,6 +239,7 @@ export const componentSchema = {
       outlineColor: inputData.outlineColor || "#0066FF",
       outlineOpacity: Number(inputData.outlineOpacity ?? 1),
       elements,
+      lockToTransform: Boolean(inputData.lockToTransform ?? false),
       enablePolygonCollision: Boolean(inputData.enablePolygonCollision ?? false),
       enableSegmentCollision: Boolean(inputData.enableSegmentCollision ?? false),
       enableCircleCollision: Boolean(inputData.enableCircleCollision ?? false),

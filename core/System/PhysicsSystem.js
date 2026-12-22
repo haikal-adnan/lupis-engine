@@ -272,7 +272,7 @@ export default class PhysicsSystem {
                 const col = other.components.Collider;
                 const shape = other.components.ShapeRenderer;
                 const hasCollider = col && col.data && col.data.some(c => c.enabled);
-                const hasShape = shape && (shape.enablePolygonCollision || shape.enableSegmentCollision || shape.enableCircleCollision);
+                const hasShape = shape && (shape.enablePolygonCollision || (!shape.lockToTransform && (shape.enableSegmentCollision || shape.enableCircleCollision)));
 
                 if (other.components.Tilemap && other.components.Tilemap.isSolid) {
                     const hitBounds = colliderSys._getTilemapHitBounds(sensor, other);

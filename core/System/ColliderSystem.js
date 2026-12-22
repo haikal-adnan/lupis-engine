@@ -677,7 +677,31 @@ export default class ColliderSystem {
         }
 
         const shapeComp = entity.components.ShapeRenderer;
-        if (shapeComp && shapeComp.elements) {
+        if (shapeComp && shapeComp.lockToTransform) {
+            if (shapeComp.enablePolygonCollision) {
+                const pX = t.pivotX ?? 0.5;
+                const pY = t.pivotY ?? 0.5;
+                const sX = entityW * scaleX;
+                const sY = entityH * scaleY;
+                const offsets = [
+                    [-pX, -pY],
+                    [1 - pX, -pY],
+                    [1 - pX, 1 - pY],
+                    [-pX, 1 - pY]
+                ];
+                boundsList.push({
+                    type: 'solid',
+                    vertices: offsets.map(([ox, oy]) => {
+                        const dx = ox * sX;
+                        const dy = oy * sY;
+                        return {
+                            x: t.x + (dx * cosT - dy * sinT),
+                            y: t.y + (dx * sinT + dy * cosT)
+                        };
+                    })
+                });
+            }
+        } else if (shapeComp && shapeComp.elements) {
             const enablePoly = Boolean(shapeComp.enablePolygonCollision);
             const enableSeg = Boolean(shapeComp.enableSegmentCollision);
             const enableCircle = Boolean(shapeComp.enableCircleCollision);

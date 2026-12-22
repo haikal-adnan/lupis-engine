@@ -261,7 +261,8 @@ export const useScriptStore = defineStore('script', {
         settings: {
           headerTitle: customLabel || blueprint.label || 'Node',
           headerColor: defaultData.settings?.headerColor || '#3b82f6',
-          ...defaultData.settings
+          ...defaultData.settings,
+          description: defaultData.settings?.description ?? blueprint.description ?? ''
         },
         inputs: defaultData.inputs,
         outputs: defaultData.outputs,

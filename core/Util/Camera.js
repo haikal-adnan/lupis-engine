@@ -17,7 +17,23 @@ export default class Camera {
         this.y = y;
     }
 
-    setTarget(entity, speed, offset = { x: 0, y: 0 }) {
+    _getTargetPosition() {
+        let tX = 0, tY = 0;
+        if (this.target.components && this.target.components.Transform) {
+            const transform = this.target.components.Transform;
+            tX = Number(transform.x) || 0;
+            tY = Number(transform.y) || 0;
+        } else if (typeof this.target.x === 'number' && typeof this.target.y === 'number') {
+            tX = this.target.x;
+            tY = this.target.y;
+        }
+        return {
+            x: tX + this.offset.x,
+            y: tY + this.offset.y
+        };
+    }
+
+    setTarget(entity, speed, offset = { x: 0, y: 0 }, world = null, canvas = null) {
         this.target = entity;
         if (typeof speed === 'number' && !isNaN(speed)) {
             this.lerp = speed;
@@ -28,7 +44,19 @@ export default class Camera {
             x: (offset && typeof offset.x === 'number') ? offset.x : 0,
             y: (offset && typeof offset.y === 'number') ? offset.y : 0
         };
-        this.isFirstFrameTracking = true; 
+
+        if (this.target && !this.target._isDestroyed) {
+            const desired = this._getTargetPosition();
+            this.x = desired.x;
+            this.y = desired.y;
+            this.isFirstFrameTracking = false;
+
+            if (world && canvas && world.settings?.worldBounds?.active) {
+                this._applyClamp(world.settings.worldBounds, canvas);
+            }
+        } else {
+            this.isFirstFrameTracking = true;
+        }
     }
 
     clearTarget() {
@@ -41,18 +69,7 @@ export default class Camera {
 
     update(dt, world, canvas) {
         if (this.target && !this.target._isDestroyed) {
-            let tX = 0, tY = 0;
-            if (this.target.components && this.target.components.Transform) {
-                const transform = this.target.components.Transform;
-                tX = Number(transform.x) || 0;
-                tY = Number(transform.y) || 0;
-            } else if (typeof this.target.x === 'number' && typeof this.target.y === 'number') {
-                tX = this.target.x;
-                tY = this.target.y;
-            }
-
-            const desiredX = tX + this.offset.x;
-            const desiredY = tY + this.offset.y;
+            const { x: desiredX, y: desiredY } = this._getTargetPosition();
 
             if (this.isFirstFrameTracking) {
                 this.x = desiredX;

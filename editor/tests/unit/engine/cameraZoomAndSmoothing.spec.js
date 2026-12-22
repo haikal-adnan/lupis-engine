@@ -56,6 +56,24 @@ describe('Camera Zoom & Smoothing System', () => {
             cam.update(0.016, null, null);
             expect(isNaN(cam.x)).toBe(false);
         });
+
+        it('snaps immediately on setTarget and applies worldBounds clamping before first update', () => {
+            const cam = new Camera(960, 540);
+            const target = { components: { Transform: { x: 50, y: 60 } } };
+            const canvas = { width: 800, height: 600 };
+            const world = {
+                settings: {
+                    worldBounds: { active: true, x1: 0, y1: 0, x2: 1000, y2: 1000 }
+                }
+            };
+
+            cam.setTarget(target, 0.1, { x: 10, y: 20 }, world, canvas);
+
+            // Clamped to half viewport (400, 300) immediately without waiting for update()
+            expect(cam.x).toBe(400);
+            expect(cam.y).toBe(300);
+            expect(cam.isFirstFrameTracking).toBe(false);
+        });
     });
 
     describe('CameraContextHandler Facade', () => {

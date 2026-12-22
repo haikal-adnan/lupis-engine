@@ -80,25 +80,30 @@ export default class Keyboard {
         this.meta = e.metaKey;
     }
 
+    _normalizeKey(k) {
+        const key = String(k).toLowerCase();
+        return key === " " ? "space" : key;
+    }
+
     isDown(k, contextEntity = null) {
         if (!k) return false;
         if (contextEntity && (contextEntity.active === false || contextEntity.visible === false)) return false;
         if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'keyboard')) return false;
-        return this.keys.has(String(k).toLowerCase());
+        return this.keys.has(this._normalizeKey(k));
     }
 
     isPressed(k, contextEntity = null) {
         if (!k) return false;
         if (contextEntity && (contextEntity.active === false || contextEntity.visible === false)) return false;
         if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'keyboard')) return false;
-        return this.pressed.has(String(k).toLowerCase());
+        return this.pressed.has(this._normalizeKey(k));
     }
 
     isReleased(k, contextEntity = null) {
         if (!k) return false;
         if (contextEntity && (contextEntity.active === false || contextEntity.visible === false)) return false;
         if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'keyboard')) return false;
-        return this.released.has(String(k).toLowerCase());
+        return this.released.has(this._normalizeKey(k));
     }
 
     getPressedKeys() {

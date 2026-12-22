@@ -10,94 +10,33 @@ export const BlueprintInput = {
       type: 'eventOnKey', 
       label: 'On Key Event', 
       description: 'Triggers execution outputs when mapped keyboard keys are pressed, held, or released.',
+      role: 'event',
       dynamicMode: 'keyboard',
       defaultData: { 
+        role: 'event',
         settings: { 
           headerTitle: 'On Key Event', 
           headerColor: '#C2185B', 
           category: 'Input & Controls' 
         },
-        inputs: [
-          { id: 'action', dataType: 'string', color: '#F48FB1', defaultValue: 'pressed' },
-          { id: 'key0', dataType: 'string', color: '#F48FB1', defaultValue: 'a' },
-          { id: 'key1', dataType: 'string', color: '#F48FB1', defaultValue: 'space' }
-        ],
+        inputs: [],
         outputs: [
-          { id: 'onKey0', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'onKey1', dataType: 'execution', color: '#FFFFFF' }
+          { id: 'onKey0', label: 'A (press)', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'onKey1', label: 'SPACE (press)', dataType: 'execution', color: '#FFFFFF' }
         ],
         data: {
-          values: {
-            action: 'pressed',
-            key0: 'a',
-            key1: 'space'
-          },
-          options: {
-            action: [
-              { label: 'Pressed (Just Down)', value: 'pressed' },
-              { label: 'Released (Just Up)', value: 'released' },
-              { label: 'Hold (Is Down)', value: 'hold' }
-            ]
-          },
+          mappings: [
+            { id: 'key_0', key: 'A', trigger: 'press', threshold: 0, repeat: false },
+            { id: 'key_1', key: 'SPACE', trigger: 'press', threshold: 0, repeat: false }
+          ],
           code: 
-`context.onTick(() => {
-  const keyboard = context.input.keyboard;
-  const action = inputs.action.toLowerCase();
-  const defaultK0 = inputs.key0;
-  const defaultK1 = inputs.key1;
+`context.onTick((dt) => {
+  const keyboard = context.input && context.input.keyboard;
+  if (!keyboard) return;
   outputs.onKey0 = false;
   outputs.onKey1 = false;
-
-  const keyKeys = Object.keys(inputs)
-    .filter(k => k.startsWith('key'))
-    .sort((a, b) => {
-      const idxA = parseInt(a.replace('key', ''), 10) || 0;
-      const idxB = parseInt(b.replace('key', ''), 10) || 0;
-      return idxA - idxB;
-    });
-
-  for (let i = 0; i < keyKeys.length; i++) {
-    const k = keyKeys[i];
-    const rawVal = inputs[k];
-    if (typeof rawVal !== 'string') continue;
-    const keyName = rawVal.trim().toLowerCase();
-    if (!keyName) continue;
-    const keyIdx = k.replace('key', '');
-    const outId = \`onKey\${keyIdx}\`;
-
-    let triggered = false;
-    if (action === 'pressed' && keyboard.isPressed(keyName)) {
-      triggered = true;
-    } else if (action === 'released' && keyboard.isReleased(keyName)) {
-      triggered = true;
-    } else if (action === 'hold' && keyboard.isDown(keyName)) {
-      triggered = true;
-    }
-
-    if (triggered) {
-      context.triggerFlow(outId);
-    }
-  }
-
-  const legacyRaw = (node.data && node.data.values && node.data.values.keys) || '';
-  if (typeof legacyRaw === 'string' && legacyRaw.length > 0) {
-    const legacyTokens = legacyRaw.split(',').map(t => t.trim().toLowerCase());
-    const activeOutputs = node.outputs || [];
-    activeOutputs.forEach((output, index) => {
-      const keyName = legacyTokens[index] || output.id.replace(/^on/, '').toLowerCase();
-      let triggered = false;
-      if (action === 'pressed' && keyboard.isPressed(keyName)) {
-        triggered = true;
-      } else if (action === 'released' && keyboard.isReleased(keyName)) {
-        triggered = true;
-      } else if (action === 'hold' && keyboard.isDown(keyName)) {
-        triggered = true;
-      }
-      if (triggered) {
-        context.triggerFlow(output.id);
-      }
-    });
-  }
+  if (keyboard.isPressed('a')) { outputs.onKey0 = true; context.triggerFlow('onKey0'); }
+  if (keyboard.isPressed('space')) { outputs.onKey1 = true; context.triggerFlow('onKey1'); }
 });
 return;`
         }

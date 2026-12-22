@@ -69,16 +69,24 @@
 
     <div class="pt-3 pb-1 border-t border-border mt-1">
       <PropertyRow label="Editor">
-        <BaseButton 
-          @click="openShapeEditor" 
-          :disabled="!!prefabId"
-          class="w-full h-9 text-xs gap-2 justify-center"
-          variant="outline" 
-          data-testid="shape-renderer-open-editor-btn"
-        >
-          <Pencil class="w-3.5 h-3.5 text-primary" />
-          <span>Open Shape Editor</span>
-        </BaseButton>
+        <div class="flex flex-col gap-2 w-full">
+          <BaseCheckbox 
+            v-model="lockToTransform" 
+            label="Lock to Transform" 
+            class="w-full"
+            data-testid="shape-renderer-lock-to-transform"
+          />
+          <BaseButton 
+            @click="openShapeEditor" 
+            :disabled="!!prefabId || lockToTransform"
+            class="w-full h-9 text-xs gap-2 justify-center"
+            variant="outline" 
+            data-testid="shape-renderer-open-editor-btn"
+          >
+            <Pencil class="w-3.5 h-3.5 text-primary" />
+            <span>Open Shape Editor</span>
+          </BaseButton>
+        </div>
       </PropertyRow>
     </div>
 
@@ -94,6 +102,7 @@
           />
           <BaseCheckbox 
             v-model="enableSegmentCollision" 
+            :disabled="lockToTransform"
             label="Segment Physics" 
             description="Enable edge collision for lines/segments"
             class="w-full"
@@ -101,6 +110,7 @@
           />
           <BaseCheckbox 
             v-model="enableCircleCollision" 
+            :disabled="lockToTransform"
             label="Circle Physics" 
             description="Enable circular collision for circles"
             class="w-full"
@@ -157,9 +167,21 @@ const outlineWidth = bindComponentProp('ShapeRenderer', 'outlineWidth');
 const outlineColor = bindComponentProp('ShapeRenderer', 'outlineColor');
 const rawOutlineOpacity = bindComponentProp('ShapeRenderer', 'outlineOpacity');
 
+const rawLockToTransform = bindComponentProp('ShapeRenderer', 'lockToTransform');
 const enablePolygonCollision = bindComponentProp('ShapeRenderer', 'enablePolygonCollision');
 const enableSegmentCollision = bindComponentProp('ShapeRenderer', 'enableSegmentCollision');
 const enableCircleCollision = bindComponentProp('ShapeRenderer', 'enableCircleCollision');
+
+const lockToTransform = computed({
+  get: () => Boolean(rawLockToTransform.value),
+  set: (val) => {
+    rawLockToTransform.value = val;
+    if (val) {
+      enableSegmentCollision.value = false;
+      enableCircleCollision.value = false;
+    }
+  }
+});
 
 const displayFillOpacity = computed({
   get: () => Math.round((rawFillOpacity.value ?? 0.3) * 100),
@@ -172,7 +194,7 @@ const displayOutlineOpacity = computed({
 });
 
 function openShapeEditor() {
-  if (prefabId.value) return;
+  if (prefabId.value || lockToTransform.value) return;
   const entity = selectedEntity.value;
   if (!entity) return;
 
