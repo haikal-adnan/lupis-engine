@@ -1,3 +1,5 @@
+import { DEFAULT_DT, INTENTIONAL_MOVE_SPEED, tickKnockback } from '../../System/PhysicsConstants.js';
+
 export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
   const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
   const inputs = isDirect ? (stateOrParams || {}) : (inputsOrContext || {});
@@ -8,7 +10,7 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
   const target = context.assert.exists(context.entity.get(targetId));
   const phys = target.components && target.components.Physics;
   const transform = target.components && target.components.Transform;
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!target._ai) {
     target._ai = {
@@ -22,9 +24,8 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
   }
   const ai = target._ai;
 
-  const isKnockedBack = Boolean(target._knockback && target._knockback.duration > 0);
+  const isKnockedBack = tickKnockback(target, dt);
   if (isKnockedBack) {
-    target._knockback.duration -= dt;
     if (phys) phys.movementState = 'hit';
     outputs.execOut = true;
     outputs.isChasing = Boolean(ai.isChasing);
@@ -180,7 +181,8 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
     phys.velocityX = moveVelX;
     phys.facingDirection = ai.facing;
     phys.movementState = movementState;
-    phys._isIntentionalMove = Math.abs(moveVelX) > 5;
+    phys._isIntentionalMove = Math.abs(moveVelX) > INTENTIONAL_MOVE_SPEED;
+    phys._skipDragX = moveVelX !== 0;
   } else if (context.collider && typeof context.collider.moveAndSlide === 'function') {
     context.collider.moveAndSlide(target, moveVelX * dt, 0);
   }

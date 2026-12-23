@@ -1,3 +1,10 @@
+import {
+  DEFAULT_DT,
+  DEFAULT_KNOCKBACK_DURATION,
+  DEFAULT_KNOCKBACK_NUDGE_X,
+  DEFAULT_KNOCKBACK_NUDGE_Y
+} from '../../System/PhysicsConstants.js';
+
 export function processPlatformerCombat(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
   const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
   const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
@@ -11,7 +18,7 @@ export function processPlatformerCombat(stateOrParams, inputsOrContext, outputsM
   const phys = target.components && target.components.Physics;
   const transform = target.components && target.components.Transform;
   const keyboard = context.input.keyboard;
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!target._combat) {
     target._combat = {
@@ -340,7 +347,7 @@ export function processPlatformerCombat(stateOrParams, inputsOrContext, outputsM
         }
 
         other._knockback = {
-          duration: 0.25,
+          duration: DEFAULT_KNOCKBACK_DURATION,
           velocityX: kbX,
           velocityY: kbY
         };
@@ -352,10 +359,12 @@ export function processPlatformerCombat(stateOrParams, inputsOrContext, outputsM
           other.components.Physics._isIntentionalMove = true;
         }
 
-        if (other.components && other.components.Transform) {
-          const nudgeX = (kbX > 0 ? 12 : -12);
+        const nudgeX = kbX > 0 ? DEFAULT_KNOCKBACK_NUDGE_X : -DEFAULT_KNOCKBACK_NUDGE_X;
+        if (context.collider && typeof context.collider.moveAndSlide === 'function') {
+          context.collider.moveAndSlide(other, nudgeX, DEFAULT_KNOCKBACK_NUDGE_Y);
+        } else if (other.components && other.components.Transform) {
           other.components.Transform.x += nudgeX;
-          other.components.Transform.y -= 6;
+          other.components.Transform.y += DEFAULT_KNOCKBACK_NUDGE_Y;
         }
 
         outputs.onHit = true;
@@ -427,7 +436,7 @@ export function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe,
   const animator = target.components && target.components.SpriteAnimator;
   const phys = target.components && target.components.Physics;
   const transform = target.components && target.components.Transform;
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!target._combat) {
     target._combat = {
@@ -649,7 +658,7 @@ export function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe,
         const kbY = knockbackY;
 
         player._knockback = {
-          duration: 0.25,
+          duration: DEFAULT_KNOCKBACK_DURATION,
           velocityX: kbX,
           velocityY: kbY
         };
@@ -661,10 +670,12 @@ export function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe,
           player.components.Physics._isIntentionalMove = true;
         }
 
-        if (player.components && player.components.Transform) {
-          const nudgeX = (kbX > 0 ? 12 : -12);
+        const nudgeX = kbX > 0 ? DEFAULT_KNOCKBACK_NUDGE_X : -DEFAULT_KNOCKBACK_NUDGE_X;
+        if (context.collider && typeof context.collider.moveAndSlide === 'function') {
+          context.collider.moveAndSlide(player, nudgeX, DEFAULT_KNOCKBACK_NUDGE_Y);
+        } else if (player.components && player.components.Transform) {
           player.components.Transform.x += nudgeX;
-          player.components.Transform.y -= 6;
+          player.components.Transform.y += DEFAULT_KNOCKBACK_NUDGE_Y;
         }
 
         outputs.onHit = true;

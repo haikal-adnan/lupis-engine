@@ -88,6 +88,67 @@
         />
       </PropertyRow>
 
+      <PropertyRow v-if="currentMotionMode !== 'topdown'" label="Max Fall Speed">
+        <BaseNumber 
+          v-model="maxFallSpeed" 
+          prefix="V" 
+          :min="0" 
+          :step="50" 
+          :precision="0" 
+          class="font-mono w-full" 
+          data-testid="physics-max-fall-speed-input"
+        />
+      </PropertyRow>
+
+      <PropertyRow v-if="currentMotionMode !== 'topdown'" label="Floor Snap (px)">
+        <BaseNumber 
+          v-model="floorSnapLength" 
+          prefix="F" 
+          :min="0" 
+          :step="1" 
+          :precision="1" 
+          class="font-mono w-full" 
+          data-testid="physics-floor-snap-input"
+        />
+      </PropertyRow>
+
+      <PropertyRow v-if="currentMotionMode !== 'topdown'" label="Step Height (px)">
+        <BaseNumber 
+          v-model="stepHeight" 
+          prefix="H" 
+          :min="0" 
+          :step="1" 
+          :precision="1" 
+          class="font-mono w-full" 
+          data-testid="physics-step-height-input"
+        />
+      </PropertyRow>
+
+      <PropertyRow v-if="currentMotionMode !== 'topdown'" label="Coyote Time (s)">
+        <BaseNumber 
+          v-model="coyoteTime" 
+          prefix="T" 
+          :min="0" 
+          :step="0.01" 
+          :precision="2" 
+          class="font-mono w-full" 
+          data-testid="physics-coyote-time-input"
+        />
+      </PropertyRow>
+
+      <PropertyRow v-if="currentMotionMode !== 'topdown'" label="Max Slope (°)">
+        <BaseNumber 
+          v-model="maxSlopeAngle" 
+          prefix="∠" 
+          :min="5" 
+          :max="89" 
+          :step="1" 
+          :precision="0" 
+          class="font-mono w-full" 
+          data-testid="physics-max-slope-input"
+        />
+      </PropertyRow>
+
       <div v-if="currentMotionMode === 'topdown'" class="px-1 text-[11px] text-muted-foreground/80 flex items-center gap-1.5 py-1">
         <Compass class="w-3.5 h-3.5 text-primary/70 shrink-0" />
         <span>Top-Down: Gravity is 0, full 2D planar damping.</span>
@@ -114,19 +175,6 @@
               :precision="1" 
               class="font-mono w-full" 
               data-testid="physics-slope-speed-input"
-            />
-          </PropertyRow>
-
-          <PropertyRow label="Max Slope (°)">
-            <BaseNumber 
-              v-model="maxSlopeAngle" 
-              prefix="∠" 
-              :min="5" 
-              :max="89" 
-              :step="1" 
-              :precision="0" 
-              class="font-mono w-full" 
-              data-testid="physics-max-slope-input"
             />
           </PropertyRow>
         </template>
@@ -176,6 +224,10 @@ const gravityScale = bindComponentProp('Physics', 'gravityScale')
 const alignToSlope = bindComponentProp('Physics', 'alignToSlope')
 const slopeAdaptSpeed = bindComponentProp('Physics', 'slopeAdaptSpeed')
 const maxSlopeAngle = bindComponentProp('Physics', 'maxSlopeAngle')
+const floorSnapLength = bindComponentProp('Physics', 'floorSnapLength')
+const stepHeight = bindComponentProp('Physics', 'stepHeight')
+const maxFallSpeed = bindComponentProp('Physics', 'maxFallSpeed')
+const coyoteTime = bindComponentProp('Physics', 'coyoteTime')
 
 const motionModeOptions = [
   { label: 'Platformer (Side-Scroll)', value: 'platformer' },

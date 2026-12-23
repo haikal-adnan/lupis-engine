@@ -1,4 +1,17 @@
 import RenderUtils from "../Renderer/Scene/RenderUtils.js";
+import {
+    DEFAULT_ENTITY_SIZE,
+    MIN_MOVE_DISTANCE,
+    SKIN_EPSILON,
+    MAX_SOLVER_ITERS,
+    DEFAULT_STEP_UP_HEIGHT,
+    ONE_WAY_COLLISION_BASE_TOLERANCE,
+    ONE_WAY_COLLISION_STEP_MARGIN,
+    IS_MOVING_UP_EPSILON,
+    DEFAULT_MIN_FLOOR_NORMAL_Y,
+    getMinFloorNormalY,
+    getAdaptiveStepSize
+} from "./PhysicsConstants.js";
 
 export default class ColliderSystem {
     constructor(game) {
@@ -39,11 +52,11 @@ export default class ColliderSystem {
             return null;
         }
 
-        const MAX_STEP_SIZE = 8;
-        const distance = Math.sqrt(dx*dx + dy*dy);
-        if (distance < 0.001) return null;
+        const maxStepSize = getAdaptiveStepSize(boundsList);
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < MIN_MOVE_DISTANCE) return null;
 
-        const steps = Math.ceil(distance / MAX_STEP_SIZE);
+        const steps = Math.ceil(distance / maxStepSize);
         const stepX = dx / steps;
         const stepY = dy / steps;
         
@@ -62,39 +75,11 @@ export default class ColliderSystem {
         return hasCollision ? finalHits : null;
     }
 
-    _normalizeStuck(entity) {
-        if (!this._findCollision(entity, 'solid')) return false;
-
-        const t = entity.components.Transform;
-        const maxNudge = 12; 
-        const origX = t.x;
-        const origY = t.y;
-
-        const directions = [
-            { dx: 0, dy: -1 },
-            { dx: -1, dy: 0 },
-            { dx: 1, dy: 0 },
-            { dx: 0, dy: 1 }
-        ];
-
-        for (let step = 1; step <= maxNudge; step++) {
-            for (let dir of directions) {
-                t.x = origX + (dir.dx * step);
-                t.y = origY + (dir.dy * step);
-                
-                if (!this._findCollision(entity, 'solid')) return true;
-            }
-        }
-
-        t.x = origX;
-        t.y = origY;
-        return false;
-    }
-
     _moveSingleStep(entity, dx, dy) {
         const transform = entity.components.Transform;
         const startX = transform.x;
         const startY = transform.y;
+        const minFloorNormalY = getMinFloorNormalY(entity.components?.Physics);
 
         this._currentStepDx = dx;
         this._currentStepDy = dy;
@@ -105,25 +90,23 @@ export default class ColliderSystem {
         transform.y += dy;
 
         let iter = 0;
-        let maxIters = 4;
         let hasCollision = false;
 
-        while (iter < maxIters) {
+        while (iter < MAX_SOLVER_ITERS) {
             const collision = this._findCollision(entity, 'solid');
             if (!collision) break;
 
             hasCollision = true;
-            const mtv = this._resolveOverlap(entity, collision);
+            const mtv = this._resolveOverlap(entity, collision, minFloorNormalY);
 
             if (mtv && mtv.axis) {
                 hits.normals.push(mtv.axis);
-                // Any surface with upward-pointing normal (ny < -0.25, up to ~75 deg slope) is a floor (hits.y), NOT a wall!
-                if (mtv.axis.y < -0.25) {
+                if (mtv.axis.y < minFloorNormalY) {
                     hits.y = collision;
-                } else if (mtv.axis.y > 0.25) {
-                    hits.y = collision; // Ceiling
+                } else if (mtv.axis.y > -minFloorNormalY) {
+                    hits.y = collision;
                 } else {
-                    hits.x = collision; // True wall
+                    hits.x = collision;
                 }
             } else {
                 break;
@@ -131,53 +114,48 @@ export default class ColliderSystem {
             iter++;
         }
 
-        // Auto Step-Climb for small lips, seams, and rough segment joints (<= 8px)
-        if (hits.x && Math.abs(dx) > 0.001) {
-            const stepUpHeight = 8;
+        const phys = entity.components?.Physics;
+        const stepUpHeight = (phys && typeof phys.stepHeight === 'number')
+            ? Math.max(0, phys.stepHeight)
+            : DEFAULT_STEP_UP_HEIGHT;
+        if (hits.x && Math.abs(dx) > MIN_MOVE_DISTANCE && phys && phys.isGrounded && stepUpHeight > 0) {
             const blockedX = transform.x;
             const blockedY = transform.y;
 
-            // Test if we can step up over this obstacle
             transform.x = startX;
             transform.y = startY - stepUpHeight;
 
-            // Only attempt if headspace is clear (no ceiling immediately above)
             if (!this._findCollision(entity, 'solid')) {
-                // Move forward at the elevated height
                 transform.x += dx;
                 
                 let wallBlocked = false;
                 const colHigh = this._findCollision(entity, 'solid');
                 if (colHigh) {
-                    const mtvHigh = this._resolveOverlap(entity, colHigh);
-                    if (mtvHigh && Math.abs(mtvHigh.axis?.x || 0) > 0.6) {
-                        wallBlocked = true; // True wall, not a small step
+                    const mtvHigh = this._resolveOverlap(entity, colHigh, minFloorNormalY);
+                    if (mtvHigh && mtvHigh.axis && mtvHigh.axis.y >= minFloorNormalY) {
+                        wallBlocked = true;
                     }
                 }
 
                 if (!wallBlocked) {
-                    // Step back down to ground
                     transform.y += stepUpHeight;
                     let groundHit = null;
                     let it = 0;
-                    while (it < 4) {
+                    while (it < MAX_SOLVER_ITERS) {
                         const colDown = this._findCollision(entity, 'solid');
                         if (!colDown) break;
                         groundHit = colDown;
-                        this._resolveOverlap(entity, colDown);
+                        this._resolveOverlap(entity, colDown, minFloorNormalY);
                         it++;
                     }
 
-                    // Stepped over successfully!
                     hits.x = null;
                     if (groundHit) hits.y = groundHit;
                 } else {
-                    // Restore blocked state
                     transform.x = blockedX;
                     transform.y = blockedY;
                 }
             } else {
-                // Restore blocked state
                 transform.x = blockedX;
                 transform.y = blockedY;
             }
@@ -282,8 +260,8 @@ export default class ColliderSystem {
                     const fallbackBound = {
                         x: oT.x,
                         y: oT.y,
-                        w: (oT.width || 32) * Math.abs(oT.scaleX ?? 1),
-                        h: (oT.height || 32) * Math.abs(oT.scaleY ?? 1),
+                        w: (oT.width || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleX ?? 1),
+                        h: (oT.height || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleY ?? 1),
                         rotation: (oT.rotation || 0) * (Math.PI / 180),
                         pivotX: oT.pivotX ?? 0.5,
                         pivotY: oT.pivotY ?? 0.5,
@@ -327,8 +305,8 @@ export default class ColliderSystem {
         const tm = tilemapEntity?.components?.Tilemap;
         if (!tm || !tm.data) return null;
 
-        const tileW = Number(tm.width || tm.tileWidth) || 32;
-        const tileH = Number(tm.height || tm.tileHeight) || 32;
+        const tileW = Number(tm.width || tm.tileWidth) || DEFAULT_ENTITY_SIZE;
+        const tileH = Number(tm.height || tm.tileHeight) || DEFAULT_ENTITY_SIZE;
         if (tileW <= 0 || tileH <= 0) return null;
 
         const tf = RenderUtils ? RenderUtils.getGlobalTransform(tilemapEntity, this.game?.world) : (tilemapEntity.components?.Transform || { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 });
@@ -441,14 +419,14 @@ export default class ColliderSystem {
         if (boundsAList.length === 0) return null;
 
         const currentId = entity.id || entity._id;
-        const currentName = entity.scriptId || currentId;
         const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
 
         const oneWayTag = entity._oneWayTag || entity.components?.Physics?._oneWayTag;
         const isDropping = Boolean((entity._dropThroughTimer > 0) || (entity.components?.Physics?._dropThroughTimer > 0));
         const phys = entity.components?.Physics;
-        const isMovingUp = Boolean((phys && phys.velocityY < -0.01) || (this._currentStepDy !== undefined && this._currentStepDy < -0.001));
+        const minFloorNormalY = getMinFloorNormalY(phys);
+        const isMovingUp = Boolean((phys && phys.velocityY < IS_MOVING_UP_EPSILON) || (this._currentStepDy !== undefined && this._currentStepDy < -MIN_MOVE_DISTANCE));
 
         let currFeetY = -Infinity;
         const solidBoundsA = boundsAList.filter(b => b.type === 'solid');
@@ -465,7 +443,6 @@ export default class ColliderSystem {
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
             const otherId = other.id || other._id;
-            const otherName = other.scriptId || otherId;
             
             if (otherId === currentId) continue;
             if (other.active === false) continue;
@@ -499,16 +476,15 @@ export default class ColliderSystem {
                         if (isOneWay) {
                             const tbCorners = this._getObbCorners(hitBounds);
                             const platformTopY = Math.min(...tbCorners.map(c => c.y));
-                            const tolerance = Math.max(6, Math.abs(stepDy) + 2);
+                            const tolerance = Math.max(ONE_WAY_COLLISION_BASE_TOLERANCE, Math.abs(stepDy) + ONE_WAY_COLLISION_STEP_MARGIN);
                             if (prevFeetY > platformTopY + tolerance) {
                                 continue;
                             }
-                            const intersect = this._obbIntersect(bA, hitBounds);
-                            if (!intersect || (intersect.axis && intersect.axis.y >= -0.25)) {
+                            const intersect = this._obbIntersect(bA, hitBounds, minFloorNormalY);
+                            if (!intersect || (intersect.axis && intersect.axis.y >= minFloorNormalY)) {
                                 continue;
                             }
                         }
-                        console.log(`[ColliderSystem] Collision (Tilemap${isOneWay ? ' One-Way' : ''}): '${currentName}' collided with '${otherName}'`);
                         return other;
                     }
                 }
@@ -520,20 +496,19 @@ export default class ColliderSystem {
                     if (requiredType !== null && bA.type !== requiredType) continue;
                     for (let bB of boundsBList) {
                         if (requiredType !== null && bB.type !== requiredType) continue;
-                        if (this._obbIntersect(bA, bB)) {
+                        const intersect = this._obbIntersect(bA, bB, minFloorNormalY);
+                        if (intersect) {
                             if (isOneWay) {
                                 const bBCorners = this._getObbCorners(bB);
                                 const platformTopY = Math.min(...bBCorners.map(c => c.y));
-                                const tolerance = Math.max(6, Math.abs(stepDy) + 2);
+                                const tolerance = Math.max(ONE_WAY_COLLISION_BASE_TOLERANCE, Math.abs(stepDy) + ONE_WAY_COLLISION_STEP_MARGIN);
                                 if (prevFeetY > platformTopY + tolerance) {
                                     continue;
                                 }
-                                const intersect = this._obbIntersect(bA, bB);
-                                if (!intersect || (intersect.axis && intersect.axis.y >= -0.25)) {
+                                if (intersect.axis && intersect.axis.y >= minFloorNormalY) {
                                     continue;
                                 }
                             }
-                            console.log(`[ColliderSystem] Collision detected${isOneWay ? ' (One-Way)' : ''}: '${currentName}' (${currentId}) <---> '${otherName}' (${otherId})`);
                             return other;
                         }
                     }
@@ -549,14 +524,12 @@ export default class ColliderSystem {
         if (boundsAList.length === 0) return results;
 
         const currentId = entity.id || entity._id;
-        const currentName = entity.scriptId || currentId;
         const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
 
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
             const otherId = other.id || other._id;
-            const otherName = other.scriptId || otherId;
 
             if (otherId === currentId) continue;
             if (other.active === false) continue;
@@ -600,7 +573,6 @@ export default class ColliderSystem {
             }
 
             if (collided) {
-                console.log(`[ColliderSystem] Overlap/Collision Found: '${currentName}' collided with '${otherName}'`);
                 results.push(other);
             }
         }
@@ -612,15 +584,15 @@ export default class ColliderSystem {
         if (!t) return [];
 
         const boundsList = [];
-        const isFlippedX = Boolean(t.flipX || (entity.components?.Physics?.facingDirection === 'left'));
+        const isFlippedX = Boolean(t.flipX);
         const scaleX = (t.scaleX ?? 1) * (t.flipX ? -1 : 1);
         const scaleY = (t.scaleY ?? 1) * (t.flipY ? -1 : 1);
         const tRotRad = (t.rotation || 0) * (Math.PI / 180) * (isFlippedX ? -1 : 1);
         const cosT = Math.cos(tRotRad);
         const sinT = Math.sin(tRotRad);
 
-        const entityW = t.width || 32;
-        const entityH = t.height || 32;
+        const entityW = t.width || DEFAULT_ENTITY_SIZE;
+        const entityH = t.height || DEFAULT_ENTITY_SIZE;
 
         const colliderComp = entity.components.Collider;
         if (colliderComp && Array.isArray(colliderComp.data)) {
@@ -782,7 +754,7 @@ export default class ColliderSystem {
         return boundsList;
     }
 
-    _obbIntersect(a, b) {
+    _obbIntersect(a, b, minFloorNormalY = DEFAULT_MIN_FLOOR_NORMAL_Y) {
         const isCircleA = a.shapeType === 'circle';
         const isCircleB = b.shapeType === 'circle';
 
@@ -816,7 +788,7 @@ export default class ColliderSystem {
             let nx = -sy / slen;
             let ny = sx / slen;
             if (ny > 0) { nx = -nx; ny = -ny; }
-            if (ny < -0.2) {
+            if (ny < minFloorNormalY) {
                 segmentFloorNormal = { x: nx, y: ny };
             }
         }
@@ -856,7 +828,7 @@ export default class ColliderSystem {
             if (pA.max <= pB.min || pB.max <= pA.min) return false;
             
             // Ghost collision prevention: Floor segments must never select horizontal wall axes (|axis.y| < 0.2)
-            if (segmentFloorNormal && Math.abs(axis.y) < 0.2) {
+            if (segmentFloorNormal && Math.abs(axis.y) < Math.abs(minFloorNormalY)) {
                 continue;
             }
 
@@ -1024,7 +996,7 @@ export default class ColliderSystem {
         return axes;
     }
 
-    _resolveOverlap(entity, other) {
+    _resolveOverlap(entity, other, minFloorNormalY = getMinFloorNormalY(entity.components?.Physics)) {
         const t = entity.components.Transform;
         const boundsAList = this.getBounds(entity).filter(b => b.type === 'solid');
         
@@ -1034,12 +1006,12 @@ export default class ColliderSystem {
             if (other.components.Tilemap && Boolean(other.components.Tilemap.isSolid)) {
                 let hitBounds = this._getTilemapHitBounds(bA, other);
                 if (hitBounds) {
-                    mtv = this._obbIntersect(bA, hitBounds);
+                    mtv = this._obbIntersect(bA, hitBounds, minFloorNormalY);
                 }
             } else {
                 const boundsBList = this.getBounds(other).filter(b => b.type === 'solid');
                 for (let bB of boundsBList) {
-                    let res = this._obbIntersect(bA, bB);
+                    let res = this._obbIntersect(bA, bB, minFloorNormalY);
                     if (res) {
                         mtv = res;
                         break;
@@ -1056,25 +1028,22 @@ export default class ColliderSystem {
 
         if (isOneWay) {
             const isDropping = Boolean((entity._dropThroughTimer > 0) || (entity.components?.Physics?._dropThroughTimer > 0));
-            const isMovingUp = Boolean((entity.components?.Physics?.velocityY < -0.01) || (this._currentStepDy !== undefined && this._currentStepDy < -0.001));
+            const isMovingUp = Boolean((entity.components?.Physics?.velocityY < IS_MOVING_UP_EPSILON) || (this._currentStepDy !== undefined && this._currentStepDy < -MIN_MOVE_DISTANCE));
             if (isDropping || isMovingUp) {
                 return null;
             }
-            // One-way platforms only act as floors (pushing up), never walls or ceilings
-            if (mtv.axis.y >= -0.25) {
+            if (mtv.axis.y >= minFloorNormalY) {
                 return null;
             }
         }
 
-        // Walkable floor or slope: normal points upward (axis.y < -0.25, up to ~75 deg)
-        // Resolve purely vertically so horizontal walking velocity is never pushed backwards uphill!
-        if (mtv.axis.y < -0.25) {
-            const verticalPush = -(mtv.overlap + 0.005) / Math.abs(mtv.axis.y);
-            const clampedPushY = Math.max(-24, Math.min(0, verticalPush));
+        if (mtv.axis.y < minFloorNormalY) {
+            const verticalPush = -(mtv.overlap + SKIN_EPSILON) / Math.abs(mtv.axis.y);
+            const clampedPushY = Math.min(0, verticalPush);
             if (Number.isFinite(clampedPushY)) t.y += clampedPushY;
         } else {
-            const pushX = (Number(mtv.axis.x) || 0) * (mtv.overlap + 0.005);
-            const pushY = (Number(mtv.axis.y) || 0) * (mtv.overlap + 0.005);
+            const pushX = (Number(mtv.axis.x) || 0) * (mtv.overlap + SKIN_EPSILON);
+            const pushY = (Number(mtv.axis.y) || 0) * (mtv.overlap + SKIN_EPSILON);
             if (Number.isFinite(pushX)) t.x += pushX;
             if (Number.isFinite(pushY)) t.y += pushY;
         }

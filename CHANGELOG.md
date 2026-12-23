@@ -8,13 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `experiment/box2d/` directory archiving the Box2D physics experiment (WASM assets, runtime integration, unit tests, and `tracked-changes.patch`).
+- `core/System/PhysicsConstants.js` centralizing native physics and collision constants and shared helpers (`getMinFloorNormalY`, `getAdaptiveStepSize`, `tickKnockback`).
+- Universal `Physics` component fields in `componentSchema.js` and `EditorPhysics.vue`: `maxFallSpeed`, `floorSnapLength`, `stepHeight`, and `coyoteTime` (with `Max Slope (°)` shown independently of `alignToSlope`).
+- Runtime transform interpolation using `entity._prevTransform` and `alpha` in `WorldRenderer.js` for root entities with enabled `Physics`.
+
 ### Changed
 - Pre-fill `settings.description` on newly added nodes (and on `Reset Node`) using the blueprint's default `description` as an instance-only copy, so editing one node's description does not affect the blueprint or other node instances.
 - Convert `On Key Event` (`eventOnKey`) to an `event`-only node with no input ports, driven by `data.mappings` (Key Mapping Config) and synced with `KeyboardMapperInspector`.
+- Make native physics `dt`-independent: exponential drag damping with per-tick `_skipDragX`/`_skipDragY` for active controllers and `applyKnockback`, half-step gravity (velocity Verlet), exponential slope angle lerp, and `dt`-scaled `applyKnockback` friction decay in `BlueprintPhysics.js`.
+- Generalize native physics and collision: respect `phys.type` (`static`/`kinematic`/`dynamic`), decouple `floorSnapLength` and slope tangent projection from `alignToSlope`, compute ground sensor inset from capsule chord geometry, gate `stepHeight` behind `isGrounded`, separate jump `_coyoteTimer` from animation `_groundedGraceTimer`, use adaptive sub-stepping (`getAdaptiveStepSize`), unify slope thresholds via `getMinFloorNormalY(phys)`, and update runtime loop order in `Game.js` to `scriptSystem` → `physicsSystem` → `animatorSystem`.
+- Clarify `worldBounds` description in `SettingsTabPhysics.vue` as camera viewport limits.
 
 ### Fixed
 - **Camera Follow first-frame flicker**: Snap camera position immediately (and apply `worldBounds` clamping when `world` and `canvas` are available) in `Camera.setTarget()`, and sync the camera once after `scriptSystem.startAll()` in `SceneSystem.loadScene()` so the first rendered frame does not flash at the default scene camera position.
 - **KeyboardMapperInspector & Keyboard**: Replace nonexistent `isJustDown`/`isJustUp` calls with `isPressed`/`isReleased`, implement `hold` `threshold` (ms) and `repeat` behavior, preserve/shift output edges properly on mapping removal, clear legacy input ports on sync, and normalize `' '` to `'space'` in `Keyboard.isDown`/`isPressed`/`isReleased`.
+- **ColliderSystem**: Remove hot-loop `console.log` calls, dead `_normalizeStuck`, duplicate one-way `_obbIntersect` checks, and static `-24` vertical slope push clamp; base X-flip strictly on `Transform.flipX` instead of `facingDirection`.
+- **Physics & Toolkit helpers**: Use solid collider bounds instead of a `2×2` `Transform` sensor for one-way tilemap drop-through early-exit, route `dropNudge` and combat knockback nudges through `moveAndSlide`, centralize `_knockback.duration` decrement via `tickKnockback`, and change `dt` fallbacks from `0.016` to `1 / 60`.
+- **Metroidvania example**: Update `player.Physics` in `examples/Metroidvania.zip` from `maxSlopeAngle: 5` / `slopeAdaptSpeed: 232` to `60` / `12`.
 
 ## [0.1.1] - 2026-12-23
 

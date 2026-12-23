@@ -56,7 +56,7 @@ if (phys && phys.isFrozen) {
 
 const velX = Number(inputs.velocityX) || 0;
 const velY = Number(inputs.velocityY) || 0;
-const dt = Number(context.dt || context.deltaTime || 0.016);
+const dt = Number(context.dt || context.deltaTime || (1 / 60));
 const hasPhysics = Boolean(phys && phys.enabled);
 
 if (hasPhysics) {
@@ -453,6 +453,8 @@ if (phys) {
   phys.velocityX = forceX;
   phys.velocityY = forceY;
   phys._knockbackActive = true;
+  phys._skipDragX = true;
+  phys._skipDragY = true;
 }
 
 outputs.isKnocked = true;
@@ -473,14 +475,17 @@ context.state.isKnocked = true;
 if (typeof context.onTick === 'function') {
   context.onTick((dt) => {
     if (!context.state.isKnocked) return;
-    const deltaSec = typeof dt === 'number' ? dt : Number(context.dt || 0.016);
+    const deltaSec = typeof dt === 'number' ? dt : Number(context.dt || (1 / 60));
+    const decay = Math.pow(Math.max(0, Math.min(1, friction)), deltaSec * 60);
     context.state.knockbackRemaining -= deltaSec;
-    context.state.knockbackVx *= friction;
-    context.state.knockbackVy *= friction;
+    context.state.knockbackVx *= decay;
+    context.state.knockbackVy *= decay;
 
     if (phys) {
       phys.velocityX = context.state.knockbackVx;
       phys.velocityY = context.state.knockbackVy;
+      phys._skipDragX = true;
+      phys._skipDragY = true;
     }
 
     if (context.state.knockbackRemaining <= 0) {

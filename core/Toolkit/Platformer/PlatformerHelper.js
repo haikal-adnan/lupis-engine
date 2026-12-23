@@ -1,3 +1,13 @@
+import {
+  DEFAULT_DT,
+  DROP_THROUGH_DURATION,
+  DEFAULT_DROP_PUSH_VELOCITY,
+  INTENTIONAL_MOVE_SPEED,
+  MOVEMENT_WALK_MAX_SPEED,
+  IS_MOVING_UP_VELOCITY,
+  tickKnockback
+} from '../../System/PhysicsConstants.js';
+
 function isEntityOneWay(entity, oneWayTag) {
   if (!entity || !oneWayTag) return false;
   if (entity.components?.Tilemap?.isOneWay || entity.components?.Tilemap?.oneWay) return true;
@@ -86,7 +96,7 @@ export function processPlatformerController(stateOrParams, inputsOrContext, outp
   target._oneWayTag = oneWayTag;
   if (phys) phys._oneWayTag = oneWayTag;
 
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!context.game || !context.game.physicsSystem) {
     if (typeof target._dropThroughTimer === 'number' && target._dropThroughTimer > 0) {
@@ -113,10 +123,7 @@ export function processPlatformerController(stateOrParams, inputsOrContext, outp
   const combatState = target._combat;
   const isCombatAttacking = Boolean(combatState && combatState.isAttacking);
 
-  const isKnockedBack = Boolean(target._knockback && target._knockback.duration > 0);
-  if (isKnockedBack) {
-    target._knockback.duration -= dt;
-  }
+  const isKnockedBack = tickKnockback(target, dt);
 
   let moveDirX = 0;
   if (!isCombatAttacking && !isKnockedBack && keyboard) {
@@ -134,29 +141,34 @@ export function processPlatformerController(stateOrParams, inputsOrContext, outp
 
   const onOneWay = isGrounded && isStandingOnOneWayPlatform(target, oneWayTag, context);
   const wantsDrop = (isDownPressed && isJumpTriggered) || (isDownTriggered && keyboard && keyboard.isDown(keyJump));
+  const canJump = isGrounded || Boolean(phys && phys._coyoteTimer > 0);
 
   if (onOneWay && wantsDrop) {
-    const dropDuration = 0.25;
+    const dropDuration = DROP_THROUGH_DURATION;
     target._dropThroughTimer = dropDuration;
     target._dropThroughEntity = phys ? phys.groundEntity : null;
     if (phys) {
       phys._dropThroughTimer = dropDuration;
       phys._dropThroughEntity = phys.groundEntity;
-      phys.velocityY = Math.max(120, (phys.velocityY || 0) + 120);
+      phys.velocityY = Math.max(DEFAULT_DROP_PUSH_VELOCITY, (phys.velocityY || 0) + DEFAULT_DROP_PUSH_VELOCITY);
       phys.isGrounded = false;
       phys.isGroundedOnOneWay = false;
       phys.groundEntity = null;
+      phys._coyoteTimer = 0;
     }
-    if (target.components && target.components.Transform) {
+    if (context.collider && typeof context.collider.moveAndSlide === 'function') {
+      context.collider.moveAndSlide(target, 0, dropNudge);
+    } else if (target.components && target.components.Transform) {
       target.components.Transform.y += dropNudge;
     }
     didDrop = true;
     outputs.onDrop = true;
-  } else if (isGrounded && isJumpTriggered) {
+  } else if (canJump && isJumpTriggered) {
     if (phys) {
       phys.velocityY = -Math.abs(jumpForce);
       phys.isGrounded = false;
       phys.isGroundedOnOneWay = false;
+      phys._coyoteTimer = 0;
     }
     didJump = true;
     outputs.onJump = true;
@@ -165,7 +177,8 @@ export function processPlatformerController(stateOrParams, inputsOrContext, outp
   if (phys) {
     if (!isKnockedBack) {
       phys.velocityX = moveDirX * speed;
-      phys._isIntentionalMove = Math.abs(phys.velocityX) > 10;
+      phys._isIntentionalMove = Math.abs(phys.velocityX) > INTENTIONAL_MOVE_SPEED;
+      phys._skipDragX = moveDirX !== 0;
     }
     if (moveDirX > 0) {
       phys.facingDirection = 'right';
@@ -309,11 +322,6 @@ export function processPlatformerAnimator(stateOrParams, inputsOrContext, output
   const isEntityHit = Boolean(target._isHit || (target._hit && target._hit.duration > 0));
   const isHitMoveState = (moveState === 'hit');
   let isHit = isHitInput || isKnockedBack || isEntityHit || isHitMoveState;
-
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
-  if (isKnockedBack && !target._ai && (!phys || phys._isIntentionalMove === undefined)) {
-    target._knockback.duration -= dt;
-  }
 
   if (!isHit && pState.lastState === 'hit' && hitCfg) {
     const currentClipId = animator.currentClip || pState.lastClip;
@@ -462,15 +470,15 @@ export function processPlatformerAnimator(stateOrParams, inputsOrContext, output
       const vy = Number(phys.velocityY) || 0;
       const vx = Number(phys.velocityX) || 0;
       if (!isGrounded) {
-        if (vy < -10) moveState = 'jump';
-        else if (vy > 10) moveState = 'fall';
+        if (vy < IS_MOVING_UP_VELOCITY) moveState = 'jump';
+        else if (vy > -IS_MOVING_UP_VELOCITY) moveState = 'fall';
         else moveState = 'jump';
       } else {
         const speed = Math.abs(vx);
-        if (speed > 10) {
+        if (speed > INTENTIONAL_MOVE_SPEED) {
           if (phys && phys.movementState === 'walk' && walkCfg) moveState = 'walk';
           else if (walkCfg && !runCfg) moveState = 'walk';
-          else if (walkCfg && runCfg && speed < 100) moveState = 'walk';
+          else if (walkCfg && runCfg && speed < MOVEMENT_WALK_MAX_SPEED) moveState = 'walk';
           else moveState = 'run';
         } else {
           moveState = 'idle';

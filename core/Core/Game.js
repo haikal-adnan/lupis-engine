@@ -242,10 +242,9 @@ export default class Game {
             
             this.audioSystem.update();
 
-            this.animatorSystem.update(dt);
             this.scriptSystem.update(dt);
-            
             this.physicsSystem.update(dt);
+            this.animatorSystem.update(dt);
 
             if (this.camera && this.renderer && this.renderer.gl) {
                 this.camera.update(this.isPaused ? 0 : dt, this.world, this.renderer.gl.canvas);
