@@ -12,17 +12,131 @@
         </div>
       </div>
 
-      <!-- Callout for Execution Flow -->
-      <div 
-        v-if="edgeDataType === 'execution'" 
-        class="p-2 bg-secondary/20 border border-border rounded text-[11px] text-muted-foreground leading-tight space-y-1"
-        data-testid="node-inspector-edge-execution-callout"
-      >
-        <p class="font-medium text-foreground">Execution Flow</p>
-        <p class="text-[10px] opacity-90">
-          Execution connections manage logic flow order and do not support value modifiers.
-        </p>
-      </div>
+      <!-- Execution Flow Rules -->
+      <template v-if="edgeDataType === 'execution'">
+        <PropertyRow label="Flow Rule" data-testid="node-inspector-edge-flow-rule-row">
+          <BaseSelect
+            :model-value="selectedEdge.modifier?.type || 'none'"
+            :options="executionRuleOptions"
+            @update:model-value="updateExecutionRuleType"
+            data-testid="node-inspector-edge-flow-rule-select"
+          />
+        </PropertyRow>
+
+        <template v-if="needsExecutionCondition">
+          <PropertyRow label="Variable" data-testid="node-inspector-edge-flow-variable-row">
+            <template #actions>
+              <span
+                v-if="!selectedEdge.modifier?.variableId"
+                class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter"
+                data-testid="node-inspector-edge-flow-variable-not-set"
+              >
+                NOT SET
+              </span>
+            </template>
+
+            <div
+              class="rounded-md"
+              :class="{ 'ring-1 ring-red-500/30': !selectedEdge.modifier?.variableId }"
+            >
+              <VariableSelect
+                :model-value="selectedEdge.modifier?.variableId || ''"
+                :filter-by-type="isNumericOperator"
+                :data-type="isNumericOperator ? 'number' : ''"
+                @update:model-value="updateConditionVariable"
+                data-testid="node-inspector-edge-flow-variable-select"
+              />
+            </div>
+          </PropertyRow>
+
+          <PropertyRow label="Operator" data-testid="node-inspector-edge-flow-operator-row">
+            <BaseSelect
+              :model-value="selectedEdge.modifier?.operator || '=='"
+              :options="conditionOperatorOptions"
+              @update:model-value="updateConditionOperator"
+              data-testid="node-inspector-edge-flow-operator-select"
+            />
+          </PropertyRow>
+
+          <PropertyRow label="Value" data-testid="node-inspector-edge-flow-value-row">
+            <template #actions>
+              <span
+                v-if="conditionValueMode === 'variable' && !selectedEdge.modifier?.valueVariableId"
+                class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter"
+                data-testid="node-inspector-edge-flow-value-not-set"
+              >
+                NOT SET
+              </span>
+            </template>
+
+            <div
+              class="flex items-start gap-1.5 w-full rounded-md"
+              :class="{ 'ring-1 ring-red-500/30': conditionValueMode === 'variable' && !selectedEdge.modifier?.valueVariableId }"
+            >
+              <IconButton
+                @click="toggleConditionValueMode"
+                :active="conditionValueMode === 'variable'"
+                :tooltip="conditionValueMode === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                class="shrink-0"
+                data-testid="node-inspector-edge-flow-value-mode-toggle"
+              >
+                <Variable v-if="conditionValueMode === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                <Edit3 v-else class="w-3.5 h-3.5" />
+              </IconButton>
+
+              <div v-if="conditionValueMode === 'variable'" class="flex-1 min-w-0">
+                <VariableSelect
+                  :model-value="selectedEdge.modifier?.valueVariableId || ''"
+                  :filter-by-type="Boolean(effectiveConditionFilterType)"
+                  :data-type="effectiveConditionFilterType"
+                  @update:model-value="updateConditionValueVariable"
+                  data-testid="node-inspector-edge-flow-value-variable"
+                />
+              </div>
+
+              <div v-else class="flex-1 min-w-0">
+                <BaseSelect
+                  v-if="conditionVarType === 'boolean'"
+                  :model-value="Boolean(selectedEdge.modifier?.value)"
+                  :options="booleanOptions"
+                  @update:model-value="updateConditionValue"
+                  data-testid="node-inspector-edge-flow-value-boolean"
+                />
+                <BaseNumber
+                  v-else-if="conditionVarType === 'number'"
+                  :model-value="selectedEdge.modifier?.value ?? 0"
+                  @update:model-value="updateConditionValue"
+                  class="font-mono w-full"
+                  data-testid="node-inspector-edge-flow-value-number"
+                />
+                <BaseInput
+                  v-else
+                  :model-value="selectedEdge.modifier?.value ?? ''"
+                  @update:model-value="updateConditionValue"
+                  placeholder="Enter value..."
+                  class="w-full"
+                  data-testid="node-inspector-edge-flow-value-text"
+                />
+              </div>
+            </div>
+          </PropertyRow>
+        </template>
+
+        <PropertyRow
+          v-if="selectedEdge.modifier?.type === 'delay' || selectedEdge.modifier?.type === 'cooldown'"
+          label="Duration (s)"
+          data-testid="node-inspector-edge-flow-duration-row"
+        >
+          <BaseNumber
+            :model-value="selectedEdge.modifier?.duration ?? 0.5"
+            :min="0"
+            :step="0.1"
+            @update:model-value="updateFlowDuration"
+            class="font-mono w-full"
+            data-testid="node-inspector-edge-flow-duration-input"
+          />
+        </PropertyRow>
+      </template>
 
       <!-- Callout for Collection -->
       <div 
@@ -85,9 +199,11 @@
 
 <script setup>
 import { computed } from 'vue';
-import { GitCommit, Trash2 } from 'lucide-vue-next';
+import { GitCommit, Trash2, Variable, Edit3 } from 'lucide-vue-next';
 import { useScriptStore } from '@scripts/scripts.js';
+import { useProjectStore } from '@projects/projects.js';
 import { useScriptHistory } from '@historys/historys.js';
+import { VariableSelect } from '@nodes/nodes.js';
 import { 
   PropertySection, 
   PropertyRow, 
@@ -98,6 +214,7 @@ import {
 } from '@components/components.js';
 
 const scriptStore = useScriptStore();
+const projectStore = useProjectStore();
 const scriptHistory = useScriptHistory();
 
 const selectedEdge = computed(() => {
@@ -234,6 +351,201 @@ const isNumberModifier = computed(() => {
 });
 
 const valueInputLabel = computed(() => 'Operand Value');
+
+const executionRuleOptions = [
+  { label: 'None (Pass Through)', value: 'none' },
+  { label: 'Condition', value: 'condition' },
+  { label: 'Delay (Seconds)', value: 'delay' },
+  { label: 'Cooldown (Seconds)', value: 'cooldown' }
+];
+
+const booleanOptions = [
+  { label: 'True', value: true },
+  { label: 'False', value: false }
+];
+
+const needsExecutionCondition = computed(() => {
+  return selectedEdge.value?.modifier?.type === 'condition';
+});
+
+const conditionValueMode = computed(() => selectedEdge.value?.modifier?.valueMode || 'input');
+
+const NUMERIC_OPERATORS = ['>', '<', '>=', '<='];
+
+function findVariableById(varId) {
+  if (!varId) return null;
+  const locals = scriptStore.activeScript?.localVariables || [];
+  const globals = projectStore.activeProject?.globalVariables || [];
+  return [...locals, ...globals].find(v => v.id === varId) || null;
+}
+
+function normalizeConditionVarType(rawType) {
+  const norm = String(rawType || '').toLowerCase();
+  if (['boolean', 'bool'].includes(norm)) return 'boolean';
+  if (['number', 'int', 'float'].includes(norm)) return 'number';
+  if (norm === 'any') return 'any';
+  return 'string';
+}
+
+const isNumericOperator = computed(() => {
+  return NUMERIC_OPERATORS.includes(selectedEdge.value?.modifier?.operator);
+});
+
+const selectedConditionVariable = computed(() => {
+  return findVariableById(selectedEdge.value?.modifier?.variableId);
+});
+
+const effectiveConditionFilterType = computed(() => {
+  if (isNumericOperator.value) return 'number';
+  if (!selectedConditionVariable.value) return '';
+  const t = normalizeConditionVarType(selectedConditionVariable.value.type);
+  return t === 'any' ? '' : t;
+});
+
+const conditionVarType = computed(() => {
+  if (isNumericOperator.value) return 'number';
+  const t = normalizeConditionVarType(selectedConditionVariable.value?.type);
+  return t === 'any' ? 'string' : t;
+});
+
+const conditionOperatorOptions = computed(() => {
+  const base = [
+    { label: 'Equal (==)', value: '==' },
+    { label: 'Not Equal (!=)', value: '!=' }
+  ];
+  const leftType = selectedConditionVariable.value
+    ? normalizeConditionVarType(selectedConditionVariable.value.type)
+    : 'any';
+  if (leftType === 'number' || leftType === 'any') {
+    return [
+      ...base,
+      { label: 'Greater (>)', value: '>' },
+      { label: 'Less (<)', value: '<' },
+      { label: 'Greater or Equal (>=)', value: '>=' },
+      { label: 'Less or Equal (<=)', value: '<=' }
+    ];
+  }
+  return base;
+});
+
+function commitEdgeModifier(newModifier) {
+  if (!selectedEdge.value) return;
+  const oldModifier = selectedEdge.value.modifier ? { ...selectedEdge.value.modifier } : null;
+  scriptHistory.recordEdgeModifierChange(selectedEdge.value.id, oldModifier, newModifier);
+  scriptStore.updateEdgeModifier(selectedEdge.value.id, newModifier);
+}
+
+function getDefaultValueForVarType(type) {
+  const norm = String(type || 'string').toLowerCase();
+  if (['boolean', 'bool'].includes(norm)) return true;
+  if (['number', 'int', 'float'].includes(norm)) return 0;
+  return '';
+}
+
+function updateExecutionRuleType(type) {
+  if (type === 'condition') {
+    commitEdgeModifier({
+      type: 'condition',
+      variableId: '',
+      operator: '==',
+      valueMode: 'input',
+      value: '',
+      valueVariableId: ''
+    });
+  } else if (type === 'delay') {
+    commitEdgeModifier({ type: 'delay', duration: 1 });
+  } else if (type === 'cooldown') {
+    commitEdgeModifier({ type: 'cooldown', duration: 0.5 });
+  } else {
+    commitEdgeModifier({ type: 'none' });
+  }
+}
+
+function updateConditionVariable(variableId) {
+  const mod = selectedEdge.value?.modifier || {};
+  const targetVar = findVariableById(variableId);
+  const normType = targetVar ? normalizeConditionVarType(targetVar.type) : 'any';
+  const nextOp = (normType === 'number' || normType === 'any')
+    ? (mod.operator || '==')
+    : (NUMERIC_OPERATORS.includes(mod.operator) ? '==' : (mod.operator || '=='));
+
+  let nextValueVarId = mod.valueVariableId || '';
+  const rightVar = findVariableById(nextValueVarId);
+  if (rightVar && targetVar && normType !== 'any') {
+    const rightType = normalizeConditionVarType(rightVar.type);
+    if (rightType !== 'any' && rightType !== normType) {
+      nextValueVarId = '';
+    }
+  }
+
+  commitEdgeModifier({
+    type: 'condition',
+    variableId: variableId || '',
+    operator: nextOp,
+    valueMode: mod.valueMode || 'input',
+    value: getDefaultValueForVarType(normType === 'any' ? 'string' : normType),
+    valueVariableId: nextValueVarId
+  });
+}
+
+function updateConditionOperator(operator) {
+  const mod = selectedEdge.value?.modifier || {};
+  const wantsNumber = NUMERIC_OPERATORS.includes(operator);
+  let nextVarId = mod.variableId || '';
+  let nextValueVarId = mod.valueVariableId || '';
+  let nextValue = mod.value;
+
+  if (wantsNumber) {
+    const leftVar = findVariableById(nextVarId);
+    if (leftVar) {
+      const leftType = normalizeConditionVarType(leftVar.type);
+      if (leftType !== 'number' && leftType !== 'any') {
+        nextVarId = '';
+      }
+    }
+    const rightVar = findVariableById(nextValueVarId);
+    if (rightVar) {
+      const rightType = normalizeConditionVarType(rightVar.type);
+      if (rightType !== 'number' && rightType !== 'any') {
+        nextValueVarId = '';
+      }
+    }
+    if (typeof nextValue !== 'number') {
+      const parsed = Number(nextValue);
+      nextValue = nextValue !== '' && nextValue !== null && !isNaN(parsed) ? parsed : 0;
+    }
+  }
+
+  commitEdgeModifier({
+    ...mod,
+    operator,
+    variableId: nextVarId,
+    valueVariableId: nextValueVarId,
+    value: nextValue
+  });
+}
+
+function toggleConditionValueMode() {
+  const mod = selectedEdge.value?.modifier || {};
+  const nextMode = conditionValueMode.value === 'variable' ? 'input' : 'variable';
+  commitEdgeModifier({ ...mod, valueMode: nextMode });
+}
+
+function updateConditionValueVariable(valueVariableId) {
+  const mod = selectedEdge.value?.modifier || {};
+  commitEdgeModifier({ ...mod, valueMode: 'variable', valueVariableId: valueVariableId || '' });
+}
+
+function updateConditionValue(value) {
+  const mod = selectedEdge.value?.modifier || {};
+  commitEdgeModifier({ ...mod, value });
+}
+
+function updateFlowDuration(duration) {
+  const mod = selectedEdge.value?.modifier || {};
+  const num = Number(duration);
+  commitEdgeModifier({ ...mod, duration: isNaN(num) || num < 0 ? 0 : num });
+}
 
 function updateModifierType(type) {
   if (!selectedEdge.value) return;

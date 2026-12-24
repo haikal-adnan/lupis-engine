@@ -28,6 +28,8 @@ export default class ScriptRunner {
         this._registeredEvents = [];
         this._customTickListeners = new Map();
         this._execInTickListeners = new Map();
+        this._edgeDelays = [];
+        this._edgeCooldowns = new Map();
         this._nodeStates = new Map();
         this.nodeOutputs = new Map();
 
@@ -57,8 +59,10 @@ export default class ScriptRunner {
                 this.flowIndex.set(flowKey, []);
             }
             this.flowIndex.get(flowKey).push({
+                edgeId: edge.id,
                 targetNodeId: edge.target,
-                targetPortId: edge.targetHandle
+                targetPortId: edge.targetHandle,
+                modifier: edge.modifier || null
             });
 
             this.dataIndex.set(dataKey, {
@@ -245,6 +249,10 @@ export default class ScriptRunner {
         if (this._execInTickListeners) {
             this._execInTickListeners.clear();
         }
+        this._edgeDelays = [];
+        if (this._edgeCooldowns) {
+            this._edgeCooldowns.clear();
+        }
 
         this.nodeMap.forEach(node => {
             const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
@@ -309,37 +317,113 @@ export default class ScriptRunner {
         }
     }
 
+    _evaluateEdgeCondition(modifier) {
+        if (!modifier?.variableId) return false;
+        const left = this.getVariable(modifier.variableId);
+        let right = modifier.value;
+        if (modifier.valueMode === 'variable') {
+            if (!modifier.valueVariableId) return false;
+            right = this.getVariable(modifier.valueVariableId);
+        }
+        const op = modifier.operator || '==';
+
+        if (typeof left === 'boolean' || typeof right === 'boolean') {
+            const toBool = (v) => (v === true || v === 'true' ? true : (v === false || v === 'false' ? false : null));
+            const lb = toBool(left);
+            const rb = toBool(right);
+            if (lb === null || rb === null) return op === '!=';
+            if (op === '==') return lb === rb;
+            if (op === '!=') return lb !== rb;
+            return false;
+        }
+
+        switch (op) {
+            case '==': return left == right;
+            case '!=': return left != right;
+            case '>':  return Number(left) > Number(right);
+            case '<':  return Number(left) < Number(right);
+            case '>=': return Number(left) >= Number(right);
+            case '<=': return Number(left) <= Number(right);
+            default:   return false;
+        }
+    }
+
+    _reportNodeError(nodeId, err) {
+        if (err instanceof ScriptAssertionError || err?.name === 'ScriptAssertionError') {
+            return;
+        }
+        const node = this.nodeMap.get(nodeId);
+        const meta = this.getContextMetadata(node || { id: nodeId });
+        const errMsg = err?.message || String(err);
+        const formattedMessage = `${meta.prefix} ${errMsg}`;
+
+        if (this.game && this.game.events) {
+            this.game.events.emit('console:error', {
+                type: 'error',
+                time: Date.now(),
+                message: formattedMessage,
+                source: 'ScriptRunner',
+                context: {
+                    scene: meta.scene,
+                    entityScriptId: meta.entityScriptId,
+                    script: meta.script,
+                    node: meta.node
+                }
+            });
+        }
+        console.error(`[ScriptRunner Update Error] Node '${meta.node}' (script: '${this.scriptId}'):`, err);
+    }
+
     _runTickListeners(listeners, dt) {
         if (!listeners) return;
         listeners.forEach((callback, nodeId) => {
             try {
                 callback(dt);
             } catch (err) {
-                if (err instanceof ScriptAssertionError || err?.name === 'ScriptAssertionError') {
-                    return;
-                }
-                const node = this.nodeMap.get(nodeId);
-                const meta = this.getContextMetadata(node || { id: nodeId });
-                const errMsg = err?.message || String(err);
-                const formattedMessage = `${meta.prefix} ${errMsg}`;
-
-                if (this.game && this.game.events) {
-                    this.game.events.emit('console:error', {
-                        type: 'error',
-                        time: Date.now(),
-                        message: formattedMessage,
-                        source: 'ScriptRunner',
-                        context: {
-                            scene: meta.scene,
-                            entityScriptId: meta.entityScriptId,
-                            script: meta.script,
-                            node: meta.node
-                        }
-                    });
-                }
-                console.error(`[ScriptRunner Update Error] Node '${meta.node}' (script: '${this.scriptId}'):`, err);
+                this._reportNodeError(nodeId, err);
             }
         });
+    }
+
+    _updateEdgeTimers(dt) {
+        const delta = Number(dt) || 0;
+
+        if (this._edgeCooldowns && this._edgeCooldowns.size > 0) {
+            this._edgeCooldowns.forEach((remaining, edgeId) => {
+                const next = remaining - delta;
+                if (next <= 0) {
+                    this._edgeCooldowns.delete(edgeId);
+                } else {
+                    this._edgeCooldowns.set(edgeId, next);
+                }
+            });
+        }
+
+        if (this._edgeDelays && this._edgeDelays.length > 0) {
+            const ready = [];
+            const pending = [];
+            for (let i = 0; i < this._edgeDelays.length; i++) {
+                const entry = this._edgeDelays[i];
+                entry.remaining -= delta;
+                if (entry.remaining <= 0) {
+                    ready.push(entry);
+                } else {
+                    pending.push(entry);
+                }
+            }
+            this._edgeDelays = pending;
+
+            for (let i = 0; i < ready.length; i++) {
+                const { targetNodeId, targetPortId } = ready[i];
+                const targetNode = this.nodeMap.get(targetNodeId);
+                if (!targetNode) continue;
+                try {
+                    this._executeNodeLogic(targetNode, targetPortId);
+                } catch (err) {
+                    this._reportNodeError(targetNodeId, err);
+                }
+            }
+        }
     }
 
     // Executes frame-dependent tick listeners registered via context.onTick and execIn triggers
@@ -351,6 +435,7 @@ export default class ScriptRunner {
 
         this._runTickListeners(this._customTickListeners, dt);
         this._runTickListeners(this._execInTickListeners, dt);
+        this._updateEdgeTimers(dt);
     }
 
     // Resolves current input port values from wires, bound variables, or defaults
@@ -463,8 +548,37 @@ export default class ScriptRunner {
         this._flowDepth++;
         this._flowStepsInFrame++;
         try {
+            // Snapshot condition states before any target node mutates variables
+            const conditionResults = new Array(targets.length);
             for (let i = 0; i < targets.length; i++) {
-                const { targetNodeId, targetPortId } = targets[i];
+                const mod = targets[i].modifier;
+                if (mod?.type === 'condition') {
+                    conditionResults[i] = this._evaluateEdgeCondition(mod);
+                }
+            }
+
+            for (let i = 0; i < targets.length; i++) {
+                const { edgeId, targetNodeId, targetPortId, modifier } = targets[i];
+                const modType = modifier?.type || 'none';
+
+                if (modType === 'condition' && !conditionResults[i]) continue;
+
+                if (modType === 'delay') {
+                    const duration = Math.max(0, Number(modifier.duration) || 0);
+                    if (duration > 0) {
+                        this._edgeDelays.push({ edgeId, targetNodeId, targetPortId, remaining: duration });
+                        continue;
+                    }
+                }
+
+                if (modType === 'cooldown') {
+                    const duration = Math.max(0, Number(modifier.duration) || 0);
+                    if ((this._edgeCooldowns.get(edgeId) || 0) > 0) continue;
+                    if (duration > 0) {
+                        this._edgeCooldowns.set(edgeId, duration);
+                    }
+                }
+
                 const targetNode = this.nodeMap.get(targetNodeId);
                 if (targetNode) {
                     this._executeNodeLogic(targetNode, targetPortId);
@@ -613,6 +727,10 @@ export default class ScriptRunner {
         }
         if (this._execInTickListeners) {
             this._execInTickListeners.clear();
+        }
+        this._edgeDelays = [];
+        if (this._edgeCooldowns) {
+            this._edgeCooldowns.clear();
         }
         this._compiledFunctions.clear();
         this.localVariables.clear();

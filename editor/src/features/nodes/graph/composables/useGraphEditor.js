@@ -2,6 +2,7 @@
 
 import { ref, shallowReactive, computed, nextTick } from 'vue'
 import { useScriptStore } from '@scripts/scripts.js'
+import { useProjectStore } from '@projects/projects.js'
 import { storeToRefs } from 'pinia'
 import { GenerateUUID } from '@utils/utils.js'
 import { usePopAlert } from '@composables/composables.js'
@@ -54,6 +55,7 @@ let cachedRect = null
 export function useGraphEditor() {
   const panelRef = ref(null)
   const store = useScriptStore()
+  const projectStore = useProjectStore()
   const { showPop } = usePopAlert()
   const scriptHistory = useScriptHistory()
   
@@ -653,6 +655,14 @@ export function useGraphEditor() {
     return { path: getPathD(p1, p2), center }
   }
 
+  const resolveVariableName = (varId) => {
+    if (!varId) return '?'
+    const locals = activeScript.value?.localVariables || []
+    const globals = projectStore.activeProject?.globalVariables || []
+    const found = [...locals, ...globals].find(v => v.id === varId)
+    return found?.name || 'var'
+  }
+
   const getModifierBadgeText = (modifier) => {
     if (!modifier || !modifier.type || modifier.type === 'none') return ''
     const val = modifier.value ?? ''
@@ -669,6 +679,15 @@ export function useGraphEditor() {
       case 'uppercase': return `AA`
       case 'lowercase': return `aa`
       case 'trim': return `trim`
+      case 'condition': {
+        if (!modifier.variableId) return '?'
+        const rhs = modifier.valueMode === 'variable'
+          ? resolveVariableName(modifier.valueVariableId)
+          : val
+        return `${resolveVariableName(modifier.variableId)} ${modifier.operator || '=='} ${rhs}`
+      }
+      case 'delay': return `delay ${modifier.duration ?? 0}s`
+      case 'cooldown': return `cd ${modifier.duration ?? 0}s`
       default: return modifier.type.toUpperCase()
     }
   }

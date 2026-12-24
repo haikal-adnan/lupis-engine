@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Execution wire modifiers in `NodeEdge.vue`, `useGraphEditor.js`, and `ScriptRunner.js`: `Condition` (variable comparison with direct/variable binding for the second operand, two-way `number` operator filtering, `NOT SET` indicators, strict boolean comparison, and condition snapshots in `executeFlow`), `Delay` (`_edgeDelays`), and `Cooldown` (`_edgeCooldowns`) driven by `dt` in `update(dt)` with cleanup on `destroy()`, plus canvas badges (`<var> <op> <value/var>`, `delay Xs`, `cd Xs`).
+- Visual `Exec In` trigger indicator in `GraphNode.vue` (`tick`, `scene`, `sig:<name>`, dimmed pin when auto-triggered, and red highlight on `sig:?` when unset).
 - `Exec In` trigger section in `NodePanel.vue` for all nodes with an `execIn` port (`Wire (Manual)`, `On Tick`, `On Scene Start`, `On Signal`), including conditional `Signal Name` input with direct/variable binding toggle (`VariableInputGroup`). Stored on `node.data.execInMode`/`execInSignal` (ignored in generic `NodeData.vue` rows, preserved in `compileScript` and `saveCustomBlueprintToLibrary`) and executed in `ScriptRunner.js` via a dedicated `_execInTickListeners` map, `scene:start`, and `events.on` with automatic cleanup on `destroy()`.
 - `experiment/box2d/` directory archiving the Box2D physics experiment (WASM assets, runtime integration, unit tests, and `tracked-changes.patch`).
 - `core/System/PhysicsConstants.js` centralizing native physics and collision constants and shared helpers (`getMinFloorNormalY`, `getAdaptiveStepSize`, `tickKnockback`).
@@ -16,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Runtime transform interpolation using `entity._prevTransform` and `alpha` in `WorldRenderer.js` for root entities with enabled `Physics`.
 
 ### Changed
+- Replace `edge.modifier` instead of merging in `useScriptStore.updateEdgeModifier()` so switching modifier types does not retain stale fields.
 - Enforce a single incoming wire per input port (last attached wire wins) across `useGraphEditor.js`, `useScriptStore.addEdgeToActive()`, and `ScriptRunner._buildAdjacencyIndices()`, and route dragging a connected input pin through `edge_click_or_drag` so pulling a wire reconnects it or deletes it only when dropped in empty space.
 - Pre-fill `settings.description` on newly added nodes (and on `Reset Node`) using the blueprint's default `description` as an instance-only copy, so editing one node's description does not affect the blueprint or other node instances.
 - Convert `On Key Event` (`eventOnKey`) to an `event`-only node with no input ports, driven by `data.mappings` (Key Mapping Config) and synced with `KeyboardMapperInspector`.

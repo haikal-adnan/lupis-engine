@@ -233,7 +233,7 @@ export const useScriptStore = defineStore('script', {
       if (!this.activeScript) return;
       const edge = this.activeScript.edges.find(e => e.id === edgeId);
       if (edge) {
-        edge.modifier = { ...edge.modifier, ...modifierData };
+        edge.modifier = modifierData ? { ...modifierData } : {};
         this.saveActiveScript();
       }
     },

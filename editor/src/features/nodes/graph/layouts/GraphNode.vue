@@ -68,11 +68,23 @@
           class="absolute left-0 w-full h-[24px] flex items-center"
           :style="{ top: (12 + (index * 24) - 6) + 'px' }" 
         >
+          <span
+            v-if="input.id === 'execIn' && isExecInAutoTrigger"
+            data-testid="graph-node-exec-in-badge"
+            class="absolute right-full mr-2 whitespace-nowrap px-1.5 py-0.5 rounded border text-[9px] font-mono leading-none pointer-events-none"
+            :class="isExecInSignalUnset
+              ? 'bg-background text-red-500 border-red-500/70'
+              : 'bg-background text-slate-600 dark:text-slate-300 border-slate-300 dark:border-zinc-600'"
+          >
+            {{ execInBadgeText }}
+          </span>
+
           <div 
             data-testid="graph-node-input-port"
             :data-port-id="input.id"
             :data-port-type="input.dataType"
             class="relative -left-1.5 w-3 h-3 rounded-full border-2 transition-colors hover:ring-2 hover:ring-blue-400 cursor-crosshair pointer-events-auto z-30 border-slate-400 dark:border-slate-600"
+            :class="{ 'opacity-40': input.id === 'execIn' && isExecInAutoTrigger }"
             :style="{ backgroundColor: input.color }" 
             @mousedown.stop="$emit('connect-start',$event, input.id, 'input')" 
             @mouseup="$emit('connect-end', input.id)"
@@ -130,6 +142,8 @@ import { computed, reactive } from 'vue'
 import { Code } from 'lucide-vue-next'
 import { usePrompt } from '@composables/composables.js'
 import { useWorkspaceStore } from '@workspaces/workspaces.js'
+import { useScriptStore } from '@scripts/scripts.js'
+import { useProjectStore } from '@projects/projects.js'
 
 const props = defineProps({ 
   data: Object, 
@@ -142,6 +156,8 @@ const props = defineProps({
 defineEmits(['drag-start', 'connect-start', 'connect-end', 'node-contextmenu'])
 
 const workspaceStore = useWorkspaceStore()
+const scriptStore = useScriptStore()
+const projectStore = useProjectStore()
 const { prompt } = usePrompt()
 
 const openEditor = () => {
@@ -156,6 +172,36 @@ const openEditor = () => {
 
 const headerBackground = computed(() => (props.data.settings?.headerColor || '#333') + 'CC')
 const visibleFields = computed(() => props.data.settings?.visibleDataFields || [])
+
+const execInMode = computed(() => props.data?.data?.execInMode || 'wire')
+const isExecInConnected = computed(() => scriptStore.isInputConnected(props.data?.id, 'execIn'))
+const isExecInAutoTrigger = computed(() => execInMode.value !== 'wire' && !isExecInConnected.value)
+
+const execInSignalLabel = computed(() => {
+  const mode = props.data?.data?.valueModes?.execInSignal || 'input'
+  if (mode === 'variable') {
+    const varId = props.data?.data?.variableBindings?.execInSignal
+    if (!varId) return ''
+    const locals = scriptStore.activeScript?.localVariables || []
+    const globals = projectStore.activeProject?.globalVariables || []
+    const found = [...locals, ...globals].find(v => v.id === varId)
+    return found?.name || 'var'
+  }
+  return String(props.data?.data?.execInSignal ?? '').trim()
+})
+
+const isExecInSignalUnset = computed(() => {
+  return execInMode.value === 'onSignal' && !execInSignalLabel.value
+})
+
+const execInBadgeText = computed(() => {
+  switch (execInMode.value) {
+    case 'onTick': return 'tick'
+    case 'onSceneStart': return 'scene'
+    case 'onSignal': return `sig:${execInSignalLabel.value || '?'}`
+    default: return ''
+  }
+})
 
 const maxPorts = computed(() => {
   const inputCount = props.data.inputs?.length || 0
