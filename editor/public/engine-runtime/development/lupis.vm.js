@@ -254,6 +254,7 @@ class ScriptRunner {
         this._compiledFunctions = new Map();
         this._registeredEvents = [];
         this._customTickListeners = new Map();
+        this._execInTickListeners = new Map();
         this._nodeStates = new Map();
         this.nodeOutputs = new Map();
 
@@ -266,7 +267,18 @@ class ScriptRunner {
         this.flowIndex.clear();
         this.dataIndex.clear();
 
-        this.edges.forEach(edge => {
+        // Track last incoming edge per target input port so the most recently attached wire wins
+        const lastInputEdge = new Map();
+        this.edges.forEach((edge, idx) => {
+            lastInputEdge.set(`${edge.target}:${edge.targetHandle}`, idx);
+        });
+
+        this.edges.forEach((edge, idx) => {
+            const dataKey = `${edge.target}:${edge.targetHandle}`;
+            if (lastInputEdge.get(dataKey) !== idx) {
+                return;
+            }
+
             const flowKey = `${edge.source}:${edge.sourceHandle}`;
             if (!this.flowIndex.has(flowKey)) {
                 this.flowIndex.set(flowKey, []);
@@ -276,7 +288,6 @@ class ScriptRunner {
                 targetPortId: edge.targetHandle
             });
 
-            const dataKey = `${edge.target}:${edge.targetHandle}`;
             this.dataIndex.set(dataKey, {
                 sourceNodeId: edge.source,
                 sourcePortId: edge.sourceHandle,
@@ -451,59 +462,122 @@ class ScriptRunner {
         return null;
     }
 
-    // Evaluates all root event entry-point nodes
+    // Evaluates all root event entry-point nodes and configured execIn triggers
     start() {
         if (!this._isScriptActive()) return;
 
         this._flowDepth = 0;
         this._flowStepsInFrame = 0;
 
+        if (this._execInTickListeners) {
+            this._execInTickListeners.clear();
+        }
+
         this.nodeMap.forEach(node => {
             const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
             if (role === 'event') {
                 this._executeNodeLogic(node, null);
+                return;
+            }
+            this._registerExecInTrigger(node);
+        });
+    }
+
+    _resolveExecInSignal(node) {
+        const mode = node.data?.valueModes?.execInSignal || 'input';
+        if (mode === 'variable') {
+            const boundVar = node.data?.variableBindings?.execInSignal;
+            if (!boundVar) return '';
+            const rawVar = this.getVariable(boundVar);
+            const modifier = node.data?.variableModifiers?.execInSignal;
+            return applyModifiers(rawVar, modifier);
+        }
+        return node.data?.execInSignal ?? '';
+    }
+
+    _registerExecInTrigger(node) {
+        const hasExecIn = node.inputs?.some(
+            p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
+        );
+        if (!hasExecIn) return;
+        if (this.dataIndex.has(`${node.id}:execIn`)) return;
+
+        const mode = node.data?.execInMode || 'wire';
+        if (mode === 'wire') return;
+
+        if (mode === 'onTick') {
+            this._execInTickListeners.set(node.id, () => {
+                this._executeNodeLogic(node, 'execIn');
+            });
+            return;
+        }
+
+        if (mode === 'onSceneStart') {
+            const handler = () => {
+                if (this._isScriptActive()) {
+                    this._executeNodeLogic(node, 'execIn');
+                }
+            };
+            this.game?.events?.once('scene:start', handler);
+            this._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+            return;
+        }
+
+        if (mode === 'onSignal') {
+            const signalName = String(this._resolveExecInSignal(node) ?? '').trim();
+            if (!signalName) return;
+            const handler = () => {
+                if (this._isScriptActive()) {
+                    this._executeNodeLogic(node, 'execIn');
+                }
+            };
+            this.game?.events?.on(signalName, handler);
+            this._registeredEvents.push({ eventName: signalName, callback: handler });
+        }
+    }
+
+    _runTickListeners(listeners, dt) {
+        if (!listeners) return;
+        listeners.forEach((callback, nodeId) => {
+            try {
+                callback(dt);
+            } catch (err) {
+                if (err instanceof ScriptAssertionError || err?.name === 'ScriptAssertionError') {
+                    return;
+                }
+                const node = this.nodeMap.get(nodeId);
+                const meta = this.getContextMetadata(node || { id: nodeId });
+                const errMsg = err?.message || String(err);
+                const formattedMessage = `${meta.prefix} ${errMsg}`;
+
+                if (this.game && this.game.events) {
+                    this.game.events.emit('console:error', {
+                        type: 'error',
+                        time: Date.now(),
+                        message: formattedMessage,
+                        source: 'ScriptRunner',
+                        context: {
+                            scene: meta.scene,
+                            entityScriptId: meta.entityScriptId,
+                            script: meta.script,
+                            node: meta.node
+                        }
+                    });
+                }
+                console.error(`[ScriptRunner Update Error] Node '${meta.node}' (script: '${this.scriptId}'):`, err);
             }
         });
     }
 
-    // Executes frame-dependent tick listeners registered via context.onTick
+    // Executes frame-dependent tick listeners registered via context.onTick and execIn triggers
     update(dt) {
         if (!this._isScriptActive()) return;
 
         this._flowDepth = 0;
         this._flowStepsInFrame = 0;
 
-        if (this._customTickListeners) {
-            this._customTickListeners.forEach((callback, nodeId) => {
-                try {
-                    callback(dt);
-                } catch (err) {
-                    if (err instanceof ScriptAssertionError || err?.name === 'ScriptAssertionError') {
-                        return;
-                    }
-                    const node = this.nodeMap.get(nodeId);
-                    const meta = this.getContextMetadata(node || { id: nodeId });
-                    const errMsg = err?.message || String(err);
-                    const formattedMessage = `${meta.prefix} ${errMsg}`;
-
-                    if (this.game && this.game.events) {
-                        this.game.events.emit('console:error', {
-                            type: 'error',
-                            time: Date.now(),
-                            message: formattedMessage,
-                            source: 'ScriptRunner',
-                            context: {
-                                scene: meta.scene,
-                                entityScriptId: meta.entityScriptId,
-                                script: meta.script,
-                                node: meta.node
-                            }
-                        });
-                    }
-                    console.error(`[ScriptRunner Update Error] Node '${meta.node}' (script: '${this.scriptId}'):`, err);
-                }
-            });
-        }
+        this._runTickListeners(this._customTickListeners, dt);
+        this._runTickListeners(this._execInTickListeners, dt);
     }
 
     // Resolves current input port values from wires, bound variables, or defaults
@@ -763,6 +837,9 @@ class ScriptRunner {
         this._registeredEvents = [];
         if (this._customTickListeners) {
             this._customTickListeners.clear();
+        }
+        if (this._execInTickListeners) {
+            this._execInTickListeners.clear();
         }
         this._compiledFunctions.clear();
         this.localVariables.clear();
@@ -1261,7 +1338,7 @@ class CameraContextHandler {
       // Smoothly follows a target entity with lerp and offset
       follow: (targetEntity, speed, offset = { x: 0, y: 0 }) => {
         const effectiveSpeed = (typeof speed === 'number' && !isNaN(speed)) ? speed : (camera?.defaultLerp ?? camera?.lerp ?? 0.1);
-        camera?.setTarget(targetEntity, effectiveSpeed, offset);
+        camera?.setTarget(targetEntity, effectiveSpeed, offset, game?.world, game?.renderer?.gl?.canvas);
       },
 
       stopFollow: () => {
@@ -1270,7 +1347,7 @@ class CameraContextHandler {
 
       setTarget: (targetEntity, speed, offset = { x: 0, y: 0 }) => {
         const effectiveSpeed = (typeof speed === 'number' && !isNaN(speed)) ? speed : (camera?.defaultLerp ?? camera?.lerp ?? 0.1);
-        camera?.setTarget(targetEntity, effectiveSpeed, offset);
+        camera?.setTarget(targetEntity, effectiveSpeed, offset, game?.world, game?.renderer?.gl?.canvas);
       },
 
       clearTarget: () => {
@@ -4405,6 +4482,8 @@ __exports.ToolkitContextHandler = ToolkitContextHandler;
 };
 // === Module: Toolkit/AI/AIHelper.js ===
 __reg.m["Toolkit/AI/AIHelper.js"] = function(__require, __exports, __module) {
+const { DEFAULT_DT, INTENTIONAL_MOVE_SPEED, tickKnockback } = __require("System/PhysicsConstants.js");
+
 function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
   const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
   const inputs = isDirect ? (stateOrParams || {}) : (inputsOrContext || {});
@@ -4415,7 +4494,7 @@ function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe, contex
   const target = context.assert.exists(context.entity.get(targetId));
   const phys = target.components && target.components.Physics;
   const transform = target.components && target.components.Transform;
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!target._ai) {
     target._ai = {
@@ -4429,9 +4508,8 @@ function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe, contex
   }
   const ai = target._ai;
 
-  const isKnockedBack = Boolean(target._knockback && target._knockback.duration > 0);
+  const isKnockedBack = tickKnockback(target, dt);
   if (isKnockedBack) {
-    target._knockback.duration -= dt;
     if (phys) phys.movementState = 'hit';
     outputs.execOut = true;
     outputs.isChasing = Boolean(ai.isChasing);
@@ -4587,7 +4665,8 @@ function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe, contex
     phys.velocityX = moveVelX;
     phys.facingDirection = ai.facing;
     phys.movementState = movementState;
-    phys._isIntentionalMove = Math.abs(moveVelX) > 5;
+    phys._isIntentionalMove = Math.abs(moveVelX) > INTENTIONAL_MOVE_SPEED;
+    phys._skipDragX = moveVelX !== 0;
   } else if (context.collider && typeof context.collider.moveAndSlide === 'function') {
     context.collider.moveAndSlide(target, moveVelX * dt, 0);
   }
@@ -5216,6 +5295,8 @@ __exports.processCollectable = processCollectable;
 };
 // === Module: Toolkit/Combat/CombatHelper.js ===
 __reg.m["Toolkit/Combat/CombatHelper.js"] = function(__require, __exports, __module) {
+const { DEFAULT_DT, DEFAULT_KNOCKBACK_DURATION, DEFAULT_KNOCKBACK_NUDGE_X, DEFAULT_KNOCKBACK_NUDGE_Y } = __require("System/PhysicsConstants.js");
+
 function processPlatformerCombat(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
   const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
   const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
@@ -5229,7 +5310,7 @@ function processPlatformerCombat(stateOrParams, inputsOrContext, outputsMaybe, c
   const phys = target.components && target.components.Physics;
   const transform = target.components && target.components.Transform;
   const keyboard = context.input.keyboard;
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!target._combat) {
     target._combat = {
@@ -5558,7 +5639,7 @@ function processPlatformerCombat(stateOrParams, inputsOrContext, outputsMaybe, c
         }
 
         other._knockback = {
-          duration: 0.25,
+          duration: DEFAULT_KNOCKBACK_DURATION,
           velocityX: kbX,
           velocityY: kbY
         };
@@ -5570,10 +5651,12 @@ function processPlatformerCombat(stateOrParams, inputsOrContext, outputsMaybe, c
           other.components.Physics._isIntentionalMove = true;
         }
 
-        if (other.components && other.components.Transform) {
-          const nudgeX = (kbX > 0 ? 12 : -12);
+        const nudgeX = kbX > 0 ? DEFAULT_KNOCKBACK_NUDGE_X : -DEFAULT_KNOCKBACK_NUDGE_X;
+        if (context.collider && typeof context.collider.moveAndSlide === 'function') {
+          context.collider.moveAndSlide(other, nudgeX, DEFAULT_KNOCKBACK_NUDGE_Y);
+        } else if (other.components && other.components.Transform) {
           other.components.Transform.x += nudgeX;
-          other.components.Transform.y -= 6;
+          other.components.Transform.y += DEFAULT_KNOCKBACK_NUDGE_Y;
         }
 
         outputs.onHit = true;
@@ -5645,7 +5728,7 @@ function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe, contex
   const animator = target.components && target.components.SpriteAnimator;
   const phys = target.components && target.components.Physics;
   const transform = target.components && target.components.Transform;
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!target._combat) {
     target._combat = {
@@ -5867,7 +5950,7 @@ function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe, contex
         const kbY = knockbackY;
 
         player._knockback = {
-          duration: 0.25,
+          duration: DEFAULT_KNOCKBACK_DURATION,
           velocityX: kbX,
           velocityY: kbY
         };
@@ -5879,10 +5962,12 @@ function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe, contex
           player.components.Physics._isIntentionalMove = true;
         }
 
-        if (player.components && player.components.Transform) {
-          const nudgeX = (kbX > 0 ? 12 : -12);
+        const nudgeX = kbX > 0 ? DEFAULT_KNOCKBACK_NUDGE_X : -DEFAULT_KNOCKBACK_NUDGE_X;
+        if (context.collider && typeof context.collider.moveAndSlide === 'function') {
+          context.collider.moveAndSlide(player, nudgeX, DEFAULT_KNOCKBACK_NUDGE_Y);
+        } else if (player.components && player.components.Transform) {
           player.components.Transform.x += nudgeX;
-          player.components.Transform.y -= 6;
+          player.components.Transform.y += DEFAULT_KNOCKBACK_NUDGE_Y;
         }
 
         outputs.onHit = true;
@@ -6667,6 +6752,8 @@ __exports.processChoicePresenter = processChoicePresenter;
 };
 // === Module: Toolkit/Platformer/PlatformerHelper.js ===
 __reg.m["Toolkit/Platformer/PlatformerHelper.js"] = function(__require, __exports, __module) {
+const { DEFAULT_DT, DROP_THROUGH_DURATION, DEFAULT_DROP_PUSH_VELOCITY, INTENTIONAL_MOVE_SPEED, MOVEMENT_WALK_MAX_SPEED, IS_MOVING_UP_VELOCITY, tickKnockback } = __require("System/PhysicsConstants.js");
+
 function isEntityOneWay(entity, oneWayTag) {
   if (!entity || !oneWayTag) return false;
   if (entity.components?.Tilemap?.isOneWay || entity.components?.Tilemap?.oneWay) return true;
@@ -6755,7 +6842,7 @@ function processPlatformerController(stateOrParams, inputsOrContext, outputsMayb
   target._oneWayTag = oneWayTag;
   if (phys) phys._oneWayTag = oneWayTag;
 
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
+  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
   if (!context.game || !context.game.physicsSystem) {
     if (typeof target._dropThroughTimer === 'number' && target._dropThroughTimer > 0) {
@@ -6782,10 +6869,7 @@ function processPlatformerController(stateOrParams, inputsOrContext, outputsMayb
   const combatState = target._combat;
   const isCombatAttacking = Boolean(combatState && combatState.isAttacking);
 
-  const isKnockedBack = Boolean(target._knockback && target._knockback.duration > 0);
-  if (isKnockedBack) {
-    target._knockback.duration -= dt;
-  }
+  const isKnockedBack = tickKnockback(target, dt);
 
   let moveDirX = 0;
   if (!isCombatAttacking && !isKnockedBack && keyboard) {
@@ -6803,29 +6887,34 @@ function processPlatformerController(stateOrParams, inputsOrContext, outputsMayb
 
   const onOneWay = isGrounded && isStandingOnOneWayPlatform(target, oneWayTag, context);
   const wantsDrop = (isDownPressed && isJumpTriggered) || (isDownTriggered && keyboard && keyboard.isDown(keyJump));
+  const canJump = isGrounded || Boolean(phys && phys._coyoteTimer > 0);
 
   if (onOneWay && wantsDrop) {
-    const dropDuration = 0.25;
+    const dropDuration = DROP_THROUGH_DURATION;
     target._dropThroughTimer = dropDuration;
     target._dropThroughEntity = phys ? phys.groundEntity : null;
     if (phys) {
       phys._dropThroughTimer = dropDuration;
       phys._dropThroughEntity = phys.groundEntity;
-      phys.velocityY = Math.max(120, (phys.velocityY || 0) + 120);
+      phys.velocityY = Math.max(DEFAULT_DROP_PUSH_VELOCITY, (phys.velocityY || 0) + DEFAULT_DROP_PUSH_VELOCITY);
       phys.isGrounded = false;
       phys.isGroundedOnOneWay = false;
       phys.groundEntity = null;
+      phys._coyoteTimer = 0;
     }
-    if (target.components && target.components.Transform) {
+    if (context.collider && typeof context.collider.moveAndSlide === 'function') {
+      context.collider.moveAndSlide(target, 0, dropNudge);
+    } else if (target.components && target.components.Transform) {
       target.components.Transform.y += dropNudge;
     }
     didDrop = true;
     outputs.onDrop = true;
-  } else if (isGrounded && isJumpTriggered) {
+  } else if (canJump && isJumpTriggered) {
     if (phys) {
       phys.velocityY = -Math.abs(jumpForce);
       phys.isGrounded = false;
       phys.isGroundedOnOneWay = false;
+      phys._coyoteTimer = 0;
     }
     didJump = true;
     outputs.onJump = true;
@@ -6834,7 +6923,8 @@ function processPlatformerController(stateOrParams, inputsOrContext, outputsMayb
   if (phys) {
     if (!isKnockedBack) {
       phys.velocityX = moveDirX * speed;
-      phys._isIntentionalMove = Math.abs(phys.velocityX) > 10;
+      phys._isIntentionalMove = Math.abs(phys.velocityX) > INTENTIONAL_MOVE_SPEED;
+      phys._skipDragX = moveDirX !== 0;
     }
     if (moveDirX > 0) {
       phys.facingDirection = 'right';
@@ -6978,11 +7068,6 @@ function processPlatformerAnimator(stateOrParams, inputsOrContext, outputsMaybe,
   const isEntityHit = Boolean(target._isHit || (target._hit && target._hit.duration > 0));
   const isHitMoveState = (moveState === 'hit');
   let isHit = isHitInput || isKnockedBack || isEntityHit || isHitMoveState;
-
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
-  if (isKnockedBack && !target._ai && (!phys || phys._isIntentionalMove === undefined)) {
-    target._knockback.duration -= dt;
-  }
 
   if (!isHit && pState.lastState === 'hit' && hitCfg) {
     const currentClipId = animator.currentClip || pState.lastClip;
@@ -7131,15 +7216,15 @@ function processPlatformerAnimator(stateOrParams, inputsOrContext, outputsMaybe,
       const vy = Number(phys.velocityY) || 0;
       const vx = Number(phys.velocityX) || 0;
       if (!isGrounded) {
-        if (vy < -10) moveState = 'jump';
-        else if (vy > 10) moveState = 'fall';
+        if (vy < IS_MOVING_UP_VELOCITY) moveState = 'jump';
+        else if (vy > -IS_MOVING_UP_VELOCITY) moveState = 'fall';
         else moveState = 'jump';
       } else {
         const speed = Math.abs(vx);
-        if (speed > 10) {
+        if (speed > INTENTIONAL_MOVE_SPEED) {
           if (phys && phys.movementState === 'walk' && walkCfg) moveState = 'walk';
           else if (walkCfg && !runCfg) moveState = 'walk';
-          else if (walkCfg && runCfg && speed < 100) moveState = 'walk';
+          else if (walkCfg && runCfg && speed < MOVEMENT_WALK_MAX_SPEED) moveState = 'walk';
           else moveState = 'run';
         } else {
           moveState = 'idle';

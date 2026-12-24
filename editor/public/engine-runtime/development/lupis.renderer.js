@@ -2568,6 +2568,27 @@ class RenderUtils {
         if (!s) return;
         const globalA = (s.opacity ?? 1) * currentOpacity;
 
+        if (globalA > 0 && s.lockToTransform) {
+            renderQueue.push({
+                type: "shape",
+                entityId,
+                transformData: trans,
+                shapeOptions: {
+                    type: "rectangle",
+                    isFilled: s.isFilled ?? true,
+                    color: s.color || "#0066FF",
+                    fillOpacity: (s.fillOpacity ?? 0.3) * globalA,
+                    outlineWidth: s.outlineWidth ?? 0,
+                    outlineColor: s.outlineColor || "#0066FF",
+                    outlineOpacity: (s.outlineOpacity ?? 1.0) * globalA,
+                    cornerRadius: 0,
+                    sides: 4,
+                    flipX, flipY
+                }
+            });
+            return;
+        }
+
         if (globalA > 0 && Array.isArray(s.elements) && s.elements.length > 0) {
             renderQueue.push({
                 type: "shape",
@@ -3525,7 +3546,7 @@ class WorldRenderer {
         }
 
         this.renderQueue.length = 0;
-        this._collectRenderables(world, activeTabId, isIsolationMode, isUIMode, tilemapContext, proj);
+        this._collectRenderables(world, activeTabId, isIsolationMode, isUIMode, tilemapContext, proj, alpha);
         RenderUtils.executeRenderQueue(this.renderQueue, this.renderer, proj, world);
 
         if (isIsolationMode) {
@@ -3538,7 +3559,7 @@ class WorldRenderer {
         }
     }
 
-    _collectRenderables(world, activeTabId, isIsolationMode, isUIMode, tilemapContext, proj) {
+    _collectRenderables(world, activeTabId, isIsolationMode, isUIMode, tilemapContext, proj, alpha = 1.0) {
         const isEditor = Config.ENGINE_MODE === 'editor';
         const isWorldActive = world?.settings?.world?.active !== false && world?.settings?.world?.visible !== false;
         const layers = [...(world?.layersWorld || [])]; 
@@ -3571,12 +3592,12 @@ class WorldRenderer {
                     }
                 }
 
-                this._processEntity(e, world, proj, entityVisualOpacity);
+                this._processEntity(e, world, proj, entityVisualOpacity, alpha);
             }
         }
     }
 
-    _processEntity(e, world, proj, parentOpacity = 1.0) {
+    _processEntity(e, world, proj, parentOpacity = 1.0, alpha = 1.0) {
         if (!e || !RenderUtils.isEntityEffectivelyActive(e, world) || !RenderUtils.isEntityEffectivelyVisible(e, world)) return;
 
         const currentOpacity = (e.opacity ?? 1) * parentOpacity;
@@ -3605,13 +3626,27 @@ class WorldRenderer {
             }
 
             const absT = RenderUtils.calculateAbsoluteTransform(e, world);
+            let renderX = absT.x;
+            let renderY = absT.y;
+            let renderRotDeg = absT.rotation || 0;
+
+            if (Config.ENGINE_MODE === 'runtime' && alpha < 1 && e._prevTransform && comps.Physics?.enabled && !e.parentId) {
+                const t = Math.max(0, Math.min(1, alpha));
+                const prev = e._prevTransform;
+                renderX = prev.x + (renderX - prev.x) * t;
+                renderY = prev.y + (renderY - prev.y) * t;
+                let rotDiff = (renderRotDeg - (prev.rotation || 0)) % 360;
+                if (rotDiff < -180) rotDiff += 360;
+                if (rotDiff > 180) rotDiff -= 360;
+                renderRotDeg = (prev.rotation || 0) + rotDiff * t;
+            }
 
             const trans = {
-                x: absT.x, 
-                y: absT.y, 
+                x: renderX, 
+                y: renderY, 
                 width: absT.width || 0, 
                 height: absT.height || 0,
-                rotation: (absT.rotation || 0) * (Math.PI / 180),
+                rotation: renderRotDeg * (Math.PI / 180),
                 scaleX: absT.scaleX ?? 1, 
                 scaleY: absT.scaleY ?? 1,
                 pivotX: absT.pivotX ?? 0.5, 

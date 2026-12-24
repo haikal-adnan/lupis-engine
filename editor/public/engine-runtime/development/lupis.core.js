@@ -383,10 +383,9 @@ class Game {
             
             this.audioSystem.update();
 
-            this.animatorSystem.update(dt);
             this.scriptSystem.update(dt);
-            
             this.physicsSystem.update(dt);
+            this.animatorSystem.update(dt);
 
             if (this.camera && this.renderer && this.renderer.gl) {
                 this.camera.update(this.isPaused ? 0 : dt, this.world, this.renderer.gl.canvas);
@@ -747,25 +746,30 @@ class Keyboard {
         this.meta = e.metaKey;
     }
 
+    _normalizeKey(k) {
+        const key = String(k).toLowerCase();
+        return key === " " ? "space" : key;
+    }
+
     isDown(k, contextEntity = null) {
         if (!k) return false;
         if (contextEntity && (contextEntity.active === false || contextEntity.visible === false)) return false;
         if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'keyboard')) return false;
-        return this.keys.has(String(k).toLowerCase());
+        return this.keys.has(this._normalizeKey(k));
     }
 
     isPressed(k, contextEntity = null) {
         if (!k) return false;
         if (contextEntity && (contextEntity.active === false || contextEntity.visible === false)) return false;
         if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'keyboard')) return false;
-        return this.pressed.has(String(k).toLowerCase());
+        return this.pressed.has(this._normalizeKey(k));
     }
 
     isReleased(k, contextEntity = null) {
         if (!k) return false;
         if (contextEntity && (contextEntity.active === false || contextEntity.visible === false)) return false;
         if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'keyboard')) return false;
-        return this.released.has(String(k).toLowerCase());
+        return this.released.has(this._normalizeKey(k));
     }
 
     getPressedKeys() {
@@ -1816,6 +1820,7 @@ __exports.default = AudioSystem;
 // === Module: System/ColliderSystem.js ===
 __reg.m["System/ColliderSystem.js"] = function(__require, __exports, __module) {
 const __imp_0 = __require("Renderer/Scene/RenderUtils.js"); const RenderUtils = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+const { DEFAULT_ENTITY_SIZE, MIN_MOVE_DISTANCE, SKIN_EPSILON, MAX_SOLVER_ITERS, DEFAULT_STEP_UP_HEIGHT, ONE_WAY_COLLISION_BASE_TOLERANCE, ONE_WAY_COLLISION_STEP_MARGIN, IS_MOVING_UP_EPSILON, DEFAULT_MIN_FLOOR_NORMAL_Y, getMinFloorNormalY, getAdaptiveStepSize } = __require("System/PhysicsConstants.js");
 
 class ColliderSystem {
     constructor(game) {
@@ -1856,11 +1861,11 @@ class ColliderSystem {
             return null;
         }
 
-        const MAX_STEP_SIZE = 8;
-        const distance = Math.sqrt(dx*dx + dy*dy);
-        if (distance < 0.001) return null;
+        const maxStepSize = getAdaptiveStepSize(boundsList);
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < MIN_MOVE_DISTANCE) return null;
 
-        const steps = Math.ceil(distance / MAX_STEP_SIZE);
+        const steps = Math.ceil(distance / maxStepSize);
         const stepX = dx / steps;
         const stepY = dy / steps;
         
@@ -1879,39 +1884,11 @@ class ColliderSystem {
         return hasCollision ? finalHits : null;
     }
 
-    _normalizeStuck(entity) {
-        if (!this._findCollision(entity, 'solid')) return false;
-
-        const t = entity.components.Transform;
-        const maxNudge = 12; 
-        const origX = t.x;
-        const origY = t.y;
-
-        const directions = [
-            { dx: 0, dy: -1 },
-            { dx: -1, dy: 0 },
-            { dx: 1, dy: 0 },
-            { dx: 0, dy: 1 }
-        ];
-
-        for (let step = 1; step <= maxNudge; step++) {
-            for (let dir of directions) {
-                t.x = origX + (dir.dx * step);
-                t.y = origY + (dir.dy * step);
-                
-                if (!this._findCollision(entity, 'solid')) return true;
-            }
-        }
-
-        t.x = origX;
-        t.y = origY;
-        return false;
-    }
-
     _moveSingleStep(entity, dx, dy) {
         const transform = entity.components.Transform;
         const startX = transform.x;
         const startY = transform.y;
+        const minFloorNormalY = getMinFloorNormalY(entity.components?.Physics);
 
         this._currentStepDx = dx;
         this._currentStepDy = dy;
@@ -1922,25 +1899,23 @@ class ColliderSystem {
         transform.y += dy;
 
         let iter = 0;
-        let maxIters = 4;
         let hasCollision = false;
 
-        while (iter < maxIters) {
+        while (iter < MAX_SOLVER_ITERS) {
             const collision = this._findCollision(entity, 'solid');
             if (!collision) break;
 
             hasCollision = true;
-            const mtv = this._resolveOverlap(entity, collision);
+            const mtv = this._resolveOverlap(entity, collision, minFloorNormalY);
 
             if (mtv && mtv.axis) {
                 hits.normals.push(mtv.axis);
-                // Any surface with upward-pointing normal (ny < -0.25, up to ~75 deg slope) is a floor (hits.y), NOT a wall!
-                if (mtv.axis.y < -0.25) {
+                if (mtv.axis.y < minFloorNormalY) {
                     hits.y = collision;
-                } else if (mtv.axis.y > 0.25) {
-                    hits.y = collision; // Ceiling
+                } else if (mtv.axis.y > -minFloorNormalY) {
+                    hits.y = collision;
                 } else {
-                    hits.x = collision; // True wall
+                    hits.x = collision;
                 }
             } else {
                 break;
@@ -1948,53 +1923,48 @@ class ColliderSystem {
             iter++;
         }
 
-        // Auto Step-Climb for small lips, seams, and rough segment joints (<= 8px)
-        if (hits.x && Math.abs(dx) > 0.001) {
-            const stepUpHeight = 8;
+        const phys = entity.components?.Physics;
+        const stepUpHeight = (phys && typeof phys.stepHeight === 'number')
+            ? Math.max(0, phys.stepHeight)
+            : DEFAULT_STEP_UP_HEIGHT;
+        if (hits.x && Math.abs(dx) > MIN_MOVE_DISTANCE && phys && phys.isGrounded && stepUpHeight > 0) {
             const blockedX = transform.x;
             const blockedY = transform.y;
 
-            // Test if we can step up over this obstacle
             transform.x = startX;
             transform.y = startY - stepUpHeight;
 
-            // Only attempt if headspace is clear (no ceiling immediately above)
             if (!this._findCollision(entity, 'solid')) {
-                // Move forward at the elevated height
                 transform.x += dx;
                 
                 let wallBlocked = false;
                 const colHigh = this._findCollision(entity, 'solid');
                 if (colHigh) {
-                    const mtvHigh = this._resolveOverlap(entity, colHigh);
-                    if (mtvHigh && Math.abs(mtvHigh.axis?.x || 0) > 0.6) {
-                        wallBlocked = true; // True wall, not a small step
+                    const mtvHigh = this._resolveOverlap(entity, colHigh, minFloorNormalY);
+                    if (mtvHigh && mtvHigh.axis && mtvHigh.axis.y >= minFloorNormalY) {
+                        wallBlocked = true;
                     }
                 }
 
                 if (!wallBlocked) {
-                    // Step back down to ground
                     transform.y += stepUpHeight;
                     let groundHit = null;
                     let it = 0;
-                    while (it < 4) {
+                    while (it < MAX_SOLVER_ITERS) {
                         const colDown = this._findCollision(entity, 'solid');
                         if (!colDown) break;
                         groundHit = colDown;
-                        this._resolveOverlap(entity, colDown);
+                        this._resolveOverlap(entity, colDown, minFloorNormalY);
                         it++;
                     }
 
-                    // Stepped over successfully!
                     hits.x = null;
                     if (groundHit) hits.y = groundHit;
                 } else {
-                    // Restore blocked state
                     transform.x = blockedX;
                     transform.y = blockedY;
                 }
             } else {
-                // Restore blocked state
                 transform.x = blockedX;
                 transform.y = blockedY;
             }
@@ -2099,8 +2069,8 @@ class ColliderSystem {
                     const fallbackBound = {
                         x: oT.x,
                         y: oT.y,
-                        w: (oT.width || 32) * Math.abs(oT.scaleX ?? 1),
-                        h: (oT.height || 32) * Math.abs(oT.scaleY ?? 1),
+                        w: (oT.width || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleX ?? 1),
+                        h: (oT.height || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleY ?? 1),
                         rotation: (oT.rotation || 0) * (Math.PI / 180),
                         pivotX: oT.pivotX ?? 0.5,
                         pivotY: oT.pivotY ?? 0.5,
@@ -2144,8 +2114,8 @@ class ColliderSystem {
         const tm = tilemapEntity?.components?.Tilemap;
         if (!tm || !tm.data) return null;
 
-        const tileW = Number(tm.width || tm.tileWidth) || 32;
-        const tileH = Number(tm.height || tm.tileHeight) || 32;
+        const tileW = Number(tm.width || tm.tileWidth) || DEFAULT_ENTITY_SIZE;
+        const tileH = Number(tm.height || tm.tileHeight) || DEFAULT_ENTITY_SIZE;
         if (tileW <= 0 || tileH <= 0) return null;
 
         const tf = RenderUtils ? RenderUtils.getGlobalTransform(tilemapEntity, this.game?.world) : (tilemapEntity.components?.Transform || { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 });
@@ -2258,14 +2228,14 @@ class ColliderSystem {
         if (boundsAList.length === 0) return null;
 
         const currentId = entity.id || entity._id;
-        const currentName = entity.scriptId || currentId;
         const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
 
         const oneWayTag = entity._oneWayTag || entity.components?.Physics?._oneWayTag;
         const isDropping = Boolean((entity._dropThroughTimer > 0) || (entity.components?.Physics?._dropThroughTimer > 0));
         const phys = entity.components?.Physics;
-        const isMovingUp = Boolean((phys && phys.velocityY < -0.01) || (this._currentStepDy !== undefined && this._currentStepDy < -0.001));
+        const minFloorNormalY = getMinFloorNormalY(phys);
+        const isMovingUp = Boolean((phys && phys.velocityY < IS_MOVING_UP_EPSILON) || (this._currentStepDy !== undefined && this._currentStepDy < -MIN_MOVE_DISTANCE));
 
         let currFeetY = -Infinity;
         const solidBoundsA = boundsAList.filter(b => b.type === 'solid');
@@ -2282,7 +2252,6 @@ class ColliderSystem {
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
             const otherId = other.id || other._id;
-            const otherName = other.scriptId || otherId;
             
             if (otherId === currentId) continue;
             if (other.active === false) continue;
@@ -2316,16 +2285,15 @@ class ColliderSystem {
                         if (isOneWay) {
                             const tbCorners = this._getObbCorners(hitBounds);
                             const platformTopY = Math.min(...tbCorners.map(c => c.y));
-                            const tolerance = Math.max(6, Math.abs(stepDy) + 2);
+                            const tolerance = Math.max(ONE_WAY_COLLISION_BASE_TOLERANCE, Math.abs(stepDy) + ONE_WAY_COLLISION_STEP_MARGIN);
                             if (prevFeetY > platformTopY + tolerance) {
                                 continue;
                             }
-                            const intersect = this._obbIntersect(bA, hitBounds);
-                            if (!intersect || (intersect.axis && intersect.axis.y >= -0.25)) {
+                            const intersect = this._obbIntersect(bA, hitBounds, minFloorNormalY);
+                            if (!intersect || (intersect.axis && intersect.axis.y >= minFloorNormalY)) {
                                 continue;
                             }
                         }
-                        console.log(`[ColliderSystem] Collision (Tilemap${isOneWay ? ' One-Way' : ''}): '${currentName}' collided with '${otherName}'`);
                         return other;
                     }
                 }
@@ -2337,20 +2305,19 @@ class ColliderSystem {
                     if (requiredType !== null && bA.type !== requiredType) continue;
                     for (let bB of boundsBList) {
                         if (requiredType !== null && bB.type !== requiredType) continue;
-                        if (this._obbIntersect(bA, bB)) {
+                        const intersect = this._obbIntersect(bA, bB, minFloorNormalY);
+                        if (intersect) {
                             if (isOneWay) {
                                 const bBCorners = this._getObbCorners(bB);
                                 const platformTopY = Math.min(...bBCorners.map(c => c.y));
-                                const tolerance = Math.max(6, Math.abs(stepDy) + 2);
+                                const tolerance = Math.max(ONE_WAY_COLLISION_BASE_TOLERANCE, Math.abs(stepDy) + ONE_WAY_COLLISION_STEP_MARGIN);
                                 if (prevFeetY > platformTopY + tolerance) {
                                     continue;
                                 }
-                                const intersect = this._obbIntersect(bA, bB);
-                                if (!intersect || (intersect.axis && intersect.axis.y >= -0.25)) {
+                                if (intersect.axis && intersect.axis.y >= minFloorNormalY) {
                                     continue;
                                 }
                             }
-                            console.log(`[ColliderSystem] Collision detected${isOneWay ? ' (One-Way)' : ''}: '${currentName}' (${currentId}) <---> '${otherName}' (${otherId})`);
                             return other;
                         }
                     }
@@ -2366,14 +2333,12 @@ class ColliderSystem {
         if (boundsAList.length === 0) return results;
 
         const currentId = entity.id || entity._id;
-        const currentName = entity.scriptId || currentId;
         const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
 
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
             const otherId = other.id || other._id;
-            const otherName = other.scriptId || otherId;
 
             if (otherId === currentId) continue;
             if (other.active === false) continue;
@@ -2417,7 +2382,6 @@ class ColliderSystem {
             }
 
             if (collided) {
-                console.log(`[ColliderSystem] Overlap/Collision Found: '${currentName}' collided with '${otherName}'`);
                 results.push(other);
             }
         }
@@ -2429,15 +2393,15 @@ class ColliderSystem {
         if (!t) return [];
 
         const boundsList = [];
-        const isFlippedX = Boolean(t.flipX || (entity.components?.Physics?.facingDirection === 'left'));
+        const isFlippedX = Boolean(t.flipX);
         const scaleX = (t.scaleX ?? 1) * (t.flipX ? -1 : 1);
         const scaleY = (t.scaleY ?? 1) * (t.flipY ? -1 : 1);
         const tRotRad = (t.rotation || 0) * (Math.PI / 180) * (isFlippedX ? -1 : 1);
         const cosT = Math.cos(tRotRad);
         const sinT = Math.sin(tRotRad);
 
-        const entityW = t.width || 32;
-        const entityH = t.height || 32;
+        const entityW = t.width || DEFAULT_ENTITY_SIZE;
+        const entityH = t.height || DEFAULT_ENTITY_SIZE;
 
         const colliderComp = entity.components.Collider;
         if (colliderComp && Array.isArray(colliderComp.data)) {
@@ -2494,7 +2458,31 @@ class ColliderSystem {
         }
 
         const shapeComp = entity.components.ShapeRenderer;
-        if (shapeComp && shapeComp.elements) {
+        if (shapeComp && shapeComp.lockToTransform) {
+            if (shapeComp.enablePolygonCollision) {
+                const pX = t.pivotX ?? 0.5;
+                const pY = t.pivotY ?? 0.5;
+                const sX = entityW * scaleX;
+                const sY = entityH * scaleY;
+                const offsets = [
+                    [-pX, -pY],
+                    [1 - pX, -pY],
+                    [1 - pX, 1 - pY],
+                    [-pX, 1 - pY]
+                ];
+                boundsList.push({
+                    type: 'solid',
+                    vertices: offsets.map(([ox, oy]) => {
+                        const dx = ox * sX;
+                        const dy = oy * sY;
+                        return {
+                            x: t.x + (dx * cosT - dy * sinT),
+                            y: t.y + (dx * sinT + dy * cosT)
+                        };
+                    })
+                });
+            }
+        } else if (shapeComp && shapeComp.elements) {
             const enablePoly = Boolean(shapeComp.enablePolygonCollision);
             const enableSeg = Boolean(shapeComp.enableSegmentCollision);
             const enableCircle = Boolean(shapeComp.enableCircleCollision);
@@ -2575,7 +2563,7 @@ class ColliderSystem {
         return boundsList;
     }
 
-    _obbIntersect(a, b) {
+    _obbIntersect(a, b, minFloorNormalY = DEFAULT_MIN_FLOOR_NORMAL_Y) {
         const isCircleA = a.shapeType === 'circle';
         const isCircleB = b.shapeType === 'circle';
 
@@ -2609,7 +2597,7 @@ class ColliderSystem {
             let nx = -sy / slen;
             let ny = sx / slen;
             if (ny > 0) { nx = -nx; ny = -ny; }
-            if (ny < -0.2) {
+            if (ny < minFloorNormalY) {
                 segmentFloorNormal = { x: nx, y: ny };
             }
         }
@@ -2649,7 +2637,7 @@ class ColliderSystem {
             if (pA.max <= pB.min || pB.max <= pA.min) return false;
             
             // Ghost collision prevention: Floor segments must never select horizontal wall axes (|axis.y| < 0.2)
-            if (segmentFloorNormal && Math.abs(axis.y) < 0.2) {
+            if (segmentFloorNormal && Math.abs(axis.y) < Math.abs(minFloorNormalY)) {
                 continue;
             }
 
@@ -2817,7 +2805,7 @@ class ColliderSystem {
         return axes;
     }
 
-    _resolveOverlap(entity, other) {
+    _resolveOverlap(entity, other, minFloorNormalY = getMinFloorNormalY(entity.components?.Physics)) {
         const t = entity.components.Transform;
         const boundsAList = this.getBounds(entity).filter(b => b.type === 'solid');
         
@@ -2827,12 +2815,12 @@ class ColliderSystem {
             if (other.components.Tilemap && Boolean(other.components.Tilemap.isSolid)) {
                 let hitBounds = this._getTilemapHitBounds(bA, other);
                 if (hitBounds) {
-                    mtv = this._obbIntersect(bA, hitBounds);
+                    mtv = this._obbIntersect(bA, hitBounds, minFloorNormalY);
                 }
             } else {
                 const boundsBList = this.getBounds(other).filter(b => b.type === 'solid');
                 for (let bB of boundsBList) {
-                    let res = this._obbIntersect(bA, bB);
+                    let res = this._obbIntersect(bA, bB, minFloorNormalY);
                     if (res) {
                         mtv = res;
                         break;
@@ -2849,25 +2837,22 @@ class ColliderSystem {
 
         if (isOneWay) {
             const isDropping = Boolean((entity._dropThroughTimer > 0) || (entity.components?.Physics?._dropThroughTimer > 0));
-            const isMovingUp = Boolean((entity.components?.Physics?.velocityY < -0.01) || (this._currentStepDy !== undefined && this._currentStepDy < -0.001));
+            const isMovingUp = Boolean((entity.components?.Physics?.velocityY < IS_MOVING_UP_EPSILON) || (this._currentStepDy !== undefined && this._currentStepDy < -MIN_MOVE_DISTANCE));
             if (isDropping || isMovingUp) {
                 return null;
             }
-            // One-way platforms only act as floors (pushing up), never walls or ceilings
-            if (mtv.axis.y >= -0.25) {
+            if (mtv.axis.y >= minFloorNormalY) {
                 return null;
             }
         }
 
-        // Walkable floor or slope: normal points upward (axis.y < -0.25, up to ~75 deg)
-        // Resolve purely vertically so horizontal walking velocity is never pushed backwards uphill!
-        if (mtv.axis.y < -0.25) {
-            const verticalPush = -(mtv.overlap + 0.005) / Math.abs(mtv.axis.y);
-            const clampedPushY = Math.max(-24, Math.min(0, verticalPush));
+        if (mtv.axis.y < minFloorNormalY) {
+            const verticalPush = -(mtv.overlap + SKIN_EPSILON) / Math.abs(mtv.axis.y);
+            const clampedPushY = Math.min(0, verticalPush);
             if (Number.isFinite(clampedPushY)) t.y += clampedPushY;
         } else {
-            const pushX = (Number(mtv.axis.x) || 0) * (mtv.overlap + 0.005);
-            const pushY = (Number(mtv.axis.y) || 0) * (mtv.overlap + 0.005);
+            const pushX = (Number(mtv.axis.x) || 0) * (mtv.overlap + SKIN_EPSILON);
+            const pushY = (Number(mtv.axis.y) || 0) * (mtv.overlap + SKIN_EPSILON);
             if (Number.isFinite(pushX)) t.x += pushX;
             if (Number.isFinite(pushY)) t.y += pushY;
         }
@@ -3321,19 +3306,21 @@ __exports.default = LayerSystem;
 };
 // === Module: System/PhysicsSystem.js ===
 __reg.m["System/PhysicsSystem.js"] = function(__require, __exports, __module) {
+const { DEFAULT_GRAVITY, DEFAULT_GLOBAL_DRAG, DEFAULT_MAX_VELOCITY, DEFAULT_MAX_FALL_SPEED, DEFAULT_MAX_SLOPE_ANGLE, DEFAULT_SLOPE_ADAPT_SPEED, DEFAULT_FLOOR_SNAP_LENGTH, DEFAULT_COYOTE_TIME, MIN_MOVE_DISTANCE, MIN_ROTATION_EPSILON_RAD, GROUND_SENSOR_INSET_DEFAULT, GROUND_SENSOR_MAX_INSET_RATIO, GROUND_CANDIDATE_DIST_EPSILON, GROUND_CANDIDATE_OVERLAP_EPSILON, SLOPE_TARGET_DEADZONE_DEG, SLOPE_DIFF_DEADZONE_DEG, ONE_WAY_GROUNDED_TOLERANCE, DROP_THROUGH_EXIT_MARGIN, IS_MOVING_UP_VELOCITY, INTENTIONAL_MOVE_SPEED, FLOOR_REST_SPEED, MOVEMENT_RUN_SPEED, DOWNHILL_SNAP_SPEED, GROUNDED_GRACE_DURATION, getMinFloorNormalY } = __require("System/PhysicsConstants.js");
+
 class PhysicsSystem {
     constructor(game) {
         this.game = game;
-        this.MAX_VELOCITY = 2500;
-        this.MIN_MOVE_DISTANCE = 0.001;
+        this.MAX_VELOCITY = DEFAULT_MAX_VELOCITY;
+        this.MIN_MOVE_DISTANCE = MIN_MOVE_DISTANCE;
     }
 
     update(dt) {
         if (this.game.isPaused) return;
 
         const sceneSettings = this.game.world?.settings?.physics || {};
-        const GLOBAL_GRAVITY = typeof sceneSettings.gravity === 'number' ? sceneSettings.gravity : 1200;
-        const GLOBAL_DRAG = typeof sceneSettings.drag === 'number' ? sceneSettings.drag : 5;
+        const GLOBAL_GRAVITY = typeof sceneSettings.gravity === 'number' ? sceneSettings.gravity : DEFAULT_GRAVITY;
+        const GLOBAL_DRAG = typeof sceneSettings.drag === 'number' ? sceneSettings.drag : DEFAULT_GLOBAL_DRAG;
 
         const entities = this.game.world.entities;
         const inactiveLayers = this.game.colliderSystem._getInactiveLayers();
@@ -3348,7 +3335,16 @@ class PhysicsSystem {
 
             const phys = entity.components.Physics;
 
-            if (phys.isFrozen) continue;
+            if (phys.isFrozen || phys.type === 'static') continue;
+
+            const tf = entity.components.Transform;
+            if (!entity._prevTransform) {
+                entity._prevTransform = { x: tf.x, y: tf.y, rotation: tf.rotation || 0 };
+            } else {
+                entity._prevTransform.x = tf.x;
+                entity._prevTransform.y = tf.y;
+                entity._prevTransform.rotation = tf.rotation || 0;
+            }
 
             if (typeof phys._dropThroughTimer === 'number' && phys._dropThroughTimer > 0) {
                 phys._dropThroughTimer = Math.max(0, phys._dropThroughTimer - dt);
@@ -3360,13 +3356,16 @@ class PhysicsSystem {
             if (entity._dropThroughEntity && (entity._dropThroughTimer > 0 || phys._dropThroughTimer > 0)) {
                 const dropEnt = entity._dropThroughEntity;
                 const colSys = this.game.colliderSystem;
+                const playerBounds = colSys.getBounds(entity).filter(b => b.type === 'solid');
                 let dropBottomY = -Infinity;
                 if (dropEnt.components?.Tilemap) {
-                    const sensorTemp = { x: entity.components.Transform.x, y: entity.components.Transform.y, w: 2, h: 2, rotation: 0, pivotX: 0.5, pivotY: 0.5 };
-                    const tb = colSys._getTilemapHitBounds(sensorTemp, dropEnt);
-                    if (tb) {
-                        const c = colSys._getObbCorners(tb);
-                        dropBottomY = Math.max(...c.map(pt => pt.y));
+                    for (let pb of playerBounds) {
+                        const tb = colSys._getTilemapHitBounds(pb, dropEnt);
+                        if (tb) {
+                            const c = colSys._getObbCorners(tb);
+                            const bY = Math.max(...c.map(pt => pt.y));
+                            if (bY > dropBottomY) dropBottomY = bY;
+                        }
                     }
                 } else if (dropEnt.components?.Collider || dropEnt.components?.ShapeRenderer) {
                     const bList = colSys.getBounds(dropEnt).filter(b => b.type === 'solid');
@@ -3376,14 +3375,13 @@ class PhysicsSystem {
                         if (bY > dropBottomY) dropBottomY = bY;
                     }
                 }
-                const playerBounds = colSys.getBounds(entity).filter(b => b.type === 'solid');
                 let playerTopY = Infinity;
                 for (let pb of playerBounds) {
                     const c = colSys._getObbCorners(pb);
                     const minY = Math.min(...c.map(pt => pt.y));
                     if (minY < playerTopY) playerTopY = minY;
                 }
-                if (dropBottomY > -Infinity && playerTopY > dropBottomY + 2) {
+                if (dropBottomY > -Infinity && playerTopY > dropBottomY + DROP_THROUGH_EXIT_MARGIN) {
                     entity._dropThroughTimer = 0;
                     phys._dropThroughTimer = 0;
                     entity._dropThroughEntity = null;
@@ -3394,49 +3392,63 @@ class PhysicsSystem {
             phys.collisionInfo = { hitSolid: null, hitSolidX: null, hitSolidY: null, hitTrigger: null };
 
             const isTopDown = phys.motionMode === 'topdown' || (phys.gravityScale === 0 && phys.motionMode !== 'platformer');
+            const isKinematic = phys.type === 'kinematic';
+            const applyGravity = !isTopDown && !isKinematic && phys.gravityScale !== 0;
             const preDragVelocityX = phys.velocityX;
+            const skipDragX = Boolean(phys._skipDragX);
+            const skipDragY = Boolean(phys._skipDragY);
+            phys._skipDragX = false;
+            phys._skipDragY = false;
 
-            if (!isTopDown && phys.gravityScale !== 0) {
-                phys.velocityY += GLOBAL_GRAVITY * phys.gravityScale * dt;
+            const halfGravityDv = applyGravity
+                ? 0.5 * GLOBAL_GRAVITY * phys.gravityScale * dt
+                : 0;
+            let appliedHalfGravity = false;
+            if (halfGravityDv !== 0) {
+                phys.velocityY += halfGravityDv;
+                appliedHalfGravity = true;
             }
 
             if (phys.drag > 0) {
                 const effectiveDrag = GLOBAL_DRAG * phys.drag;
-                const damping = Math.max(0, 1 - (effectiveDrag * dt));
-                phys.velocityX *= damping;
-                if (isTopDown || phys.gravityScale === 0) {
+                const damping = Math.exp(-effectiveDrag * dt);
+                if (!skipDragX) {
+                    phys.velocityX *= damping;
+                }
+                if ((isTopDown || phys.gravityScale === 0) && !skipDragY) {
                     phys.velocityY *= damping;
                 }
             }
 
             if (phys._isIntentionalMove === undefined) {
-                phys._isIntentionalMove = Math.abs(preDragVelocityX) > 10;
+                phys._isIntentionalMove = Math.abs(preDragVelocityX) > INTENTIONAL_MOVE_SPEED;
             }
 
+            const maxFallSpeed = (typeof phys.maxFallSpeed === 'number' && phys.maxFallSpeed > 0)
+                ? phys.maxFallSpeed
+                : DEFAULT_MAX_FALL_SPEED;
             phys.velocityX = Math.max(-this.MAX_VELOCITY, Math.min(this.MAX_VELOCITY, phys.velocityX));
-            phys.velocityY = Math.max(-this.MAX_VELOCITY, Math.min(this.MAX_VELOCITY, phys.velocityY));
+            phys.velocityY = Math.max(-this.MAX_VELOCITY, Math.min(applyGravity ? maxFallSpeed : this.MAX_VELOCITY, phys.velocityY));
 
             const wasGrounded = Boolean(phys.isGrounded);
             phys._wasGrounded = wasGrounded;
 
-            // Rest on slope/floor (Godot floor_stop_on_slope pattern):
-            // When already grounded and at rest, zero vertical velocity so gravity doesn't push down into ground every frame
-            if (wasGrounded && phys.isGrounded && phys.velocityY >= 0 && Math.abs(phys.velocityX) < 5) {
+            if (wasGrounded && phys.isGrounded && phys.velocityY >= 0 && Math.abs(phys.velocityX) < FLOOR_REST_SPEED) {
                 phys.velocityY = 0;
+                appliedHalfGravity = false;
             }
 
             const baseDx = phys.velocityX * dt;
             let dx = baseDx;
             let dy = phys.velocityY * dt;
 
-            // Constant speed along slope: project horizontal velocity along slope tangent
-            const maxAngle = typeof phys.maxSlopeAngle === 'number' && phys.maxSlopeAngle > 0 ? phys.maxSlopeAngle : 60;
-            if (wasGrounded && phys.alignToSlope && phys.groundAngle && phys.velocityY >= 0 && Math.abs(phys.groundAngle) <= maxAngle && Math.abs(phys.velocityX) > 5) {
+            const maxAngle = typeof phys.maxSlopeAngle === 'number' && phys.maxSlopeAngle > 0 ? phys.maxSlopeAngle : DEFAULT_MAX_SLOPE_ANGLE;
+            const minFloorNormalY = getMinFloorNormalY(phys);
+            if (wasGrounded && phys.groundEntity && phys.groundAngle && phys.velocityY >= 0 && Math.abs(phys.groundAngle) <= maxAngle && Math.abs(phys.velocityX) > FLOOR_REST_SPEED) {
                 const angleRad = (phys.groundAngle * Math.PI) / 180;
                 const cos = Math.cos(angleRad);
                 const sin = Math.sin(angleRad);
                 
-                // Total speed along slope surface is kept constant: sqrt(dx^2 + dy^2) = |baseDx|
                 dx = baseDx * cos;
                 dy = baseDx * sin;
             }
@@ -3451,7 +3463,7 @@ class PhysicsSystem {
                     if (hitResult.normals && hitResult.normals.length > 0) {
                         for (let j = 0; j < hitResult.normals.length; j++) {
                             const n = hitResult.normals[j];
-                            const isWalkableFloor = n.y < -0.25; // slope normal pointing mostly up (< ~75 deg)
+                            const isWalkableFloor = n.y < minFloorNormalY;
 
                             if (isWalkableFloor) {
                                 // For floors and walkable slopes, only cancel downward velocity
@@ -3472,21 +3484,25 @@ class PhysicsSystem {
                 }
             }
 
-            if (!isTopDown && phys.gravityScale !== 0) {
+            if (applyGravity) {
                 this._checkGrounded(entity, phys, inactiveLayers);
+                if (appliedHalfGravity && !(phys.isGrounded && phys.velocityY >= 0)) {
+                    phys.velocityY += halfGravityDv;
+                    phys.velocityY = Math.max(-this.MAX_VELOCITY, Math.min(maxFallSpeed, phys.velocityY));
+                }
             } else {
                 phys.isGrounded = true;
             }
 
             this._checkTriggers(entity, phys);
 
-            if (!isTopDown && phys.gravityScale !== 0) {
+            if (applyGravity) {
                 if (phys.isGrounded && phys.velocityY > 0) {
                     phys.velocityY = 0;
                 }
             }
 
-            if (!isTopDown && phys.alignToSlope) {
+            if (applyGravity && phys.alignToSlope) {
                 this._updateSlopeAlignment(entity, phys, dt);
             }
 
@@ -3498,25 +3514,32 @@ class PhysicsSystem {
         const isTopDown = phys.motionMode === 'topdown' || (phys.gravityScale === 0 && phys.motionMode !== 'platformer');
 
         if (isTopDown) {
-            if (phys._isIntentionalMove || Math.abs(phys.velocityX) > 50 || Math.abs(phys.velocityY) > 50) {
+            if (phys._isIntentionalMove || Math.abs(phys.velocityX) > MOVEMENT_RUN_SPEED || Math.abs(phys.velocityY) > MOVEMENT_RUN_SPEED) {
                 phys.movementState = "running";
             } else {
                 phys.movementState = "idle";
             }
             phys.isGrounded = true;
+            phys._coyoteTimer = 0;
         } else {
+            const coyoteDuration = (typeof phys.coyoteTime === 'number' && phys.coyoteTime >= 0)
+                ? phys.coyoteTime
+                : DEFAULT_COYOTE_TIME;
             if (phys.isGrounded) {
-                phys._groundedGraceTimer = 0.12; // 120ms coyote grace window
-                if (phys._isIntentionalMove || Math.abs(phys.velocityX) > 50) {
+                phys._coyoteTimer = coyoteDuration;
+                phys._groundedGraceTimer = GROUNDED_GRACE_DURATION;
+                if (phys._isIntentionalMove || Math.abs(phys.velocityX) > MOVEMENT_RUN_SPEED) {
                     phys.movementState = "running";
                 } else {
                     phys.movementState = "idle";
                 }
             } else {
-                // If recently grounded and moving downward (e.g. running down a slope), prevent flickering to falling
+                if (phys._coyoteTimer > 0) {
+                    phys._coyoteTimer = Math.max(0, phys._coyoteTimer - dt);
+                }
                 if (phys._groundedGraceTimer > 0 && phys.velocityY >= 0) {
                     phys._groundedGraceTimer -= dt;
-                    if (phys._isIntentionalMove || Math.abs(phys.velocityX) > 50) {
+                    if (phys._isIntentionalMove || Math.abs(phys.velocityX) > MOVEMENT_RUN_SPEED) {
                         phys.movementState = "running";
                     } else {
                         phys.movementState = "idle";
@@ -3558,7 +3581,8 @@ class PhysicsSystem {
 
         const oneWayTag = physComponent._oneWayTag || entity._oneWayTag;
         const isDropping = Boolean((entity._dropThroughTimer > 0) || (physComponent._dropThroughTimer > 0));
-        const isMovingUp = physComponent.velocityY < -10;
+        const isMovingUp = physComponent.velocityY < IS_MOVING_UP_VELOCITY;
+        const minFloorNormalY = getMinFloorNormalY(physComponent);
 
         for (let bA of boundsList) {
             const corners = colliderSys._getObbCorners(bA);
@@ -3567,8 +3591,18 @@ class PhysicsSystem {
             const maxX = Math.max(...corners.map(c => c.x));
             const w = maxX - minX;
 
-            const inset = bA.cornerRadius > 0 ? Math.min(bA.cornerRadius * 0.8, w * 0.4) : 2;
-            const reach = physComponent.alignToSlope ? 10 : 3;
+            const reach = (typeof physComponent.floorSnapLength === 'number' && physComponent.floorSnapLength >= 0)
+                ? physComponent.floorSnapLength
+                : DEFAULT_FLOOR_SNAP_LENGTH;
+            let inset = GROUND_SENSOR_INSET_DEFAULT;
+            if (bA.cornerRadius > 0) {
+                const d = Math.min(bA.cornerRadius, Math.max(0, reach));
+                const chordHalfWidth = Math.sqrt(d * (2 * bA.cornerRadius - d));
+                inset = Math.max(
+                    GROUND_SENSOR_INSET_DEFAULT,
+                    Math.min(bA.cornerRadius - chordHalfWidth, w * GROUND_SENSOR_MAX_INSET_RATIO)
+                );
+            }
             const sensor = {
                 x: minX + inset,
                 y: bottomY,
@@ -3595,14 +3629,14 @@ class PhysicsSystem {
                 const col = other.components.Collider;
                 const shape = other.components.ShapeRenderer;
                 const hasCollider = col && col.data && col.data.some(c => c.enabled);
-                const hasShape = shape && (shape.enablePolygonCollision || shape.enableSegmentCollision || shape.enableCircleCollision);
+                const hasShape = shape && (shape.enablePolygonCollision || (!shape.lockToTransform && (shape.enableSegmentCollision || shape.enableCircleCollision)));
 
                 if (other.components.Tilemap && other.components.Tilemap.isSolid) {
                     const hitBounds = colliderSys._getTilemapHitBounds(sensor, other);
                     if (hitBounds) {
                         const tbCorners = colliderSys._getObbCorners(hitBounds);
                         const platformTopY = Math.min(...tbCorners.map(c => c.y));
-                        if (isOneWay && bottomY > platformTopY + 4) {
+                        if (isOneWay && bottomY > platformTopY + ONE_WAY_GROUNDED_TOLERANCE) {
                             continue;
                         }
                         const rotRad = hitBounds.rotation || 0;
@@ -3633,11 +3667,11 @@ class PhysicsSystem {
                         if (isOneWay) {
                             const bBCorners = colliderSys._getObbCorners(bB);
                             const platformTopY = Math.min(...bBCorners.map(c => c.y));
-                            if (bottomY > platformTopY + 4) {
+                            if (bottomY > platformTopY + ONE_WAY_GROUNDED_TOLERANCE) {
                                 continue;
                             }
                         }
-                        const intersectRes = colliderSys._obbIntersect(sensor, bB);
+                        const intersectRes = colliderSys._obbIntersect(sensor, bB, minFloorNormalY);
                         if (intersectRes) {
                             let candAngle = 0;
                             let candNormal = { x: 0, y: -1 };
@@ -3660,7 +3694,7 @@ class PhysicsSystem {
                                 candNormal = { x: nx, y: ny };
                                 bMinX = p1.x;
                                 bMaxX = p2.x;
-                            } else if (typeof bB.rotation === 'number' && Math.abs(bB.rotation) > 0.0001) {
+                            } else if (typeof bB.rotation === 'number' && Math.abs(bB.rotation) > MIN_ROTATION_EPSILON_RAD) {
                                 candAngle = bB.rotation * (180 / Math.PI);
                                 candNormal = { x: Math.sin(bB.rotation), y: -Math.cos(bB.rotation) };
                                 const bCorners = colliderSys._getObbCorners(bB);
@@ -3677,8 +3711,7 @@ class PhysicsSystem {
                                 bMaxX = Math.max(...bCorners.map(c => c.x));
                             }
 
-                            // Only consider upward floor surfaces (candNormal.y < -0.25, up to ~75 deg)
-                            if (candNormal.y < -0.25) {
+                            if (candNormal.y < minFloorNormalY) {
                                 const distToCenter = (footCenterX >= bMinX && footCenterX <= bMaxX)
                                     ? 0
                                     : Math.min(Math.abs(footCenterX - bMinX), Math.abs(footCenterX - bMaxX));
@@ -3712,11 +3745,11 @@ class PhysicsSystem {
                     const spanB = b.distToCenter === 0 ? 1 : 0;
                     if (spanA !== spanB) return spanB - spanA;
 
-                    if (Math.abs(a.distToCenter - b.distToCenter) > 0.5) {
+                    if (Math.abs(a.distToCenter - b.distToCenter) > GROUND_CANDIDATE_DIST_EPSILON) {
                         return a.distToCenter - b.distToCenter;
                     }
 
-                    if (Math.abs(a.overlapWidth - b.overlapWidth) > 1) {
+                    if (Math.abs(a.overlapWidth - b.overlapWidth) > GROUND_CANDIDATE_OVERLAP_EPSILON) {
                         return b.overlapWidth - a.overlapWidth;
                     }
 
@@ -3730,9 +3763,8 @@ class PhysicsSystem {
                 groundAngle = dominant.angle;
                 groundNormal = dominant.normal;
 
-                // Downhill snap assistance (Godot apply_floor_snap pattern):
                 const isMovingDownhill = (groundAngle * physComponent.velocityX) > 0;
-                if (physComponent._wasGrounded && physComponent.alignToSlope && isMovingDownhill && Math.abs(physComponent.velocityX) > 10) {
+                if (physComponent._wasGrounded && reach > 0 && isMovingDownhill && Math.abs(physComponent.velocityX) > DOWNHILL_SNAP_SPEED) {
                     if (!colliderSys.checkSolid(entity)) {
                         colliderSys.moveAndSlide(entity, 0, reach);
                     }
@@ -3764,7 +3796,7 @@ class PhysicsSystem {
         if (!transform) return;
 
         let targetAngle = 0;
-        const maxAngle = typeof phys.maxSlopeAngle === 'number' && phys.maxSlopeAngle > 0 ? phys.maxSlopeAngle : 60;
+        const maxAngle = typeof phys.maxSlopeAngle === 'number' && phys.maxSlopeAngle > 0 ? phys.maxSlopeAngle : DEFAULT_MAX_SLOPE_ANGLE;
 
         if (phys.isGrounded) {
             const angle = Number(phys.groundAngle) || 0;
@@ -3773,26 +3805,25 @@ class PhysicsSystem {
             }
         }
 
-        // Deadzone: if target angle is near 0, snap to 0
-        if (Math.abs(targetAngle) < 0.5) {
+        if (Math.abs(targetAngle) < SLOPE_TARGET_DEADZONE_DEG) {
             targetAngle = 0;
         }
 
         const speed = typeof phys.slopeAdaptSpeed === 'number' && phys.slopeAdaptSpeed > 0 
             ? phys.slopeAdaptSpeed 
-            : 12;
+            : DEFAULT_SLOPE_ADAPT_SPEED;
 
         const currentRot = transform.rotation || 0;
         
-        // Deadzone: if already very close to target, snap directly to avoid micro-jitter
         let diff = (targetAngle - currentRot) % 360;
         if (diff < -180) diff += 360;
         if (diff > 180) diff -= 360;
 
-        if (Math.abs(diff) < 0.2) {
+        if (Math.abs(diff) < SLOPE_DIFF_DEADZONE_DEG) {
             transform.rotation = targetAngle;
         } else {
-            transform.rotation = this._lerpAngle(currentRot, targetAngle, speed * dt);
+            const factor = 1 - Math.exp(-speed * dt);
+            transform.rotation = this._lerpAngle(currentRot, targetAngle, factor);
         }
 
         if (phys.keepColliderUpright && entity.components.Collider?.data) {
@@ -4472,6 +4503,9 @@ class SceneSystem {
         if (Config.ENGINE_MODE === "runtime") {
             this._initializeEntityScripts();
             this.game.scriptSystem.startAll();
+            if (this.game.camera && this.game.renderer?.gl) {
+                this.game.camera.update(0, world, this.game.renderer.gl.canvas);
+            }
             this.game.audioSystem.handleSceneTransition(world.entities);
             this.game.audioSystem.startSceneAutoplay(world);
 
@@ -5812,7 +5846,23 @@ class Camera {
         this.y = y;
     }
 
-    setTarget(entity, speed, offset = { x: 0, y: 0 }) {
+    _getTargetPosition() {
+        let tX = 0, tY = 0;
+        if (this.target.components && this.target.components.Transform) {
+            const transform = this.target.components.Transform;
+            tX = Number(transform.x) || 0;
+            tY = Number(transform.y) || 0;
+        } else if (typeof this.target.x === 'number' && typeof this.target.y === 'number') {
+            tX = this.target.x;
+            tY = this.target.y;
+        }
+        return {
+            x: tX + this.offset.x,
+            y: tY + this.offset.y
+        };
+    }
+
+    setTarget(entity, speed, offset = { x: 0, y: 0 }, world = null, canvas = null) {
         this.target = entity;
         if (typeof speed === 'number' && !isNaN(speed)) {
             this.lerp = speed;
@@ -5823,7 +5873,19 @@ class Camera {
             x: (offset && typeof offset.x === 'number') ? offset.x : 0,
             y: (offset && typeof offset.y === 'number') ? offset.y : 0
         };
-        this.isFirstFrameTracking = true; 
+
+        if (this.target && !this.target._isDestroyed) {
+            const desired = this._getTargetPosition();
+            this.x = desired.x;
+            this.y = desired.y;
+            this.isFirstFrameTracking = false;
+
+            if (world && canvas && world.settings?.worldBounds?.active) {
+                this._applyClamp(world.settings.worldBounds, canvas);
+            }
+        } else {
+            this.isFirstFrameTracking = true;
+        }
     }
 
     clearTarget() {
@@ -5836,18 +5898,7 @@ class Camera {
 
     update(dt, world, canvas) {
         if (this.target && !this.target._isDestroyed) {
-            let tX = 0, tY = 0;
-            if (this.target.components && this.target.components.Transform) {
-                const transform = this.target.components.Transform;
-                tX = Number(transform.x) || 0;
-                tY = Number(transform.y) || 0;
-            } else if (typeof this.target.x === 'number' && typeof this.target.y === 'number') {
-                tX = this.target.x;
-                tY = this.target.y;
-            }
-
-            const desiredX = tX + this.offset.x;
-            const desiredY = tY + this.offset.y;
+            const { x: desiredX, y: desiredY } = this._getTargetPosition();
 
             if (this.isFirstFrameTracking) {
                 this.x = desiredX;

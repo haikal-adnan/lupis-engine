@@ -404,6 +404,26 @@ export function useScriptLogic() {
         dataType: port.dataType
       }));
 
+      const compiledData = {
+        values: values,
+        code: rawData.code || 'return;'
+      };
+      if (rawData.execInMode && rawData.execInMode !== 'wire') {
+        compiledData.execInMode = rawData.execInMode;
+      }
+      if (rawData.execInSignal !== undefined) {
+        compiledData.execInSignal = rawData.execInSignal;
+      }
+      if (valueModes.execInSignal) {
+        compiledData.valueModes = { execInSignal: valueModes.execInSignal };
+      }
+      if (varBindings.execInSignal) {
+        compiledData.variableBindings = { execInSignal: varBindings.execInSignal };
+      }
+      if (varModifiers.execInSignal) {
+        compiledData.variableModifiers = { execInSignal: varModifiers.execInSignal };
+      }
+
       return {
         id: node.id,
         type: node.type,
@@ -415,10 +435,7 @@ export function useScriptLogic() {
         },
         inputs: compiledInputs,
         outputs: compiledOutputs,
-        data: {
-          values: values,
-          code: rawData.code || 'return;'
-        }
+        data: compiledData
       };
     });
 

@@ -267,6 +267,21 @@ export function useGraphEditor() {
     const port = portList?.find(p => p.id === handleId)
     const dataType = port ? (port.dataType || 'any') : 'any' 
 
+    if (type === 'input') {
+      const existingEdges = edges.value.filter(
+        edge => edge.target === nodeId && edge.targetHandle === handleId
+      )
+      if (existingEdges.length > 0) {
+        const activeEdge = existingEdges[existingEdges.length - 1]
+        store.setSelectedEdge(activeEdge.id)
+        interaction.startMouse = { x: e.clientX, y: e.clientY }
+        interaction.hasMoved = false
+        interaction.potentialEdge = activeEdge
+        interaction.mode = 'edge_click_or_drag'
+        return
+      }
+    }
+
     interaction.mode = 'connect'
     interaction.activeId = nodeId
     interaction.activeHandle = handleId
@@ -515,19 +530,17 @@ export function useGraphEditor() {
         const finalTarget = isOutputDrag ? interaction.candidate.nodeId : interaction.activeId
         const finalTargetHandle = isOutputDrag ? interaction.candidate.portId : interaction.activeHandle
 
-        const connectionDataType = isOutputDrag ? targetType : sourceType
-
         let replacedEdge = null
-        if (connectionDataType !== 'execution') {
-          const existingEdge = edges.value.find(e => 
-            e.target === finalTarget && 
-            e.targetHandle === finalTargetHandle
-          )
+        const existingEdges = edges.value.filter(e => 
+          e.target === finalTarget && 
+          e.targetHandle === finalTargetHandle
+        )
 
-          if (existingEdge) {
-            replacedEdge = existingEdge
+        if (existingEdges.length > 0) {
+          replacedEdge = existingEdges[existingEdges.length - 1]
+          existingEdges.forEach(existingEdge => {
             store.removeEdgeFromActive(existingEdge.id)
-          }
+          })
         }
 
         const newEdgePayload = {

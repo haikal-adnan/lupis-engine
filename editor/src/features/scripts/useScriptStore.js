@@ -409,12 +409,21 @@ export const useScriptStore = defineStore('script', {
       if (!this.activeScript) return;
       if (rawEdgeData.source === rawEdgeData.target) return; 
 
-      const exists = this.activeScript.edges.find(e => 
+      const isDuplicate = (e) =>
         e.source === rawEdgeData.source && 
         e.target === rawEdgeData.target &&
         e.sourceHandle === rawEdgeData.sourceHandle &&
-        e.targetHandle === rawEdgeData.targetHandle
+        e.targetHandle === rawEdgeData.targetHandle;
+
+      const exists = this.activeScript.edges.find(isDuplicate);
+
+      const prevCount = this.activeScript.edges.length;
+      this.activeScript.edges = this.activeScript.edges.filter(e =>
+        !(e.target === rawEdgeData.target && e.targetHandle === rawEdgeData.targetHandle && !isDuplicate(e))
       );
+      if (exists && this.activeScript.edges.length !== prevCount) {
+        this.saveActiveScript();
+      }
 
       if (!exists) {
         const newEdge = createScriptEdge(rawEdgeData);

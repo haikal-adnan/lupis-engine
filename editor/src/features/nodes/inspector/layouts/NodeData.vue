@@ -369,7 +369,7 @@ const booleanOptions = [
 const IGNORED_KEYS = [
   'code', 'values', 'propertyOptions', 'dynamicMode', 
   'mappings', 'options', 'valueModes', 'variableBindings', 'variableModifiers',
-  'variableId', 'scope', 'items', 'cases'
+  'variableId', 'scope', 'items', 'cases', 'execInMode', 'execInSignal'
 ];
 
 const isVariableNode = computed(() => {

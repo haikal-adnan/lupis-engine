@@ -100,6 +100,26 @@ export async function saveCustomBlueprintToLibrary(node, projectStore, options =
   }
 
   const blueprintId = `custom_${node.id || (node.type === 'customScript' ? Date.now() : node.type)}`;
+  const blueprintData = {
+    values: JSON.parse(JSON.stringify(node.data?.values || {})),
+    code: node.data?.code || 'return;'
+  };
+  if (node.data?.execInMode && node.data.execInMode !== 'wire') {
+    blueprintData.execInMode = node.data.execInMode;
+  }
+  if (node.data?.execInSignal !== undefined) {
+    blueprintData.execInSignal = node.data.execInSignal;
+  }
+  if (node.data?.valueModes?.execInSignal) {
+    blueprintData.valueModes = { execInSignal: node.data.valueModes.execInSignal };
+  }
+  if (node.data?.variableBindings?.execInSignal) {
+    blueprintData.variableBindings = { execInSignal: node.data.variableBindings.execInSignal };
+  }
+  if (node.data?.variableModifiers?.execInSignal) {
+    blueprintData.variableModifiers = { execInSignal: JSON.parse(JSON.stringify(node.data.variableModifiers.execInSignal)) };
+  }
+
   const customBlueprint = {
     type: blueprintId,
     label: finalName,
@@ -116,10 +136,7 @@ export async function saveCustomBlueprintToLibrary(node, projectStore, options =
       },
       inputs: JSON.parse(JSON.stringify(node.inputs || [])),
       outputs: JSON.parse(JSON.stringify(node.outputs || [])),
-      data: {
-        values: JSON.parse(JSON.stringify(node.data?.values || {})),
-        code: node.data?.code || 'return;'
-      }
+      data: blueprintData
     }
   };
 

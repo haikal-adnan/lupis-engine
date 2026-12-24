@@ -27,6 +27,7 @@ export default class ScriptRunner {
         this._compiledFunctions = new Map();
         this._registeredEvents = [];
         this._customTickListeners = new Map();
+        this._execInTickListeners = new Map();
         this._nodeStates = new Map();
         this.nodeOutputs = new Map();
 
@@ -39,7 +40,18 @@ export default class ScriptRunner {
         this.flowIndex.clear();
         this.dataIndex.clear();
 
-        this.edges.forEach(edge => {
+        // Track last incoming edge per target input port so the most recently attached wire wins
+        const lastInputEdge = new Map();
+        this.edges.forEach((edge, idx) => {
+            lastInputEdge.set(`${edge.target}:${edge.targetHandle}`, idx);
+        });
+
+        this.edges.forEach((edge, idx) => {
+            const dataKey = `${edge.target}:${edge.targetHandle}`;
+            if (lastInputEdge.get(dataKey) !== idx) {
+                return;
+            }
+
             const flowKey = `${edge.source}:${edge.sourceHandle}`;
             if (!this.flowIndex.has(flowKey)) {
                 this.flowIndex.set(flowKey, []);
@@ -49,7 +61,6 @@ export default class ScriptRunner {
                 targetPortId: edge.targetHandle
             });
 
-            const dataKey = `${edge.target}:${edge.targetHandle}`;
             this.dataIndex.set(dataKey, {
                 sourceNodeId: edge.source,
                 sourcePortId: edge.sourceHandle,
@@ -224,59 +235,122 @@ export default class ScriptRunner {
         return null;
     }
 
-    // Evaluates all root event entry-point nodes
+    // Evaluates all root event entry-point nodes and configured execIn triggers
     start() {
         if (!this._isScriptActive()) return;
 
         this._flowDepth = 0;
         this._flowStepsInFrame = 0;
 
+        if (this._execInTickListeners) {
+            this._execInTickListeners.clear();
+        }
+
         this.nodeMap.forEach(node => {
             const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
             if (role === 'event') {
                 this._executeNodeLogic(node, null);
+                return;
+            }
+            this._registerExecInTrigger(node);
+        });
+    }
+
+    _resolveExecInSignal(node) {
+        const mode = node.data?.valueModes?.execInSignal || 'input';
+        if (mode === 'variable') {
+            const boundVar = node.data?.variableBindings?.execInSignal;
+            if (!boundVar) return '';
+            const rawVar = this.getVariable(boundVar);
+            const modifier = node.data?.variableModifiers?.execInSignal;
+            return applyModifiers(rawVar, modifier);
+        }
+        return node.data?.execInSignal ?? '';
+    }
+
+    _registerExecInTrigger(node) {
+        const hasExecIn = node.inputs?.some(
+            p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
+        );
+        if (!hasExecIn) return;
+        if (this.dataIndex.has(`${node.id}:execIn`)) return;
+
+        const mode = node.data?.execInMode || 'wire';
+        if (mode === 'wire') return;
+
+        if (mode === 'onTick') {
+            this._execInTickListeners.set(node.id, () => {
+                this._executeNodeLogic(node, 'execIn');
+            });
+            return;
+        }
+
+        if (mode === 'onSceneStart') {
+            const handler = () => {
+                if (this._isScriptActive()) {
+                    this._executeNodeLogic(node, 'execIn');
+                }
+            };
+            this.game?.events?.once('scene:start', handler);
+            this._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+            return;
+        }
+
+        if (mode === 'onSignal') {
+            const signalName = String(this._resolveExecInSignal(node) ?? '').trim();
+            if (!signalName) return;
+            const handler = () => {
+                if (this._isScriptActive()) {
+                    this._executeNodeLogic(node, 'execIn');
+                }
+            };
+            this.game?.events?.on(signalName, handler);
+            this._registeredEvents.push({ eventName: signalName, callback: handler });
+        }
+    }
+
+    _runTickListeners(listeners, dt) {
+        if (!listeners) return;
+        listeners.forEach((callback, nodeId) => {
+            try {
+                callback(dt);
+            } catch (err) {
+                if (err instanceof ScriptAssertionError || err?.name === 'ScriptAssertionError') {
+                    return;
+                }
+                const node = this.nodeMap.get(nodeId);
+                const meta = this.getContextMetadata(node || { id: nodeId });
+                const errMsg = err?.message || String(err);
+                const formattedMessage = `${meta.prefix} ${errMsg}`;
+
+                if (this.game && this.game.events) {
+                    this.game.events.emit('console:error', {
+                        type: 'error',
+                        time: Date.now(),
+                        message: formattedMessage,
+                        source: 'ScriptRunner',
+                        context: {
+                            scene: meta.scene,
+                            entityScriptId: meta.entityScriptId,
+                            script: meta.script,
+                            node: meta.node
+                        }
+                    });
+                }
+                console.error(`[ScriptRunner Update Error] Node '${meta.node}' (script: '${this.scriptId}'):`, err);
             }
         });
     }
 
-    // Executes frame-dependent tick listeners registered via context.onTick
+    // Executes frame-dependent tick listeners registered via context.onTick and execIn triggers
     update(dt) {
         if (!this._isScriptActive()) return;
 
         this._flowDepth = 0;
         this._flowStepsInFrame = 0;
 
-        if (this._customTickListeners) {
-            this._customTickListeners.forEach((callback, nodeId) => {
-                try {
-                    callback(dt);
-                } catch (err) {
-                    if (err instanceof ScriptAssertionError || err?.name === 'ScriptAssertionError') {
-                        return;
-                    }
-                    const node = this.nodeMap.get(nodeId);
-                    const meta = this.getContextMetadata(node || { id: nodeId });
-                    const errMsg = err?.message || String(err);
-                    const formattedMessage = `${meta.prefix} ${errMsg}`;
-
-                    if (this.game && this.game.events) {
-                        this.game.events.emit('console:error', {
-                            type: 'error',
-                            time: Date.now(),
-                            message: formattedMessage,
-                            source: 'ScriptRunner',
-                            context: {
-                                scene: meta.scene,
-                                entityScriptId: meta.entityScriptId,
-                                script: meta.script,
-                                node: meta.node
-                            }
-                        });
-                    }
-                    console.error(`[ScriptRunner Update Error] Node '${meta.node}' (script: '${this.scriptId}'):`, err);
-                }
-            });
-        }
+        this._runTickListeners(this._customTickListeners, dt);
+        this._runTickListeners(this._execInTickListeners, dt);
     }
 
     // Resolves current input port values from wires, bound variables, or defaults
@@ -536,6 +610,9 @@ export default class ScriptRunner {
         this._registeredEvents = [];
         if (this._customTickListeners) {
             this._customTickListeners.clear();
+        }
+        if (this._execInTickListeners) {
+            this._execInTickListeners.clear();
         }
         this._compiledFunctions.clear();
         this.localVariables.clear();

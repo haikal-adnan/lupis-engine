@@ -4,6 +4,98 @@
     <ScrollArea v-if="targetInspectorNode" class="flex-1" data-testid="node-inspector-single-node-content">
       <div class="p-2 space-y-1">
         <NodeHeader />
+        <PropertySection
+          v-if="hasExecInPort"
+          title="Exec In"
+          data-testid="node-inspector-exec-in-section"
+        >
+          <PropertyRow label="Trigger" data-testid="node-inspector-exec-in-row">
+            <template #actions>
+              <span
+                v-if="isExecInConnected"
+                class="text-[9px] font-mono text-green-400 font-bold"
+                data-testid="node-inspector-exec-in-linked-badge"
+              >
+                LINKED
+              </span>
+            </template>
+
+            <div :class="{ 'opacity-40 pointer-events-none filter grayscale': isExecInConnected }">
+              <BaseSelect
+                :model-value="execInMode"
+                :options="execInOptions"
+                :disabled="isExecInConnected"
+                @update:model-value="updateExecInMode"
+                data-testid="node-inspector-exec-in-mode-select"
+              />
+            </div>
+          </PropertyRow>
+
+          <PropertyRow
+            v-if="execInMode === 'onSignal'"
+            label="Signal Name"
+            data-testid="node-inspector-exec-in-signal-row"
+          >
+            <template #actions>
+              <span
+                v-if="!isExecInConnected && isErrorNotSet('execInSignal', execInSignal)"
+                class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter"
+              >
+                NOT SET
+              </span>
+            </template>
+
+            <div
+              class="flex items-start gap-1.5 w-full rounded-md transition-all"
+              :class="{
+                'opacity-40 pointer-events-none filter grayscale': isExecInConnected,
+                'ring-1 ring-red-500/30': !isExecInConnected && isErrorNotSet('execInSignal', execInSignal)
+              }"
+            >
+              <IconButton
+                @click="toggleMode('execInSignal')"
+                :disabled="isExecInConnected"
+                :active="getMode('execInSignal') === 'variable'"
+                :tooltip="getMode('execInSignal') === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                class="shrink-0"
+                data-testid="node-inspector-exec-in-signal-mode-toggle"
+              >
+                <Variable v-if="getMode('execInSignal') === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                <Edit3 v-else class="w-3.5 h-3.5" />
+              </IconButton>
+
+              <div
+                v-if="getMode('execInSignal') === 'variable'"
+                class="flex-1 min-w-0"
+                data-testid="node-inspector-exec-in-signal-variable-group"
+              >
+                <VariableInputGroup
+                  :binding-value="getVariableBinding('execInSignal')"
+                  data-type="string"
+                  :modifier="getVariableModifier('execInSignal')"
+                  :custom-text="execInSignalCustomText"
+                  :disabled="isExecInConnected"
+                  @update:binding-value="setVariableBinding('execInSignal', $event)"
+                  @update:modifier="setVariableModifier('execInSignal', $event)"
+                  @update:custom-text="setExecInSignalCustomText"
+                  @clear:modifier="clearVariableModifier('execInSignal')"
+                />
+              </div>
+
+              <div v-else class="flex-1 min-w-0">
+                <BaseInput
+                  :model-value="execInSignal"
+                  :model-value-live="execInSignal"
+                  :disabled="isExecInConnected"
+                  placeholder="Signal name"
+                  class="w-full"
+                  @update:model-value="updateNodeDataField('data.execInSignal', $event)"
+                  data-testid="node-inspector-exec-in-signal-input"
+                />
+              </div>
+            </div>
+          </PropertyRow>
+        </PropertySection>
         <component 
           v-if="customInspectorComponent" 
           :is="customInspectorComponent" 
@@ -51,9 +143,24 @@
 
 <script setup>
 import { computed } from 'vue';
-import { Workflow, Layers } from 'lucide-vue-next';
-import { NodeHeader, NodeData, NodePorts, NodeEdge, useNodeLogic } from '@nodes/nodes.js';
-import { ScrollArea } from '@components/components.js';
+import { Workflow, Layers, Variable, Edit3 } from 'lucide-vue-next';
+import {
+  NodeHeader,
+  NodeData,
+  NodePorts,
+  NodeEdge,
+  VariableInputGroup,
+  useNodeLogic,
+  useNodeInspector
+} from '@nodes/nodes.js';
+import {
+  ScrollArea,
+  PropertySection,
+  PropertyRow,
+  BaseSelect,
+  BaseInput,
+  IconButton
+} from '@components/components.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { getCustomInspectorForNode } from './custom/index.js';
 
@@ -74,6 +181,58 @@ const targetInspectorNode = computed(() => {
   }
   return selectedNode.value;
 });
+
+const {
+  isInputConnected,
+  isErrorNotSet,
+  getMode,
+  toggleMode,
+  getVariableBinding,
+  setVariableBinding,
+  getVariableModifier,
+  setVariableModifier,
+  clearVariableModifier,
+  updateNodeDataField
+} = useNodeInspector({
+  get node() {
+    return targetInspectorNode.value;
+  }
+});
+
+const execInOptions = [
+  { label: 'Wire (Manual)', value: 'wire' },
+  { label: 'On Tick', value: 'onTick' },
+  { label: 'On Scene Start', value: 'onSceneStart' },
+  { label: 'On Signal', value: 'onSignal' }
+];
+
+const hasExecInPort = computed(() => {
+  return Boolean(
+    targetInspectorNode.value?.inputs?.some(
+      p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
+    )
+  );
+});
+
+const isExecInConnected = computed(() => isInputConnected('execIn'));
+const execInMode = computed(() => targetInspectorNode.value?.data?.execInMode || 'wire');
+const execInSignal = computed(() => targetInspectorNode.value?.data?.execInSignal ?? '');
+const execInSignalCustomText = computed(
+  () => targetInspectorNode.value?.data?.variableModifiers?.execInSignal?.format || ''
+);
+
+function updateExecInMode(mode) {
+  updateNodeDataField('data.execInMode', mode || 'wire');
+}
+
+function setExecInSignalCustomText(text) {
+  const currentMods = targetInspectorNode.value?.data?.variableModifiers || {};
+  const existing = currentMods.execInSignal || { type: 'none', value: 0 };
+  updateNodeDataField('data.variableModifiers', {
+    ...currentMods,
+    execInSignal: { ...existing, format: text }
+  });
+}
 
 const customInspectorComponent = computed(() => {
   return getCustomInspectorForNode(targetInspectorNode.value);

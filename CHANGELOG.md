@@ -9,12 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `Exec In` trigger section in `NodePanel.vue` for all nodes with an `execIn` port (`Wire (Manual)`, `On Tick`, `On Scene Start`, `On Signal`), including conditional `Signal Name` input with direct/variable binding toggle (`VariableInputGroup`). Stored on `node.data.execInMode`/`execInSignal` (ignored in generic `NodeData.vue` rows, preserved in `compileScript` and `saveCustomBlueprintToLibrary`) and executed in `ScriptRunner.js` via a dedicated `_execInTickListeners` map, `scene:start`, and `events.on` with automatic cleanup on `destroy()`.
 - `experiment/box2d/` directory archiving the Box2D physics experiment (WASM assets, runtime integration, unit tests, and `tracked-changes.patch`).
 - `core/System/PhysicsConstants.js` centralizing native physics and collision constants and shared helpers (`getMinFloorNormalY`, `getAdaptiveStepSize`, `tickKnockback`).
 - Universal `Physics` component fields in `componentSchema.js` and `EditorPhysics.vue`: `maxFallSpeed`, `floorSnapLength`, `stepHeight`, and `coyoteTime` (with `Max Slope (°)` shown independently of `alignToSlope`).
 - Runtime transform interpolation using `entity._prevTransform` and `alpha` in `WorldRenderer.js` for root entities with enabled `Physics`.
 
 ### Changed
+- Enforce a single incoming wire per input port (last attached wire wins) across `useGraphEditor.js`, `useScriptStore.addEdgeToActive()`, and `ScriptRunner._buildAdjacencyIndices()`, and route dragging a connected input pin through `edge_click_or_drag` so pulling a wire reconnects it or deletes it only when dropped in empty space.
 - Pre-fill `settings.description` on newly added nodes (and on `Reset Node`) using the blueprint's default `description` as an instance-only copy, so editing one node's description does not affect the blueprint or other node instances.
 - Convert `On Key Event` (`eventOnKey`) to an `event`-only node with no input ports, driven by `data.mappings` (Key Mapping Config) and synced with `KeyboardMapperInspector`.
 - Make native physics `dt`-independent: exponential drag damping with per-tick `_skipDragX`/`_skipDragY` for active controllers and `applyKnockback`, half-step gravity (velocity Verlet), exponential slope angle lerp, and `dt`-scaled `applyKnockback` friction decay in `BlueprintPhysics.js`.
