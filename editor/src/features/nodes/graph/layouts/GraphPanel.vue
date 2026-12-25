@@ -176,7 +176,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { BaseContextMenu } from "@components/components.js";
 import { useGraphEditor, useNodeMenu, GraphNode } from '@nodes/nodes.js'
 import { useTheme, useMobileEditor } from '@composables/composables.js';
@@ -432,7 +432,11 @@ const applyCameraTransform = (cam) => {
   const scale = cam.scale
 
   if (worldLayerRef.value) {
-    worldLayerRef.value.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`
+    if (interaction.mode !== null) {
+      worldLayerRef.value.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`
+    } else {
+      worldLayerRef.value.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${scale})`
+    }
   }
 
   if (gridLayerRef.value) {
@@ -590,6 +594,15 @@ const renderedEdges = computed(() => {
   return out
 })
 
+watch(
+  () => interaction.mode,
+  (mode) => {
+    if (mode === null) {
+      applyCameraTransform(localCamera)
+    }
+  }
+)
+
 onMounted(() => {
   setVisibleNodesProvider(() => visibleNodes.value)
   setCameraVisualListener(applyCameraTransform)
@@ -640,8 +653,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .gpu-layer {
-  will-change: transform;
   contain: layout style;
+}
+
+.gpu-layer.is-interacting {
+  will-change: transform;
 }
 
 .graph-grid-layer {
