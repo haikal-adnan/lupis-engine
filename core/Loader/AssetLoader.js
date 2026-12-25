@@ -8,9 +8,11 @@ export default class AssetLoader {
     this.fontResource = fontResource;
     this.audioResource = audioResource;
     this._isSystemDefaultLoaded = false;
+    this._pendingAudio = new Map();
+    this._loadingAudio = new Map();
   }
 
-  async loadAsset(world, assets = [], baseURL, onProgress) {
+  async loadAsset(world, assets = [], baseURL, onProgress, options = {}) {
     if (!this._isSystemDefaultLoaded) {
       await this._loadSystemDefault(world);
       this._isSystemDefaultLoaded = true;
@@ -45,7 +47,11 @@ export default class AssetLoader {
             break;
           case "audio":
             if (Config.ENGINE_MODE !== "editor") {
-              await this.loadAudio(world, asset, baseURL);
+              if (options?.preloadAudio === false) {
+                this._registerPendingAudio(asset, baseURL);
+              } else {
+                await this.loadAudio(world, asset, baseURL);
+              }
             }
             break;
         }
@@ -114,10 +120,63 @@ export default class AssetLoader {
     }
   }
 
+  _registerPendingAudio(asset, baseURL) {
+    if (!asset?.id) return;
+    const entry = { asset, baseURL };
+    this._pendingAudio.set(asset.id, entry);
+    if (asset.scriptId && asset.scriptId !== asset.id) {
+      this._pendingAudio.set(asset.scriptId, entry);
+    }
+  }
+
+  hasPendingAudio(assetId) {
+    return Boolean(assetId && (this._pendingAudio.has(assetId) || this._loadingAudio.has(assetId)));
+  }
+
+  async ensureAudioLoaded(world, assetId) {
+    if (!world || !assetId) return null;
+    if (!world.audios) world.audios = {};
+    if (world.audios[assetId]) return world.audios[assetId];
+
+    if (this._loadingAudio.has(assetId)) {
+      return await this._loadingAudio.get(assetId);
+    }
+
+    const entry = this._pendingAudio.get(assetId);
+    if (!entry) return null;
+
+    const { asset, baseURL } = entry;
+    const loadPromise = (async () => {
+      try {
+        await this.loadAudio(world, asset, baseURL);
+        return world.audios[asset.id] || null;
+      } catch (err) {
+        console.error(`[AssetLoader] Failed to lazily load audio [${asset.id}]:`, err);
+        return null;
+      } finally {
+        this._pendingAudio.delete(asset.id);
+        this._loadingAudio.delete(asset.id);
+        if (asset.scriptId && asset.scriptId !== asset.id) {
+          this._pendingAudio.delete(asset.scriptId);
+          this._loadingAudio.delete(asset.scriptId);
+        }
+      }
+    })();
+
+    this._loadingAudio.set(asset.id, loadPromise);
+    if (asset.scriptId && asset.scriptId !== asset.id) {
+      this._loadingAudio.set(asset.scriptId, loadPromise);
+    }
+
+    return await loadPromise;
+  }
+
   async loadAudio(world, asset, baseURL) {
     const audioData = await this.audioResource.loadAudioFromAsset(asset, baseURL);
     if (audioData && audioData.buffer) {
+      if (!world.audios) world.audios = {};
       world.audios[asset.id] = audioData.buffer;
+      this._pendingAudio.delete(asset.id);
     }
   }
 
@@ -131,6 +190,7 @@ export default class AssetLoader {
     if (world.audios && assetId in world.audios) {
       delete world.audios[assetId];
     }
+    this._pendingAudio.delete(assetId);
   }
 
   releaseUnusedAssets(world, keepIds = []) {
@@ -157,6 +217,12 @@ export default class AssetLoader {
         if (!keepSet.has(key)) {
           delete world.audios[key];
         }
+      }
+    }
+
+    for (const key of this._pendingAudio.keys()) {
+      if (!keepSet.has(key)) {
+        this._pendingAudio.delete(key);
       }
     }
   }

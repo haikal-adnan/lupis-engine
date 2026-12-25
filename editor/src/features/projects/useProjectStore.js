@@ -3,6 +3,7 @@
 import { defineStore } from 'pinia';
 import { toRaw } from 'vue';
 import { normalizer } from '@utils/utils.js';
+import { normalizeRuntimeResources } from '@core/Schema/resourceSettings.js';
 import { useProjectActions } from '@projects/projects.js';
 import { resetDirtyDocuments } from '@projects/dirtyTracker.js';
 import { usePopAlert } from '@composables/composables.js';
@@ -494,6 +495,17 @@ export const useProjectStore = defineStore('project', {
 
     updateDebugSettings(updates) {
       Object.assign(this.project.settings.debug, updates);
+      this.markAsDirty();
+    },
+
+    updateResourceSettings(updates) {
+      if (!this.project || !updates) return;
+      if (!this.project.settings) this.project.settings = {};
+      const current = normalizeRuntimeResources(this.project.settings.resources);
+      this.project.settings.resources = normalizeRuntimeResources({
+        ...current,
+        ...updates
+      });
       this.markAsDirty();
     }
   }

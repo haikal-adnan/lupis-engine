@@ -1,3 +1,5 @@
+import { DEFAULT_RUNTIME_RESOURCES } from "./resourceSettings.js";
+
 // Fallback engine project initialization payload with default configuration, layers, and scene definitions
 export const DEFAULT_PROJECT_PAYLOAD = {
   project: {
@@ -39,7 +41,8 @@ export const DEFAULT_PROJECT_PAYLOAD = {
         opacity: 0.1,
         visible: false,
         snap: false
-      }
+      },
+      resources: { ...DEFAULT_RUNTIME_RESOURCES }
     },
     globalVariables: [],
     tags: ["Untagged", "Player", "Enemy"]

@@ -4,6 +4,7 @@ import { useProjectStore } from '@projects/projects.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useConsoleStore } from '@consoles/consoles.js';
 import { useMobileEditor } from '@composables/useMobileEditor.js';
+import { useResourcePrefs } from '@composables/useResourcePrefs.js';
 
 const BROADCAST_CHANNEL_NAME = "lupis_engine_preview_channel";
 
@@ -93,7 +94,7 @@ export function usePreview() {
 
   const sendDataToPreview = async () => {
     try {
-      const rawData = await prepareEngineData();
+      const rawData = await prepareEngineData({ context: 'preview' });
       
       const currentProjectId = workspaceStore.activeProjectId ?? projectStore.project?.id;
 
@@ -138,7 +139,9 @@ export function usePreview() {
 
   const openOrUpdatePreview = async () => {
     initChannel();
-    const { mobilePrefs, isMobileDevice } = useMobileEditor();
+    const { mobilePrefs } = useMobileEditor();
+    const { getPreviewProfile } = useResourcePrefs();
+    const shouldPauseEditorLoop = () => Boolean(getPreviewProfile()?.pauseEditorLoop);
     const currentProjectId = workspaceStore.activeProjectId ?? projectStore.project?.id;
     const previewUrl = getPreviewUrl(currentProjectId);
 
@@ -149,7 +152,7 @@ export function usePreview() {
         inPagePreviewUrl.value = previewUrl;
         isInPagePreviewOpen.value = true;
         isPreviewing.value = true;
-        if (isMobileDevice?.value || mobilePrefs.inPagePreview) {
+        if (shouldPauseEditorLoop()) {
           setEditorLoopPaused(true);
         }
       }
@@ -177,7 +180,9 @@ export function usePreview() {
         inPagePreviewUrl.value = previewUrl;
         isInPagePreviewOpen.value = true;
         isPreviewing.value = true;
-        setEditorLoopPaused(true);
+        if (shouldPauseEditorLoop()) {
+          setEditorLoopPaused(true);
+        }
         return;
       }
 

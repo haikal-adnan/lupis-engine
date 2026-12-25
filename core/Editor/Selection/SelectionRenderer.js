@@ -33,13 +33,19 @@ export class SelectionRenderer {
         return RenderUtils.calculateAbsolutePosition(e, this.game.world);
     }
 
+    _getDPR() {
+        const dpr = Number(this.game?.renderer?._getEffectiveDPR?.());
+        return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    }
+
     draw(shape, proj, selectedList, hoveredEntity, marqueeBox) {
         const scale = this.game.camera.scale || 1;
-        const lineThick = 2 / scale;
+        const cssPx = this._getDPR() / scale;
+        const lineThick = 1.5 * cssPx;
 
         if (hoveredEntity && !selectedList.includes(hoveredEntity)) {
             const hoverColor = [1, 1, 1, 0.5];
-            this.drawObb(shape, hoveredEntity, hoverColor, proj, 1 / scale);
+            this.drawObb(shape, hoveredEntity, hoverColor, proj, 1 * cssPx);
         }
 
         const selectColor = [0, 0.6, 1, 1];

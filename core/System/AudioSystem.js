@@ -222,6 +222,21 @@ export default class AudioSystem {
         }
     }
 
+    _requestLazyAudio(assetId, replayFn) {
+        const loader = this.game?.assetLoader;
+        const world = this.game?.world;
+        if (!loader?.ensureAudioLoaded || !world || !assetId) return false;
+        if (typeof loader.hasPendingAudio === 'function' && !loader.hasPendingAudio(assetId)) {
+            return false;
+        }
+        loader.ensureAudioLoaded(world, assetId)
+            .then((buffer) => {
+                if (buffer) replayFn();
+            })
+            .catch(() => {});
+        return true;
+    }
+
     // Plays audio based on entity Audio component data or explicit override configuration
     play(entity, overrideAudioData = null) {
         if (this._needsUnlock()) {
@@ -248,7 +263,10 @@ export default class AudioSystem {
         }
 
         const audioBuffer = this.game.world.audios?.[audioData.assetId];
-        if (!audioBuffer) return null;
+        if (!audioBuffer) {
+            this._requestLazyAudio(audioData.assetId, () => this.play(entity, overrideAudioData));
+            return null;
+        }
 
         const source = this.context.createBufferSource();
         source.buffer = audioBuffer;
@@ -334,7 +352,12 @@ export default class AudioSystem {
         } else if (typeof assetIdOrBuffer === 'object') {
             audioBuffer = assetIdOrBuffer;
         }
-        if (!audioBuffer) return null;
+        if (!audioBuffer) {
+            if (typeof assetIdOrBuffer === 'string') {
+                this._requestLazyAudio(assetIdOrBuffer, () => this.playSound(assetIdOrBuffer, options));
+            }
+            return null;
+        }
 
         const source = this.context.createBufferSource();
         source.buffer = audioBuffer;

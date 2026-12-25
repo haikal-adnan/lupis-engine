@@ -1,4 +1,5 @@
 import { GenerateUUID } from '@utils/utils.js';
+import { normalizeRuntimeResources } from '@core/Schema/resourceSettings.js';
 
 // Normalizes root project settings, global variables, tags, and scene registries
 export const projectSchema = (data = {}) => {
@@ -73,6 +74,8 @@ export const projectSchema = (data = {}) => {
       codeEditor: {
         zoom: Number(data.settings?.codeEditor?.zoom ?? 100)
       },
+
+      resources: normalizeRuntimeResources(data.settings?.resources),
     },
 
     globalVariables: Array.isArray(data.globalVariables) 

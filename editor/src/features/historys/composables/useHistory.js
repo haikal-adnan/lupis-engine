@@ -2,6 +2,7 @@ import { shallowRef, computed, watch } from 'vue';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useSceneStore } from '@scenes/scenes.js';
 import { useProjectStore } from '@projects/projects.js';
+import { useResourcePrefs } from '@composables/useResourcePrefs.js';
 
 const ENABLE_LOGS = false;
 
@@ -12,17 +13,14 @@ export const historyRevision = shallowRef(0);
 const watchedWorkspaces = new WeakSet();
 
 const getDefaultMaxHistory = () => {
-  if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px) and (pointer: coarse)')?.matches) {
-    return 25;
-  }
-  return 50;
+  const { getEditorProfile } = useResourcePrefs();
+  return getEditorProfile().maxUndoHistory;
 };
 
 // Provides undo/redo command execution, transaction management, and keyboard shortcut listeners
 export function useHistory(options = {}) {
   const workspaceStore = useWorkspaceStore();
   const sceneStore = useSceneStore();
-  const maxHistory = options.maxHistory || getDefaultMaxHistory();
 
   const getHistoryKey = () => {
     const tab = workspaceStore.activeTab;
@@ -91,7 +89,8 @@ export function useHistory(options = {}) {
     }
 
     history.undoStack.push(action);
-    if (history.undoStack.length > maxHistory) {
+    const maxHistory = options.maxHistory || getDefaultMaxHistory();
+    while (history.undoStack.length > maxHistory) {
       history.undoStack.shift();
     }
     history.redoStack = [];

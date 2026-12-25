@@ -259,8 +259,15 @@ export class TransformGeometry {
         return null;
     }
 
+    _getDPR() {
+        const dpr = Number(this.game?.renderer?._getEffectiveDPR?.());
+        return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    }
+
     getHandleSizes() {
         const scale = this.game?.camera?.scale || 1;
+        const dpr = this._getDPR();
+        const px = dpr / scale;
         const touchScale = this.game?.largeTouchHandles ? 2.0 : 1;
 
         const baseResizeRad = 6 * touchScale;
@@ -269,11 +276,11 @@ export class TransformGeometry {
         const baseCapThick = 5 * touchScale;
         const baseCornerRad = 4 * touchScale;
 
-        let rResize = baseResizeRad / scale;
-        let rRotate = baseRotateRad / scale;
-        let capLen = baseCapLen / scale;
-        let capThick = baseCapThick / scale;
-        let rCorner = baseCornerRad / scale;
+        let rResize = baseResizeRad * px;
+        let rRotate = baseRotateRad * px;
+        let capLen = baseCapLen * px;
+        let capThick = baseCapThick * px;
+        let rCorner = baseCornerRad * px;
 
         if (this.groupBounds) {
             let objW = 100, objH = 100;

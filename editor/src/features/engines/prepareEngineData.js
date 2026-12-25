@@ -5,8 +5,10 @@ import { useSceneStore } from '@scenes/scenes.js';
 import { usePrefabStore } from '@prefabs/prefabs.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useScriptStore } from '@scripts/scripts.js';
+import { useResourcePrefs } from '@composables/useResourcePrefs.js';
+import { resolveResourceProfile } from '@core/Schema/resourceSettings.js';
 
-export async function prepareEngineData() {
+export async function prepareEngineData(options = {}) {
     const projectStore = useProjectStore();
     const assetStore = useAssetStore();
     const sceneStore = useSceneStore();
@@ -36,14 +38,23 @@ export async function prepareEngineData() {
     }
 
     const { engine, ...cleanWorkspaceConfig } = toRaw(workspaceStore.$state);
+    const { resourcePrefs } = useResourcePrefs();
+    const projectRaw = toRaw(projectStore.project);
+
+    const context = options.context || 'runtime';
+    const resourceProfile = resolveResourceProfile(context, {
+        runtimeResources: projectRaw?.settings?.resources,
+        localPrefs: toRaw(resourcePrefs)
+    });
 
     const rawPayload = {
-        project: toRaw(projectStore.project),
+        project: projectRaw,
         assets: toRaw(assetStore.assets),
         scenes: toRaw(sceneStore.scenes), 
         prefabs: toRaw(prefabStore.prefabs),
         scripts: toRaw(scriptStore.scripts), 
-        workspaceConfig: cleanWorkspaceConfig 
+        workspaceConfig: cleanWorkspaceConfig,
+        resourceProfile
     };
 
     try {

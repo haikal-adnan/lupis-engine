@@ -43,10 +43,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Activity, Wind, Grid3X3, FolderSync, Database, BugPlay, Box, SlidersHorizontal, Info } from 'lucide-vue-next';
 
 import { SettingsSidebar, SettingsContent } from '@settings/settings.js';
+import { useResourcePrefs, useConfirm } from '@composables/composables.js';
 
 const props = defineProps({ isOpen: Boolean });
 const emit = defineEmits(['close']);
@@ -57,7 +58,7 @@ const TABS = [
   { id: 'engine', label: 'Engine & Canvas', icon: Activity, desc: 'Core game loop configuration and canvas resolution parameters.' },
   { id: 'physics', label: 'Physics & Bounds', icon: Wind, desc: 'Global gravity force, drag coefficients, and active world boundary limits.' },
   { id: 'grid', label: 'Grid & Camera', icon: Grid3X3, desc: 'Visual guidelines for the editor and default viewport camera perspectives.' },
-  { id: 'resources', label: 'Resources', icon: Database, desc: 'Global configurations for asset management, compression, and audio volume.' },
+  { id: 'resources', label: 'Resources', icon: Database, desc: 'Performance and memory settings for editor, preview, and exported runtime.' },
   { id: 'debug', label: 'Debugging', icon: BugPlay, desc: 'Visual utility tools for tracking and measuring game runtime performance.' },
   { id: 'publish', label: 'Publish & Export', icon: Box, desc: 'Compile and bundle your project into independent standalone applications.' },
   { id: 'about', label: 'About', icon: Info, desc: 'Engine version details, official repository, and community channels.' }
@@ -65,6 +66,35 @@ const TABS = [
 
 const activeTab = ref('project');
 const currentTabInfo = computed(() => TABS.find(t => t.id === activeTab.value) || TABS[0]);
+
+const { resourcePrefs } = useResourcePrefs();
+const { confirm } = useConfirm();
+let restartSnapshot = null;
+
+const getRestartSnapshot = () => ({
+  textureScale: resourcePrefs.editor.textureScale,
+  maxTextureSize: resourcePrefs.editor.maxTextureSize,
+  powerPreference: resourcePrefs.editor.powerPreference
+});
+
+const hasRestartChanges = () => {
+  if (!restartSnapshot) return false;
+  return (
+    restartSnapshot.textureScale !== resourcePrefs.editor.textureScale ||
+    restartSnapshot.maxTextureSize !== resourcePrefs.editor.maxTextureSize ||
+    restartSnapshot.powerPreference !== resourcePrefs.editor.powerPreference
+  );
+};
+
+watch(
+  () => props.isOpen,
+  (open) => {
+    if (open) {
+      restartSnapshot = getRestartSnapshot();
+    }
+  },
+  { immediate: true }
+);
 
 const isMouseDownOutside = ref(false);
 const onOutsideMouseDown = (e) => isMouseDownOutside.value = e.target === e.currentTarget;
@@ -77,7 +107,24 @@ const handleKeyDown = (e) => {
   if (e.key === 'Escape' && props.isOpen) closeModal();
 };
 
-const closeModal = () => emit('close');
+const closeModal = async () => {
+  const needsRestart = hasRestartChanges();
+  restartSnapshot = null;
+  emit('close');
+
+  if (needsRestart) {
+    const confirmed = await confirm({
+      title: 'Restart Editor Canvas',
+      message: 'Texture or GPU settings changed. Restart the editor canvas to apply them?',
+      confirmText: 'Restart',
+      cancelText: 'Later',
+      type: 'info'
+    });
+    if (confirmed) {
+      window.dispatchEvent(new CustomEvent('lupis:editor-reinit-canvas'));
+    }
+  }
+};
 
 onMounted(() => window.addEventListener('keydown', handleKeyDown));
 onUnmounted(() => window.removeEventListener('keydown', handleKeyDown));

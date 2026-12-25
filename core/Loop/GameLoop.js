@@ -8,6 +8,7 @@ export default class GameLoop {
         this.interval = 1000 / this.fps;
         
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.accumulator = 0;
         this.rafId = null;
         this.isSuspended = false;
@@ -56,6 +57,10 @@ export default class GameLoop {
 
     _suspend() {
         if (this.isSuspended || !this.game.isRunning) return;
+        const suspendWhenHidden = this.game?.resourceProfile?.suspendWhenHidden
+            ?? this.game?.world?.settings?.resources?.suspendWhenHidden
+            ?? true;
+        if (!suspendWhenHidden) return;
         this.isSuspended = true;
         if (this.rafId) {
             cancelAnimationFrame(this.rafId);
@@ -72,6 +77,7 @@ export default class GameLoop {
         if (!this.isSuspended || !this.game.isRunning) return;
         this.isSuspended = false;
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.accumulator = 0;
         if (!this.externalPaused) {
             this.game.markEditorDirty?.(500);
@@ -88,6 +94,7 @@ export default class GameLoop {
     wake() {
         if (!this.game.isRunning || this.isSuspended || this.externalPaused || this.rafId) return;
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.rafId = requestAnimationFrame(t => this.loop(t));
     }
 
@@ -141,8 +148,19 @@ export default class GameLoop {
             const isRecentlyActive = (now - lastInputAt) < 500 || now < (this.game._editorActiveUntil || 0);
 
             if (isInteracting || isRecentlyActive) {
-                this.game.update(delta / 1000);
-                this.game.render(1);
+                const fpsCap = Number(this.game?.resourceProfile?.renderFpsCap) || 0;
+                const minFrameMs = fpsCap > 0 ? (1000 / fpsCap) : 0;
+                const shouldRender = minFrameMs <= 0 || this._lastEditorRenderAt === 0 || (now - this._lastEditorRenderAt) >= minFrameMs;
+
+                if (shouldRender) {
+                    const editorDelta = this._lastEditorRenderAt > 0
+                        ? Math.min(100, now - this._lastEditorRenderAt)
+                        : delta;
+                    this._lastEditorRenderAt = now;
+                    this.game.update(editorDelta / 1000);
+                    this.game.render(1);
+                }
+
                 if (this.game.isRunning && !this.isSuspended && !this.externalPaused) {
                     this.rafId = requestAnimationFrame(t => this.loop(t));
                 }
@@ -174,6 +192,7 @@ export default class GameLoop {
         this.isFirstFrame = true;
         
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.accumulator = 0;
         this.game.markEditorDirty?.(500);
         this._attachLifecycleListeners();

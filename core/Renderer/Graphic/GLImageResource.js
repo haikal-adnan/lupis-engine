@@ -4,8 +4,29 @@ import LupisPackageHelper from "../../Util/LupisPackageHelper.js";
 let __textureID = 1;
 
 export default class GLImageResource {
-  constructor(gl) {
+  constructor(gl, options = {}) {
     this.gl = gl;
+    this.options = {
+      textureScale: 1,
+      maxTextureSize: 0,
+      ...options
+    };
+  }
+
+  setOptions(options = {}) {
+    if (!options || typeof options !== 'object') return;
+    if (options.textureScale !== undefined) {
+      const scale = Number(options.textureScale);
+      if (Number.isFinite(scale) && scale > 0 && scale <= 1) {
+        this.options.textureScale = scale;
+      }
+    }
+    if (options.maxTextureSize !== undefined) {
+      const maxSize = Number(options.maxTextureSize);
+      if (Number.isFinite(maxSize) && maxSize >= 0) {
+        this.options.maxTextureSize = Math.floor(maxSize);
+      }
+    }
   }
 
   async _getOpfsBlobUrl(projectId, fileName) {
@@ -127,31 +148,49 @@ export default class GLImageResource {
   _uploadToGPU(image) {
     const gl = this.gl;
     let source = image;
-    let texWidth = image.width;
-    let texHeight = image.height;
+    const logicalWidth = image.width;
+    const logicalHeight = image.height;
+    let texWidth = logicalWidth;
+    let texHeight = logicalHeight;
     let isBitmap = typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap;
 
-    const maxTexSize = typeof gl.getParameter === "function" && gl.MAX_TEXTURE_SIZE
+    const configuredScale = Number(this.options?.textureScale);
+    const scaleFactor = Number.isFinite(configuredScale) && configuredScale > 0 && configuredScale <= 1
+      ? configuredScale
+      : 1;
+
+    let targetW = Math.max(1, Math.round(logicalWidth * scaleFactor));
+    let targetH = Math.max(1, Math.round(logicalHeight * scaleFactor));
+
+    const glMaxTexSize = typeof gl.getParameter === "function" && gl.MAX_TEXTURE_SIZE
       ? gl.getParameter(gl.MAX_TEXTURE_SIZE)
       : 0;
+    const configuredMax = Number(this.options?.maxTextureSize) || 0;
+    const effectiveMax = configuredMax > 0
+      ? (glMaxTexSize > 0 ? Math.min(glMaxTexSize, configuredMax) : configuredMax)
+      : glMaxTexSize;
 
-    if (maxTexSize > 0 && (texWidth > maxTexSize || texHeight > maxTexSize)) {
-      const scale = Math.min(maxTexSize / texWidth, maxTexSize / texHeight);
-      const nextW = Math.max(1, Math.floor(texWidth * scale));
-      const nextH = Math.max(1, Math.floor(texHeight * scale));
-      if (typeof document !== "undefined") {
-        const off = document.createElement("canvas");
-        off.width = nextW;
-        off.height = nextH;
-        const ctx = off.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(image, 0, 0, nextW, nextH);
-          source = off;
-          texWidth = nextW;
-          texHeight = nextH;
-        }
+    const clampedByMax = effectiveMax > 0 && (targetW > effectiveMax || targetH > effectiveMax);
+    if (clampedByMax) {
+      const clampScale = Math.min(effectiveMax / targetW, effectiveMax / targetH);
+      targetW = Math.max(1, Math.floor(targetW * clampScale));
+      targetH = Math.max(1, Math.floor(targetH * clampScale));
+    }
+
+    if ((targetW !== logicalWidth || targetH !== logicalHeight) && typeof document !== "undefined") {
+      const off = document.createElement("canvas");
+      off.width = targetW;
+      off.height = targetH;
+      const ctx = off.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(image, 0, 0, targetW, targetH);
+        source = off;
+        texWidth = targetW;
+        texHeight = targetH;
       }
-      console.warn(`[GLImageResource] Texture exceeded MAX_TEXTURE_SIZE (${maxTexSize}); scaled to ${texWidth}x${texHeight}.`);
+      if (clampedByMax) {
+        console.warn(`[GLImageResource] Texture clamped to maxTextureSize (${effectiveMax}); uploaded as ${texWidth}x${texHeight} (logical ${logicalWidth}x${logicalHeight}).`);
+      }
     }
 
     const tex = gl.createTexture();
@@ -179,8 +218,10 @@ export default class GLImageResource {
       id: __textureID++,
       type: "gl",
       glTexture: tex,
-      width: texWidth,
-      height: texHeight,
+      width: logicalWidth,
+      height: logicalHeight,
+      gpuWidth: texWidth,
+      gpuHeight: texHeight,
       image: null
     };
   }

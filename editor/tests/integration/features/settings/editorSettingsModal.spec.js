@@ -1,12 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import EditorSettingsModal from '@settings/projects/layouts/EditorSettingsModal.vue';
 import { useProjectStore } from '@projects/projects.js';
+import { useResourcePrefs, useConfirm } from '@composables/composables.js';
 
 describe('EditorSettingsModal Integration', () => {
-  it('renders settings sidebar with About tab and displays SettingsTabAbout when clicked', async () => {
+  beforeEach(() => {
     setActivePinia(createPinia());
+    localStorage.clear();
+    const { applyEditorPreset } = useResourcePrefs();
+    applyEditorPreset('high');
+  });
+
+  it('renders settings sidebar with About tab and displays SettingsTabAbout when clicked', async () => {
     const projectStore = useProjectStore();
     projectStore.project = {
       id: 'test_proj_modal',
@@ -39,5 +46,51 @@ describe('EditorSettingsModal Integration', () => {
     expect(aboutContent.exists()).toBe(true);
     expect(aboutContent.text()).toContain('Lupis Engine');
     expect(aboutContent.text()).toContain('0.1.0');
+  });
+
+  it('closes silently when only live editor settings change', async () => {
+    const { resourcePrefs } = useResourcePrefs();
+    const { state: confirmState } = useConfirm();
+    confirmState.value.isOpen = false;
+
+    const wrapper = mount(EditorSettingsModal, {
+      props: { isOpen: true },
+      global: { stubs: { teleport: true } }
+    });
+
+    resourcePrefs.editor.maxDpr = 1;
+    resourcePrefs.editor.renderFpsCap = 30;
+    await wrapper.find('[data-testid="close-settings-modal-btn"]').trigger('click');
+
+    expect(wrapper.emitted('close')).toBeTruthy();
+    expect(confirmState.value.isOpen).toBe(false);
+  });
+
+  it('prompts to restart editor canvas on close when texture/GPU settings change', async () => {
+    const { resourcePrefs } = useResourcePrefs();
+    const { state: confirmState, handleConfirm } = useConfirm();
+    confirmState.value.isOpen = false;
+
+    const reinitSpy = vi.fn();
+    window.addEventListener('lupis:editor-reinit-canvas', reinitSpy);
+
+    const wrapper = mount(EditorSettingsModal, {
+      props: { isOpen: true },
+      global: { stubs: { teleport: true } }
+    });
+
+    resourcePrefs.editor.textureScale = 0.5;
+    await wrapper.find('[data-testid="close-settings-modal-btn"]').trigger('click');
+
+    expect(wrapper.emitted('close')).toBeTruthy();
+    expect(confirmState.value.isOpen).toBe(true);
+    expect(confirmState.value.confirmText).toBe('Restart');
+
+    handleConfirm();
+    await vi.waitFor(() => {
+      expect(reinitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    window.removeEventListener('lupis:editor-reinit-canvas', reinitSpy);
   });
 });

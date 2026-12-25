@@ -1,3 +1,5 @@
+import { normalizeRuntimeResources } from "../../Schema/resourceSettings.js";
+
 export class SettingsSyncHandler {
     constructor(syncContext) {
         this.ctx = syncContext;
@@ -35,6 +37,28 @@ export class SettingsSyncHandler {
         }
         if (payload.tickRate !== undefined) {
             this.ctx.world.settings.tickRate = payload.tickRate;
+        }
+        if (payload.resources) {
+            const current = normalizeRuntimeResources(this.ctx.world.settings.resources);
+            this.ctx.world.settings.resources = normalizeRuntimeResources({
+                ...current,
+                ...payload.resources
+            });
+        }
+        if (payload.resourceProfile && typeof payload.resourceProfile === 'object') {
+            this.ctx.game.resourceProfile = {
+                ...(this.ctx.game.resourceProfile || {}),
+                ...payload.resourceProfile
+            };
+            if (this.ctx.game?.renderer && 'maxDpr' in payload.resourceProfile) {
+                this.ctx.game.renderer._resizeDirty = true;
+            }
+            if (this.ctx.assetLoader?.imageResource?.setOptions) {
+                this.ctx.assetLoader.imageResource.setOptions({
+                    textureScale: this.ctx.game.resourceProfile.textureScale,
+                    maxTextureSize: this.ctx.game.resourceProfile.maxTextureSize
+                });
+            }
         }
     }
 

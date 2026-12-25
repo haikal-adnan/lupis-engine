@@ -22,13 +22,28 @@ export default class Rulers {
         }
     }
 
+    _getDPR() {
+        const dpr = Number(this.game?.renderer?._getEffectiveDPR?.());
+        return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    }
+
     render(ui) {
         const cam = this.game.camera;
         const width = this.game.renderer.canvas.width;
         const height = this.game.renderer.canvas.height;
+        const dpr = this._getDPR();
 
-        ui.fillRect(0, 0, width, this.thickness, this.bgColor);
-        ui.fillRect(0, 0, this.thickness, height, this.bgColor);
+        const thickness = this.thickness * dpr;
+        const fontSize = this.fontSize * dpr;
+        const tickSize = this.tickSize * dpr;
+        const lineWidth = Math.max(1, dpr);
+        const textPadX = 3 * dpr;
+        const textPadTop = 4 * dpr;
+        const minLabelOffset = 5 * dpr;
+        const charHeightEst = 6 * dpr;
+
+        ui.fillRect(0, 0, width, thickness, this.bgColor);
+        ui.fillRect(0, 0, thickness, height, this.bgColor);
 
         const rectW = width / cam.scale;
         const rectH = height / cam.scale;
@@ -36,7 +51,7 @@ export default class Rulers {
         const viewWorldLeft = cam.x - rectW * 0.5;
         const viewWorldTop = cam.y - rectH * 0.5;
 
-        const step = this._calculateStep(cam.scale);
+        const step = this._calculateStep(cam.scale, dpr);
 
         const startX = Math.floor(viewWorldLeft / step) * step;
         const endX = viewWorldLeft + rectW;
@@ -44,22 +59,22 @@ export default class Rulers {
         for (let wx = startX; wx <= endX; wx += step) {
             const screenX = (wx - viewWorldLeft) * cam.scale;
             
-            if (screenX < this.thickness) continue;
+            if (screenX < thickness) continue;
 
             ui.fillRect(
                 screenX,
-                this.thickness - this.tickSize,
-                1,
-                this.tickSize,
+                thickness - tickSize,
+                lineWidth,
+                tickSize,
                 this.lineColor
             );
 
-            if (screenX > this.thickness + 5) {
+            if (screenX > thickness + minLabelOffset) {
                 ui.drawText(
                     Math.round(wx).toString(),
-                    screenX + 3,
-                    4,
-                    this.fontSize,
+                    screenX + textPadX,
+                    textPadTop,
+                    fontSize,
                     this.textColor
                 );
             }
@@ -72,25 +87,25 @@ export default class Rulers {
         for (let wy = startY; wy <= endY; wy += step) {
             const screenY = (wy - viewWorldTop) * cam.scale;
             
-            if (screenY < this.thickness) continue;
+            if (screenY < thickness) continue;
 
             ui.fillRect(
-                this.thickness - this.tickSize,
+                thickness - tickSize,
                 screenY,
-                this.tickSize,
-                1,
+                tickSize,
+                lineWidth,
                 this.lineColor
             );
 
             const textStr = Math.round(wy).toString();
-            const textHeightEst = textStr.length * 6;
+            const textHeightEst = textStr.length * charHeightEst;
 
-            if (screenY - textHeightEst > this.thickness + 5) {
+            if (screenY - textHeightEst > thickness + minLabelOffset) {
                 ui.drawText(
                     textStr,
-                    this.thickness / 2 - 2,
-                    screenY - 5,            
-                    this.fontSize,
+                    thickness / 2 - (2 * dpr),
+                    screenY - minLabelOffset,
+                    fontSize,
                     this.textColor,
                     null,
                     rotation
@@ -98,14 +113,14 @@ export default class Rulers {
             }
         }
 
-        ui.fillRect(0, 0, this.thickness, this.thickness, this.bgColor);
+        ui.fillRect(0, 0, thickness, thickness, this.bgColor);
 
-        ui.fillRect(0, this.thickness, width, 1, this.lineColor);
-        ui.fillRect(this.thickness, 0, 1, height, this.lineColor);
+        ui.fillRect(0, thickness, width, lineWidth, this.lineColor);
+        ui.fillRect(thickness, 0, lineWidth, height, this.lineColor);
     }
 
-    _calculateStep(scale) {
-        const screenStep = 100;
+    _calculateStep(scale, dpr = 1) {
+        const screenStep = 100 * dpr;
         const worldStep = screenStep / scale;
         const magnitude = Math.pow(10, Math.floor(Math.log10(worldStep)));
         const residual = worldStep / magnitude;

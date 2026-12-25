@@ -11,6 +11,11 @@ import { bus } from "../Util/EventBus.js";
 import ConsoleBroadcaster from "../Util/ConsoleBroadcaster.js";
 import MiniConsoleOverlay from "../Util/MiniConsoleOverlay.js";
 import { DEFAULT_PROJECT_PAYLOAD } from "../Schema/defaultProject.js";
+import {
+    normalizeRuntimeResources,
+    resolveContextName,
+    resolveResourceProfile
+} from "../Schema/resourceSettings.js";
 
 export default class RuntimeLoader {
     async initializeGame(game, canvas, baseURL, mode = "runtime", userPayload = {}) {
@@ -43,6 +48,14 @@ export default class RuntimeLoader {
             game.baseURL = baseURL;
             game.debugSettings = project.settings.debug;
             game.id = project.id;
+
+            const isPreview = Boolean(game.isPreview || userPayload?.isPreview);
+            const activeContext = resolveContextName(mode, isPreview);
+            game.resourceProfile = payload.resourceProfile && typeof payload.resourceProfile === 'object'
+                ? payload.resourceProfile
+                : resolveResourceProfile(activeContext, {
+                    runtimeResources: project.settings.resources
+                });
             
             this._initMain(game, canvas, mode);
 
@@ -75,7 +88,10 @@ export default class RuntimeLoader {
             reportProgress("Loading assets...", 70);
             
             const assetLoader = new AssetLoader(
-                new GLImageResource(game.renderer.gl),
+                new GLImageResource(game.renderer.gl, {
+                    textureScale: game.resourceProfile?.textureScale ?? 1,
+                    maxTextureSize: game.resourceProfile?.maxTextureSize ?? 0
+                }),
                 new GLFontResource(game.renderer.gl),
                 new GLAudioResource(game.audioSystem.context)
             );
@@ -84,6 +100,8 @@ export default class RuntimeLoader {
             await assetLoader.loadAsset(game.world, assets, baseURL, (assetMessage, assetProgress) => {
                 const scaledProgress = 70 + Math.floor((assetProgress / 100) * 20);
                 reportProgress("Loading assets...", scaledProgress); 
+            }, {
+                preloadAudio: game.resourceProfile?.preloadAudio !== false
             });
 
             bus.emit('console:log', {
@@ -155,7 +173,8 @@ export default class RuntimeLoader {
                     debug: { ...defSettings.debug, ...userSettings.debug },
                     ui: { ...defSettings.ui, ...userSettings.ui },
                     camera: { ...defSettings.camera, ...userSettings.camera },
-                    grid: { ...defSettings.grid, ...userSettings.grid }
+                    grid: { ...defSettings.grid, ...userSettings.grid },
+                    resources: normalizeRuntimeResources(userSettings.resources)
                 }
             },
             scenes: (Array.isArray(userPayload.scenes) && userPayload.scenes.length > 0)
@@ -164,6 +183,7 @@ export default class RuntimeLoader {
             prefabs: userPayload.prefabs || DEFAULT_PROJECT_PAYLOAD.prefabs,
             assets: userPayload.assets || DEFAULT_PROJECT_PAYLOAD.assets,
             scripts: userPayload.scripts || DEFAULT_PROJECT_PAYLOAD.scripts,
+            resourceProfile: userPayload.resourceProfile || null,
             onProgress: userPayload.onProgress
         };
     }
@@ -220,7 +240,8 @@ export default class RuntimeLoader {
             camera: projSettings.camera, 
             grid: projSettings.grid,
             showRulers: sceneSettings.showRulers ?? false,
-            ui: projSettings.ui
+            ui: projSettings.ui,
+            resources: projSettings.resources
         };
     }
 

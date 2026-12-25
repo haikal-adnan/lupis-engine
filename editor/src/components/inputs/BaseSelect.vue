@@ -28,13 +28,13 @@
           isOpen 
             ? 'border-primary ring-1 ring-primary' 
             : 'border-input hover:border-muted-foreground/50',
-          !model && !placeholder ? 'text-muted-foreground' : 'text-foreground'
+          !selectedLabel && !placeholder ? 'text-muted-foreground' : 'text-foreground'
         ]"
         :style="{ height: height, borderRadius: radius }"
       >
         <span 
           class="truncate block flex-1 text-left" 
-          :class="{ 'text-muted-foreground/70': !model }"
+          :class="{ 'text-muted-foreground/70': !selectedLabel }"
         >
           {{ selectedLabel || placeholder }}
         </span>

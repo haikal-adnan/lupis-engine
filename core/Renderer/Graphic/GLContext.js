@@ -1,15 +1,21 @@
 import Config from "../../Core/Config.js";
+import { POWER_PREFERENCES } from "../../Schema/resourceSettings.js";
 
 export default class GLContext {
     constructor(canvas, options = {}) {
         const isRuntime = Config.ENGINE_MODE === "runtime";
+        const defaultPowerPref = isRuntime ? "default" : "high-performance";
+        const powerPreference = POWER_PREFERENCES.includes(options.powerPreference)
+            ? options.powerPreference
+            : defaultPowerPref;
+
         const opts = {
             alpha: false,
             antialias: false,
             depth: false,
             stencil: false,
             preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
-            powerPreference: options.powerPreference ?? (isRuntime ? "default" : "high-performance")
+            powerPreference
         };
 
         let gl = canvas.getContext("webgl2", opts);

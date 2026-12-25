@@ -4,7 +4,7 @@ import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useProjectStore } from '@projects/projects.js';
 import { useSceneStore } from '@scenes/scenes.js';
 import { startEngine } from "@core/RuntimeEditor.js"; 
-import { useTheme, useMobileEditor, useClipboard } from '@composables/composables.js';
+import { useTheme, useMobileEditor, useClipboard, useResourcePrefs } from '@composables/composables.js';
 import { useSceneHistory } from '@historys/historys.js';
 
 import { engineBridge, useEngineSync, prepareEngineData, flushPendingEngineUpdates, setEngineInteractionActive } from "@engines/engines.js";
@@ -22,7 +22,9 @@ initSync();
 const { isDark } = useTheme();
 const { mobilePrefs, activeMobileTool, isPhoneDevice, showFloatingToolbar, autoContextMenu, setMobileTool } = useMobileEditor();
 const { remove: removeSelectedEntities } = useClipboard();
+const { resourcePrefs } = useResourcePrefs();
 const gameCanvas = ref(null);
+const canvasKey = ref(0);
 const initError = ref(null);
 const isRestarting = ref(false);
 let isInitializing = false; 
@@ -233,7 +235,7 @@ const initializeCanvas = async () => {
     }
 
     try {
-        const enginePayload = await prepareEngineData();
+        const enginePayload = await prepareEngineData({ context: 'editor' });
         if (!gameCanvas.value) throw new Error("Canvas DOM Missing");
 
         const opfsContext = { projectId: currentProjectId };
@@ -282,11 +284,52 @@ const restartEngine = async () => {
     }
 };
 
+const handleReinitCanvas = async () => {
+    if (isInitializing || isRestarting.value) return;
+    isRestarting.value = true;
+    initError.value = null;
+
+    try {
+        const engine = workspaceStore.engine;
+        if (engine) {
+            try {
+                engine.bus?.off?.("entity:modified", handleEntityModified);
+                engine.game?.loop?.stop?.();
+                engine.game?.destroy?.();
+                engine.destroy?.();
+            } catch (e) {
+                console.warn("Reinit engine cleanup error:", e);
+            }
+            workspaceStore.setEngine(null);
+        }
+        engineBridge.disconnect();
+        canvasKey.value++;
+        await nextTick();
+        await initializeCanvas();
+    } catch (err) {
+        console.error("Failed to reinitialize canvas:", err);
+        initError.value = "Restart failed: " + (err.message || "Unknown error");
+    } finally {
+        isRestarting.value = false;
+    }
+};
+
 watch(isDark, (newVal) => {
     if (workspaceStore.isEngineReady) {
         engineBridge.updateTheme(newVal);
     }
 });
+
+watch(
+    () => [resourcePrefs.editor.maxDpr, resourcePrefs.editor.renderFpsCap],
+    ([maxDpr, renderFpsCap]) => {
+        if (workspaceStore.isEngineReady) {
+            engineBridge.updateProjectSettings({
+                resourceProfile: { maxDpr, renderFpsCap }
+            });
+        }
+    }
+);
 
 watch(
     () => workspaceStore.activeProjectId,
@@ -452,6 +495,7 @@ onMounted(async () => {
     window.addEventListener('lupis:viewport-fit', handleViewportFit);
     window.addEventListener('lupis:mobile-add-entity', handleMobileAddEntity);
     window.addEventListener('lupis:mobile-delete-entity', handleMobileDeleteEntity);
+    window.addEventListener('lupis:editor-reinit-canvas', handleReinitCanvas);
 
     if (mobilePrefs.oneFingerPan && isPhoneDevice.value) {
         setMobileTool('pan');
@@ -485,6 +529,7 @@ onUnmounted(() => {
     window.removeEventListener('lupis:viewport-fit', handleViewportFit);
     window.removeEventListener('lupis:mobile-add-entity', handleMobileAddEntity);
     window.removeEventListener('lupis:mobile-delete-entity', handleMobileDeleteEntity);
+    window.removeEventListener('lupis:editor-reinit-canvas', handleReinitCanvas);
 
     const engine = workspaceStore.engine;
 
@@ -544,6 +589,7 @@ onUnmounted(() => {
 
     <canvas 
         ref="gameCanvas" 
+        :key="canvasKey"
         class="absolute inset-0 w-full h-full block outline-none"
         tabindex="0"
     ></canvas>

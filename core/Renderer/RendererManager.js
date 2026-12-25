@@ -2,6 +2,7 @@ import GLContext from "./Graphic/GLContext.js";
 import GLStateCache from "./Graphic/GLStateCache.js";
 import Config from "../Core/Config.js";
 import Mat4 from "../Util/Mat4.js";
+import { DPR_MIN, DPR_MAX } from "../Schema/resourceSettings.js";
 
 import { HexToVec4 } from "../Util/HexToVec4.js";
 
@@ -21,6 +22,7 @@ export default class RendererManager {
         
         this.isContextLost = false;
         this.ctx = new GLContext(canvas, {
+            powerPreference: game?.resourceProfile?.powerPreference,
             onContextLost: () => {
                 this.isContextLost = true;
                 this.game?.events?.emit("renderer:contextlost");
@@ -227,13 +229,18 @@ export default class RendererManager {
 
     _getEffectiveDPR() {
         const raw = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+        const profileMax = Number(this.game?.resourceProfile?.maxDpr);
+        if (Number.isFinite(profileMax) && profileMax > 0) {
+            const clampedProfile = Math.max(DPR_MIN, Math.min(DPR_MAX, profileMax));
+            return Math.max(DPR_MIN, Math.min(raw, clampedProfile));
+        }
         const isMobileEditor = Config.ENGINE_MODE === "editor" && (
             Boolean(this.game?.isMobileEditor) ||
             (typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)")?.matches))
         );
         const configuredMax = Number(this.game?.world?.settings?.ui?.maxDpr);
         const maxDpr = configuredMax || (isMobileEditor ? 1.25 : 2);
-        return Math.max(1, Math.min(raw, maxDpr));
+        return Math.max(DPR_MIN, Math.min(raw, maxDpr));
     }
 
     _renderOnResize() {
