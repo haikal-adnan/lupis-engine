@@ -37,6 +37,7 @@
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
       @pointerleave="onPointerLeave" 
       @mouseenter="isHovering = true"
       @mouseleave="isHovering = false"
@@ -56,7 +57,7 @@
 
         <div 
           v-if="hasSelection"
-          class="absolute border-2 border-blue-500 bg-blue-500/20 z-10 pointer-events-none transition-all duration-75"
+          class="absolute border-2 border-blue-500 bg-blue-500/20 z-10 pointer-events-none"
           :style="selectionStyle"
         >
            <div class="absolute -top-4 left-0 bg-blue-600 text-white text-[9px] px-1 rounded shadow select-none whitespace-nowrap z-20">

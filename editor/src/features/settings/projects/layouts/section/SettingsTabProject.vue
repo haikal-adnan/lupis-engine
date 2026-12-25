@@ -376,6 +376,7 @@ function captureSceneSnapshotNow() {
   try {
     const canvas = typeof document !== 'undefined' ? document.querySelector('canvas') : null;
     if (canvas && canvas.width > 0 && canvas.height > 0) {
+      workspaceStore.engine?.game?.render?.(1);
       const thumbCanvas = document.createElement('canvas');
       const targetW = 480;
       const targetH = Math.round((canvas.height / canvas.width) * targetW) || 300;

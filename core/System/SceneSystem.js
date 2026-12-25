@@ -106,8 +106,10 @@ export default class SceneSystem {
 
         const world = this.game.world;
         world.entities = [];
+        if (world.entityMap) world.entityMap.clear();
         world.layersWorld = [];
         world.layersUI = [];
+        if (world.uiLayerIds) world.uiLayerIds.clear();
 
         if (world.scriptIdMap) {
             world.scriptIdMap.clear();
@@ -495,6 +497,7 @@ export default class SceneSystem {
             targetLayer.scriptId = destScriptId;
             targetLayer.entities = targetLayer.entities || [];
             targetCollection.push(targetLayer);
+            if (isUI && typeof world.syncUILayerIds === 'function') world.syncUILayerIds();
         } else {
             const existing = targetCollection[existingLayerIndex];
             if (!isTargetLayerSelf) {
@@ -543,6 +546,7 @@ export default class SceneSystem {
 
             if (!targetLayer.entities.some(e => e.id === entity.id)) {
                 targetLayer.entities.push(entity);
+                targetLayer._orderDirty = true;
             }
             if (world.scriptIdMap && entity.scriptId) {
                 world.scriptIdMap.set(entity.scriptId, entity);
@@ -795,6 +799,7 @@ export default class SceneSystem {
             }
             if (!targetLayer.entities.some(e => e.id === entity.id)) {
                 targetLayer.entities.push(entity);
+                targetLayer._orderDirty = true;
             }
             if (world.scriptIdMap && entity.scriptId) {
                 world.scriptIdMap.set(entity.scriptId, entity);

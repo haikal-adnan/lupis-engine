@@ -6,6 +6,14 @@ export class OPFSHelper {
   // Returns directory handle for a project's assets folder (lupis-engine/projects/{projectId}/assets)
   static async getProjectAssetsDir(projectId) {
     try {
+      if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+        const isInsecure = typeof window !== 'undefined' && window.isSecureContext === false;
+        throw new Error(
+          isInsecure
+            ? 'OPFS requires a secure context (HTTPS or localhost).'
+            : 'Your browser does not support OPFS.'
+        );
+      }
       const root = await navigator.storage.getDirectory();
       const appDir = await root.getDirectoryHandle(ROOT_APP_DIR, { create: true });
       const projectsDir = await appDir.getDirectoryHandle(PROJECTS_DIR, { create: true });

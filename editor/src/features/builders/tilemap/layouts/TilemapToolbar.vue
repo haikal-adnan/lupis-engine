@@ -65,15 +65,27 @@
       </BaseButton>
     </PropertyRow>
 
+    <PropertyRow label="Marquee">
+      <BaseButton 
+        :active="Boolean(context.marqueeMode)"
+        @click="toggleMarqueeMode"
+        class="w-full h-7 text-xs gap-2 justify-center"
+        ghost
+      >
+        <BoxSelect class="w-3.5 h-3.5" :class="context.marqueeMode ? 'text-primary dark:text-white' : 'text-muted-foreground'" />
+        <span>{{ context.marqueeMode ? 'Marquee On' : 'Marquee Off' }}</span>
+      </BaseButton>
+    </PropertyRow>
+
   </PropertySection>
 </template>
 
 <script setup>
-import { Hand, MousePointer2, Brush, Eraser, PaintBucket, Pipette, Eye, EyeOff, Grid3x3 } from 'lucide-vue-next';
+import { Hand, MousePointer2, Brush, Eraser, PaintBucket, Pipette, Eye, EyeOff, Grid3x3, BoxSelect } from 'lucide-vue-next';
 import { useTilemapLogic } from '@builders/builders.js';
 import { PropertySection, PropertyRow, BaseButton, BaseNumber } from '@components/components.js';
 
-const { activeTool, context, setTool, setContextOpacity, toggleContextVisibility, toggleGridVisibility } = useTilemapLogic();
+const { activeTool, context, setTool, setContextOpacity, toggleContextVisibility, toggleGridVisibility, toggleMarqueeMode } = useTilemapLogic();
 
 const tools = [
   { id: 'hand',       icon: Hand,          label: 'Pan Tool (Space)' },

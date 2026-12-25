@@ -1,22 +1,55 @@
 import { MapToCanvasPixels } from "../Util/MapToCanvasPixels.js";
 
 export default class Mouse {
-    constructor(canvas, eventManager) {
+    constructor(canvas, eventManager, onActivity = null) {
         this.canvas = canvas;
-        this.eventManager = eventManager; 
+        this.eventManager = eventManager;
+        this.onActivity = onActivity;
         this.x = 0;
         this.y = 0;
         this.buttons = new Set();
         this.pressedButtons = new Set();
         this.releasedButtons = new Set();
         this.wheel = 0;
+        this.lastActiveAt = 0;
+        this._cachedRect = null;
+        this._resizeObserver = null;
+
+        this._refreshRect = () => {
+            if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") {
+                this._cachedRect = null;
+                return null;
+            }
+            this._cachedRect = this.canvas.getBoundingClientRect();
+            return this._cachedRect;
+        };
+
+        this._invalidateRect = () => {
+            this._cachedRect = null;
+        };
+
+        if (typeof window !== "undefined") {
+            window.addEventListener("resize", this._invalidateRect, { passive: true });
+            window.addEventListener("orientationchange", this._invalidateRect, { passive: true });
+            window.addEventListener("scroll", this._invalidateRect, { passive: true, capture: true });
+        }
+
+        if (this.canvas && typeof ResizeObserver !== "undefined") {
+            this._resizeObserver = new ResizeObserver(this._invalidateRect);
+            this._resizeObserver.observe(this.canvas);
+        }
 
         this._move = e => {
             if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") return;
 
-            const p = MapToCanvasPixels(e, this.canvas);
+            if (!this._cachedRect) {
+                this._refreshRect();
+            }
+            const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
             this.x = p.px;
             this.y = p.py;
+            this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            this.onActivity?.();
             
             if (this.eventManager) {
                 this.eventManager.emit("input:pointermove", { x: this.x, y: this.y });
@@ -28,11 +61,14 @@ export default class Mouse {
                 this.pressedButtons.add(e.button);
             }
             this.buttons.add(e.button);
+            this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            this.onActivity?.();
 
             let px = this.x;
             let py = this.y;
             if (this.canvas && typeof this.canvas.getBoundingClientRect === "function") {
-                const p = MapToCanvasPixels(e, this.canvas);
+                this._refreshRect();
+                const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
                 px = p.px;
                 py = p.py;
             }
@@ -51,11 +87,16 @@ export default class Mouse {
             if (this.buttons.has(e.button)) {
                 this.buttons.delete(e.button);
                 this.releasedButtons.add(e.button);
+                this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                this.onActivity?.();
 
                 let px = this.x;
                 let py = this.y;
                 if (this.canvas && typeof this.canvas.getBoundingClientRect === "function") {
-                    const p = MapToCanvasPixels(e, this.canvas);
+                    if (!this._cachedRect) {
+                        this._refreshRect();
+                    }
+                    const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
                     px = p.px;
                     py = p.py;
                 }
@@ -73,6 +114,8 @@ export default class Mouse {
         this._wheel = e => {
             e.preventDefault();
             this.wheel += e.deltaY;
+            this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            this.onActivity?.();
         };
 
         this._contextMenu = e => e.preventDefault();
@@ -128,5 +171,15 @@ export default class Mouse {
         }
         window.removeEventListener("mouseup", this._up);
         window.removeEventListener("blur", this._blur);
+        if (typeof window !== "undefined") {
+            window.removeEventListener("resize", this._invalidateRect);
+            window.removeEventListener("orientationchange", this._invalidateRect);
+            window.removeEventListener("scroll", this._invalidateRect, { capture: true });
+        }
+        if (this._resizeObserver) {
+            this._resizeObserver.disconnect();
+            this._resizeObserver = null;
+        }
+        this._cachedRect = null;
     }
 }

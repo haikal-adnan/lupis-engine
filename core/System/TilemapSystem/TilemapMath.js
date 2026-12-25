@@ -2,12 +2,28 @@ import RenderUtils from "../../Renderer/Scene/RenderUtils.js";
 import { CanvasToWorld } from "../../Util/MapToCanvasPixels.js";
 
 export class TilemapMath {
+    static CHUNK_SIZE = 16;
+
+    static packCoord(x, y) {
+        return ((x + 32768) * 65536) + (y + 32768);
+    }
+
+    static packChunkCoord(x, y) {
+        const cs = this.CHUNK_SIZE;
+        const cx = Math.floor(x / cs);
+        const cy = Math.floor(y / cs);
+        return ((cx + 32768) * 65536) + (cy + 32768);
+    }
+
     static getMouseGridPosition(game, entity, tm) {
         const globalT = RenderUtils.getGlobalTransform(entity, game.world);
         const canvas = game?.renderer?.canvas;
         if (!canvas || !game.camera || !game.input) return null;
 
-        const worldP = CanvasToWorld(game.input.mouse.x, game.input.mouse.y, game.camera, canvas);
+        const ptr = (typeof game.input.getPointer === 'function' ? game.input.getPointer() : null) || game.input.mouse;
+        if (!ptr) return null;
+
+        const worldP = CanvasToWorld(ptr.x, ptr.y, game.camera, canvas);
 
         const dx = worldP.x - globalT.x;
         const dy = worldP.y - globalT.y;
@@ -35,7 +51,10 @@ export class TilemapMath {
 
     // Invalidates cached bounds to force recalculation on next query
     static invalidateBounds(tm) {
-        if (tm) tm._boundsDirty = true;
+        if (!tm) return;
+        tm._boundsDirty = true;
+        tm._placedTilesDirty = true;
+        if (tm._chunkRenderCache) tm._chunkRenderCache.clear();
     }
 
     // Computes actual bounding box from placed tiles with caching
@@ -57,6 +76,7 @@ export class TilemapMath {
         if (
             !tm._boundsDirty &&
             tm._bounds &&
+            tm._tileIndex &&
             tm._boundsDataRef === tm.data &&
             tm._boundsTileW === tileW &&
             tm._boundsTileH === tileH
@@ -79,6 +99,11 @@ export class TilemapMath {
             tm._boundsTileH = tileH;
             tm._boundsDirty = false;
             tm._placedTiles = [];
+            tm._placedTilesDirty = false;
+            tm._chunks = new Map();
+            tm._tileIndex = new Map();
+            if (tm._chunkRenderCache) tm._chunkRenderCache.clear();
+            else tm._chunkRenderCache = new Map();
             return defaultBounds;
         }
 
@@ -86,6 +111,9 @@ export class TilemapMath {
         let minY = Infinity, maxY = -Infinity;
         let hasTiles = false;
         const placedTiles = [];
+        const chunks = new Map();
+        const tileIndex = new Map();
+        const chunkSize = this.CHUNK_SIZE;
 
         for (const key in data) {
             const id = data[key];
@@ -104,7 +132,19 @@ export class TilemapMath {
             if (y < minY) minY = y;
             if (y > maxY) maxY = y;
 
-            placedTiles.push({ x, y, tileId: id });
+            const tile = { x, y, tileId: id };
+            placedTiles.push(tile);
+            tileIndex.set(this.packCoord(x, y), id);
+
+            const cx = Math.floor(x / chunkSize);
+            const cy = Math.floor(y / chunkSize);
+            const chunkKey = ((cx + 32768) * 65536) + (cy + 32768);
+            let bucket = chunks.get(chunkKey);
+            if (!bucket) {
+                bucket = [];
+                chunks.set(chunkKey, bucket);
+            }
+            bucket.push(tile);
         }
 
         let bounds;
@@ -135,13 +175,144 @@ export class TilemapMath {
         tm._boundsTileH = tileH;
         tm._boundsDirty = false;
         tm._placedTiles = placedTiles;
+        tm._placedTilesDirty = false;
+        tm._chunks = chunks;
+        tm._tileIndex = tileIndex;
+        tm._chunkRenderCache = new Map();
 
         return bounds;
+    }
+
+    static getTileFast(tm, x, y) {
+        if (!tm || !tm.data) return 0;
+        const gx = Math.floor(x);
+        const gy = Math.floor(y);
+
+        if (Array.isArray(tm.data)) {
+            const cols = Number(tm.cols || tm.columns) || 0;
+            if (cols > 0 && gx >= 0 && gx < cols && gy >= 0) {
+                return tm.data[gy * cols + gx] || 0;
+            }
+            return 0;
+        }
+
+        if (tm._boundsDirty || !tm._tileIndex || tm._boundsDataRef !== tm.data) {
+            this.getBounds(tm);
+        }
+        return tm._tileIndex.get(this.packCoord(gx, gy)) || 0;
+    }
+
+    static updateCell(tm, x, y, tileId) {
+        if (!tm) return false;
+        if (!tm.data) tm.data = {};
+
+        const gx = Math.floor(x);
+        const gy = Math.floor(y);
+        const id = Number(tileId) || 0;
+
+        if (!tm._bounds || !tm._tileIndex || !tm._chunks || tm._boundsDirty || tm._boundsDataRef !== tm.data) {
+            this.getBounds(tm);
+        }
+
+        const pKey = this.packCoord(gx, gy);
+        const prevId = tm._tileIndex.get(pKey) || 0;
+        if (prevId === id) return false;
+
+        const key = `${gx},${gy}`;
+        if (id <= 0) {
+            delete tm.data[key];
+            tm._tileIndex.delete(pKey);
+        } else {
+            tm.data[key] = id;
+            tm._tileIndex.set(pKey, id);
+        }
+
+        const cKey = this.packChunkCoord(gx, gy);
+        let bucket = tm._chunks.get(cKey);
+        if (id <= 0) {
+            if (bucket) {
+                for (let i = 0; i < bucket.length; i++) {
+                    if (bucket[i].x === gx && bucket[i].y === gy) {
+                        bucket[i] = bucket[bucket.length - 1];
+                        bucket.pop();
+                        break;
+                    }
+                }
+                if (bucket.length === 0) tm._chunks.delete(cKey);
+            }
+        } else {
+            if (!bucket) {
+                bucket = [];
+                tm._chunks.set(cKey, bucket);
+            }
+            let updated = false;
+            for (let i = 0; i < bucket.length; i++) {
+                if (bucket[i].x === gx && bucket[i].y === gy) {
+                    bucket[i].tileId = id;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                bucket.push({ x: gx, y: gy, tileId: id });
+            }
+        }
+
+        if (tm._chunkRenderCache) tm._chunkRenderCache.delete(cKey);
+        tm._placedTilesDirty = true;
+
+        const tileW = Number(tm.width) || 32;
+        const tileH = Number(tm.height) || 32;
+        const bounds = tm._bounds;
+        if (id > 0) {
+            if (!bounds.hasTiles) {
+                bounds.minX = gx;
+                bounds.maxX = gx;
+                bounds.minY = gy;
+                bounds.maxY = gy;
+                bounds.hasTiles = true;
+            } else {
+                if (gx < bounds.minX) bounds.minX = gx;
+                if (gx > bounds.maxX) bounds.maxX = gx;
+                if (gy < bounds.minY) bounds.minY = gy;
+                if (gy > bounds.maxY) bounds.maxY = gy;
+            }
+            bounds.offsetX = bounds.minX * tileW;
+            bounds.offsetY = bounds.minY * tileH;
+            bounds.width = (bounds.maxX - bounds.minX + 1) * tileW;
+            bounds.height = (bounds.maxY - bounds.minY + 1) * tileH;
+        } else {
+            if (tm._tileIndex.size === 0) {
+                bounds.minX = 0;
+                bounds.maxX = 0;
+                bounds.minY = 0;
+                bounds.maxY = 0;
+                bounds.offsetX = 0;
+                bounds.offsetY = 0;
+                bounds.width = tileW;
+                bounds.height = tileH;
+                bounds.hasTiles = false;
+            } else if (gx === bounds.minX || gx === bounds.maxX || gy === bounds.minY || gy === bounds.maxY) {
+                tm._boundsDirty = true;
+            }
+        }
+
+        return true;
     }
 
     static getPlacedTiles(tm) {
         if (!tm) return [];
         this.getBounds(tm);
+        if (tm._placedTilesDirty && tm._chunks) {
+            const placedTiles = [];
+            for (const bucket of tm._chunks.values()) {
+                for (let i = 0; i < bucket.length; i++) {
+                    placedTiles.push(bucket[i]);
+                }
+            }
+            tm._placedTiles = placedTiles;
+            tm._placedTilesDirty = false;
+        }
         return tm._placedTiles || [];
     }
 

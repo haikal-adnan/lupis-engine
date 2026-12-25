@@ -84,19 +84,6 @@ export function useCanvasLogic() {
 
             entityActions.updateComponentProp(ent.id, compName, 'x', newX);
             entityActions.updateComponentProp(ent.id, compName, 'y', newY);
-
-            engineBridge.updateComponentProp({
-                entityId: ent.id,
-                componentName: compName,
-                path: 'x',
-                value: newX
-            });
-            engineBridge.updateComponentProp({
-                entityId: ent.id,
-                componentName: compName,
-                path: 'y',
-                value: newY
-            });
         }
     });
 
@@ -105,16 +92,12 @@ export function useCanvasLogic() {
         previousPositions.forEach(({ id, compName, oldX, oldY }) => {
           entityActions.updateComponentProp(id, compName, 'x', oldX);
           entityActions.updateComponentProp(id, compName, 'y', oldY);
-          engineBridge.updateComponentProp({ entityId: id, componentName: compName, path: 'x', value: oldX });
-          engineBridge.updateComponentProp({ entityId: id, componentName: compName, path: 'y', value: oldY });
         });
       },
       redo: () => {
         previousPositions.forEach(({ id, compName, newX, newY }) => {
           entityActions.updateComponentProp(id, compName, 'x', newX);
           entityActions.updateComponentProp(id, compName, 'y', newY);
-          engineBridge.updateComponentProp({ entityId: id, componentName: compName, path: 'x', value: newX });
-          engineBridge.updateComponentProp({ entityId: id, componentName: compName, path: 'y', value: newY });
         });
       }
     });
@@ -135,17 +118,14 @@ export function useCanvasLogic() {
         const oldZ = entity.zIndex || 0;
         const newZ = oldZ + 1;
 
-        entityActions.updateEntityProp(id, 'zIndex', newZ);
-        engineBridge.updateEntityProp({ id, prop: 'zIndex', value: newZ });
+        entityActions.updateEntityProp(id, 'zIndex', newZ, false);
 
         record({
           undo: () => {
-            entityActions.updateEntityProp(id, 'zIndex', oldZ);
-            engineBridge.updateEntityProp({ id, prop: 'zIndex', value: oldZ });
+            entityActions.updateEntityProp(id, 'zIndex', oldZ, false);
           },
           redo: () => {
-            entityActions.updateEntityProp(id, 'zIndex', newZ);
-            engineBridge.updateEntityProp({ id, prop: 'zIndex', value: newZ });
+            entityActions.updateEntityProp(id, 'zIndex', newZ, false);
           }
         });
     }
@@ -161,17 +141,14 @@ export function useCanvasLogic() {
         const oldZ = entity.zIndex || 0;
         const newZ = oldZ - 1;
 
-        entityActions.updateEntityProp(id, 'zIndex', newZ);
-        engineBridge.updateEntityProp({ id, prop: 'zIndex', value: newZ });
+        entityActions.updateEntityProp(id, 'zIndex', newZ, false);
 
         record({
           undo: () => {
-            entityActions.updateEntityProp(id, 'zIndex', oldZ);
-            engineBridge.updateEntityProp({ id, prop: 'zIndex', value: oldZ });
+            entityActions.updateEntityProp(id, 'zIndex', oldZ, false);
           },
           redo: () => {
-            entityActions.updateEntityProp(id, 'zIndex', newZ);
-            engineBridge.updateEntityProp({ id, prop: 'zIndex', value: newZ });
+            entityActions.updateEntityProp(id, 'zIndex', newZ, false);
           }
         });
     }
@@ -192,8 +169,7 @@ export function useCanvasLogic() {
             const updatedEditor = { ...currentEditor, locked: newLockState };
             changes.push({ id, oldEditor: currentEditor, newEditor: updatedEditor });
 
-            entityActions.updateEntityProp(id, '_editor', updatedEditor);
-            engineBridge.updateEntityProp({ id, prop: '_editor', value: updatedEditor });
+            entityActions.updateEntityProp(id, '_editor', updatedEditor, false);
         }
     });
 
@@ -201,14 +177,12 @@ export function useCanvasLogic() {
       record({
         undo: () => {
           changes.forEach(({ id, oldEditor }) => {
-            entityActions.updateEntityProp(id, '_editor', oldEditor);
-            engineBridge.updateEntityProp({ id, prop: '_editor', value: oldEditor });
+            entityActions.updateEntityProp(id, '_editor', oldEditor, false);
           });
         },
         redo: () => {
           changes.forEach(({ id, newEditor }) => {
-            entityActions.updateEntityProp(id, '_editor', newEditor);
-            engineBridge.updateEntityProp({ id, prop: '_editor', value: newEditor });
+            entityActions.updateEntityProp(id, '_editor', newEditor, false);
           });
         }
       });
@@ -228,8 +202,7 @@ export function useCanvasLogic() {
 
             changes.push({ id, oldVisible, newVisible });
 
-            entityActions.updateEntityProp(id, 'visible', newVisible);
-            engineBridge.updateEntityProp({ id, prop: 'visible', value: newVisible });
+            entityActions.updateEntityProp(id, 'visible', newVisible, false);
         }
     });
 
@@ -237,14 +210,12 @@ export function useCanvasLogic() {
       record({
         undo: () => {
           changes.forEach(({ id, oldVisible }) => {
-            entityActions.updateEntityProp(id, 'visible', oldVisible);
-            engineBridge.updateEntityProp({ id, prop: 'visible', value: oldVisible });
+            entityActions.updateEntityProp(id, 'visible', oldVisible, false);
           });
         },
         redo: () => {
           changes.forEach(({ id, newVisible }) => {
-            entityActions.updateEntityProp(id, 'visible', newVisible);
-            engineBridge.updateEntityProp({ id, prop: 'visible', value: newVisible });
+            entityActions.updateEntityProp(id, 'visible', newVisible, false);
           });
         }
       });
@@ -264,8 +235,7 @@ export function useCanvasLogic() {
 
             changes.push({ id, oldActive, newActive });
 
-            entityActions.updateEntityProp(id, 'active', newActive);
-            engineBridge.updateEntityProp({ id, prop: 'active', value: newActive });
+            entityActions.updateEntityProp(id, 'active', newActive, false);
         }
     });
 
@@ -273,14 +243,12 @@ export function useCanvasLogic() {
       record({
         undo: () => {
           changes.forEach(({ id, oldActive }) => {
-            entityActions.updateEntityProp(id, 'active', oldActive);
-            engineBridge.updateEntityProp({ id, prop: 'active', value: oldActive });
+            entityActions.updateEntityProp(id, 'active', oldActive, false);
           });
         },
         redo: () => {
           changes.forEach(({ id, newActive }) => {
-            entityActions.updateEntityProp(id, 'active', newActive);
-            engineBridge.updateEntityProp({ id, prop: 'active', value: newActive });
+            entityActions.updateEntityProp(id, 'active', newActive, false);
           });
         }
       });

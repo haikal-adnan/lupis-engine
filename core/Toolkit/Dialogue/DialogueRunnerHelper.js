@@ -403,7 +403,9 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
 
     const pointer = context.input ? context.input.getPointer() : false;
     const isPointerDown = Boolean(pointer && pointer.down);
-    const isNewPointerDown = isPointerDown && !state.vnWasDown;
+    const isNewPointerDown = pointer && pointer.pressed !== undefined
+      ? Boolean(pointer.pressed)
+      : (isPointerDown && !state.vnWasDown);
     state.vnWasDown = isPointerDown;
 
     const kbd = context.input && context.input.keyboard;
@@ -656,7 +658,9 @@ export function processChoicePresenter(stateOrParams, inputsOrContext, outputsMa
       return;
     }
 
-    const isClick = isPointerDown && !state.choiceWasDown;
+    const isClick = pointer && pointer.pressed !== undefined
+      ? Boolean(pointer.pressed)
+      : (isPointerDown && !state.choiceWasDown);
     state.choiceWasDown = isPointerDown;
 
     if (!isClick) return;

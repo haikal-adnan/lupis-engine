@@ -1,18 +1,28 @@
-import { reactive, watch } from 'vue';
+import { shallowRef, computed, watch } from 'vue';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useSceneStore } from '@scenes/scenes.js';
 import { useProjectStore } from '@projects/projects.js';
 
-const ENABLE_LOGS = true; 
+const ENABLE_LOGS = false;
 
-// Undo/redo stacks keyed by active scene or tab ID
-export const historyStore = reactive({});
+// Non-reactive undo/redo stacks keyed by active scene or tab ID
+export const historyStore = {};
+export const historyRevision = shallowRef(0);
+
+const watchedWorkspaces = new WeakSet();
+
+const getDefaultMaxHistory = () => {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px) and (pointer: coarse)')?.matches) {
+    return 25;
+  }
+  return 50;
+};
 
 // Provides undo/redo command execution, transaction management, and keyboard shortcut listeners
 export function useHistory(options = {}) {
   const workspaceStore = useWorkspaceStore();
   const sceneStore = useSceneStore();
-  const maxHistory = options.maxHistory || 50;
+  const maxHistory = options.maxHistory || getDefaultMaxHistory();
 
   const getHistoryKey = () => {
     const tab = workspaceStore.activeTab;
@@ -37,14 +47,24 @@ export function useHistory(options = {}) {
     return historyStore[key];
   };
 
+  const canUndo = computed(() => {
+    historyRevision.value;
+    const key = getHistoryKey();
+    return Boolean(key && historyStore[key]?.undoStack?.length > 0);
+  });
+
+  const canRedo = computed(() => {
+    historyRevision.value;
+    const key = getHistoryKey();
+    return Boolean(key && historyStore[key]?.redoStack?.length > 0);
+  });
+
   const logHistory = (actionType = '') => {
     if (!ENABLE_LOGS) return;
 
     const key = getHistoryKey();
-    console.group(`[useHistory] ${actionType} | Key: "${key}"`);
-    console.log('Active History Stack:', JSON.parse(JSON.stringify(historyStore[key] || {})));
-    console.log('Full History Store:', JSON.parse(JSON.stringify(historyStore)));
-    console.groupEnd();
+    const stack = historyStore[key];
+    console.log(`[useHistory] ${actionType} | Key: "${key}" | undo=${stack?.undoStack?.length || 0} redo=${stack?.redoStack?.length || 0}`);
   };
 
   if (typeof window !== 'undefined') {
@@ -66,6 +86,7 @@ export function useHistory(options = {}) {
       lastAction.transactionKey === action.transactionKey
     ) {
       lastAction.redo = action.redo;
+      historyRevision.value++;
       return;
     }
 
@@ -74,6 +95,7 @@ export function useHistory(options = {}) {
       history.undoStack.shift();
     }
     history.redoStack = [];
+    historyRevision.value++;
 
     logHistory('RECORD ACTION');
   };
@@ -91,6 +113,7 @@ export function useHistory(options = {}) {
     if (action && typeof action.undo === 'function') {
       action.undo();
       history.redoStack.push(action);
+      historyRevision.value++;
       logHistory('UNDO PERFORMED');
       const projectStore = useProjectStore();
       if (!workspaceStore.isLoading && !workspaceStore.isSaving && projectStore.isProjectLoaded) {
@@ -112,6 +135,7 @@ export function useHistory(options = {}) {
     if (action && typeof action.redo === 'function') {
       action.redo();
       history.undoStack.push(action);
+      historyRevision.value++;
       logHistory('REDO PERFORMED');
       const projectStore = useProjectStore();
       if (!workspaceStore.isLoading && !workspaceStore.isSaving && projectStore.isProjectLoaded) {
@@ -120,30 +144,36 @@ export function useHistory(options = {}) {
     }
   };
 
-  watch(
-    [
-      () => workspaceStore.tabs.map((t) => t.id),
-      () => sceneStore.scenes.map((s) => s.id)
-    ],
-    ([currentTabIds, currentSceneIds]) => {
-      Object.keys(historyStore).forEach((key) => {
-        if (key.startsWith('scene_')) {
-          const sceneId = key.replace('scene_', '');
-          if (!currentSceneIds.includes(sceneId)) {
-            delete historyStore[key];
-            if (ENABLE_LOGS) console.log(`[useHistory] Cleaned up history for deleted scene: "${sceneId}"`);
+  if (!watchedWorkspaces.has(workspaceStore)) {
+    watchedWorkspaces.add(workspaceStore);
+    watch(
+      [
+        () => workspaceStore.tabs.map((t) => t.id),
+        () => sceneStore.scenes.map((s) => s.id)
+      ],
+      ([currentTabIdsList, currentSceneIdsList]) => {
+        const currentTabIds = new Set(currentTabIdsList);
+        const currentSceneIds = new Set(currentSceneIdsList);
+        let changed = false;
+        Object.keys(historyStore).forEach((key) => {
+          if (key.startsWith('scene_')) {
+            const sceneId = key.replace('scene_', '');
+            if (!currentSceneIds.has(sceneId)) {
+              delete historyStore[key];
+              changed = true;
+            }
+          } else if (key.startsWith('tab_')) {
+            const tabId = key.replace('tab_', '');
+            if (!currentTabIds.has(tabId)) {
+              delete historyStore[key];
+              changed = true;
+            }
           }
-        } else if (key.startsWith('tab_')) {
-          const tabId = key.replace('tab_', '');
-          if (!currentTabIds.includes(tabId)) {
-            delete historyStore[key];
-            if (ENABLE_LOGS) console.log(`[useHistory] Cleaned up history for closed tab: "${tabId}"`);
-          }
-        }
-      });
-    },
-    { deep: true }
-  );
+        });
+        if (changed) historyRevision.value++;
+      }
+    );
+  }
 
   const handleKeyDown = (e) => {
     const target = e.target;
@@ -177,6 +207,9 @@ export function useHistory(options = {}) {
   };
 
   return {
+    canUndo,
+    canRedo,
+    historyRevision,
     record,
     undo,
     redo,

@@ -1,5 +1,6 @@
 // Entity lifecycle, hierarchies, reparenting, and component management.
 
+import { markRaw } from 'vue';
 import { useSceneStore } from '@scenes/useSceneStore.js';
 import { componentSchema } from '@scenes/schemas/componentSchema.js';
 import { entitySchema } from '@scenes/schemas/entitySchema.js';
@@ -9,6 +10,7 @@ import { useConfirm, usePopAlert } from '@composables/composables.js';
 import { useSceneHistory } from '@historys/historys.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useProjectStore } from '@projects/projects.js';
+import { markSceneDirty } from '@projects/dirtyTracker.js';
 
 const round = (num, decimals = 2) => {
   const factor = Math.pow(10, decimals);
@@ -46,6 +48,7 @@ export function useEntityActions() {
   const store = useSceneStore();
 
   const markDirtyIfReady = () => {
+    markSceneDirty(store.activeSceneId);
     const workspaceStore = useWorkspaceStore();
     const projectStore = useProjectStore();
     if (!workspaceStore.isLoading && !workspaceStore.isSaving && projectStore.isProjectLoaded) {
@@ -219,6 +222,9 @@ export function useEntityActions() {
     } 
     else if (type === 'tilemap') {
       components.Tilemap = componentSchema.create('Tilemap');
+      if (components.Tilemap?.data && typeof components.Tilemap.data === 'object') {
+        components.Tilemap.data = markRaw(components.Tilemap.data);
+      }
       components.Transform = { ...rawTransform };
     }
     else if (type === 'audio') {
@@ -427,7 +433,7 @@ export function useEntityActions() {
     const isDuplicate = isScriptIdDuplicate(sanitizedId, store.activeScene.entities, e => e.scriptId, entityId);
     if (isDuplicate) return false;
 
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = store.getEntityById(entityId);
     if (entity) {
       const oldVal = entity.scriptId;
       entity.scriptId = sanitizedId;
@@ -452,7 +458,7 @@ export function useEntityActions() {
   // Deletes an entity and cascades deletion to all descendants
   const deleteEntity = (entityId, recordHistory = true) => {
     if (!store.activeScene) return false;
-    const targetEntity = store.activeScene.entities.find(e => e.id === entityId);
+    const targetEntity = store.getEntityById(entityId);
     if (!targetEntity) return false;
 
     const { showPop } = usePopAlert();
@@ -499,7 +505,7 @@ export function useEntityActions() {
     if (!store.activeScene || !Array.isArray(orderStates)) return;
 
     orderStates.forEach(({ id, orderIndex }) => {
-      const entity = store.activeScene.entities.find(e => e.id === id);
+      const entity = store.getEntityById(id);
       if (entity) {
         entity.orderIndex = orderIndex;
       }
@@ -575,9 +581,7 @@ export function useEntityActions() {
           comp.scaleY = round(newLocal.scaleY);
         }
 
-        entity.components[compName] = JSON.parse(JSON.stringify(comp));
-        entity.components = { ...entity.components };
-        newTransform = JSON.parse(JSON.stringify(comp));
+        newTransform = { ...comp };
 
         if (engineBridge && engineBridge.updateComponentProp) {
           engineBridge.updateComponentProp({ entityId: entity.id, componentName: compName, path: 'x', value: comp.x });
@@ -702,7 +706,7 @@ export function useEntityActions() {
   const updateComponentProp = (entityId, componentName, path, value) => {
     if (!store.activeScene) return false;
 
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = store.getEntityById(entityId);
     if (!entity || !entity.components || !entity.components[componentName]) return false;
     
     const comp = entity.components[componentName];
@@ -733,11 +737,13 @@ export function useEntityActions() {
       target = target[keys[i]];
     }
     
-    target[keys[keys.length - 1]] = value;
-
-    // Trigger Vue/Pinia reactivity via reference replacement
-    entity.components[componentName] = JSON.parse(JSON.stringify(comp));
-    entity.components = { ...entity.components };
+    target[keys[keys.length - 1]] = (
+      componentName === 'Tilemap' &&
+      path === 'data' &&
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value)
+    ) ? markRaw(value) : value;
 
     engineBridge.updateComponentProp?.({ entityId, componentName, path, value });
 
@@ -752,7 +758,7 @@ export function useEntityActions() {
       return updateEntityScriptId(entityId, value);
     }
 
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = store.getEntityById(entityId);
     if (entity) {
       if (entity[propName] === value) return false; 
       const oldValue = entity[propName];
@@ -794,9 +800,9 @@ export function useEntityActions() {
   const syncTilemapDataFromEngine = (entityId, newData) => {
     if (!store.activeScene) return false;
 
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = store.getEntityById(entityId);
     if (entity?.components?.Tilemap) {
-      entity.components.Tilemap.data = newData;
+      entity.components.Tilemap.data = (newData && typeof newData === 'object') ? markRaw(newData) : newData;
       markDirtyIfReady();
       return true;
     }
@@ -808,7 +814,7 @@ export function useEntityActions() {
     if (!store.activeScene) return false;
     const { showPop } = usePopAlert();
 
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = store.getEntityById(entityId);
     if (!entity) return false;
     
     if (entity.prefabId) {
@@ -887,7 +893,7 @@ export function useEntityActions() {
     const { showPop } = usePopAlert();
     const { confirm } = useConfirm();
 
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = store.getEntityById(entityId);
     if (!entity || !entity.components[componentName]) {
         showPop({ title: 'Error', message: 'Component not found.', type: 'error' });
         return false;

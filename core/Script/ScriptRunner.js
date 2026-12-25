@@ -32,6 +32,8 @@ export default class ScriptRunner {
         this._edgeCooldowns = new Map();
         this._nodeStates = new Map();
         this.nodeOutputs = new Map();
+        this._onNeedsUpdateChange = null;
+        this._inTickList = false;
 
         this._buildAdjacencyIndices();
         this._initVariables();
@@ -276,6 +278,21 @@ export default class ScriptRunner {
         return node.data?.execInSignal ?? '';
     }
 
+    needsUpdate() {
+        return Boolean(
+            (this._customTickListeners && this._customTickListeners.size > 0) ||
+            (this._execInTickListeners && this._execInTickListeners.size > 0) ||
+            (this._edgeDelays && this._edgeDelays.length > 0) ||
+            (this._edgeCooldowns && this._edgeCooldowns.size > 0)
+        );
+    }
+
+    _markNeedsUpdate() {
+        if (!this._inTickList && typeof this._onNeedsUpdateChange === 'function') {
+            this._onNeedsUpdateChange(this);
+        }
+    }
+
     _registerExecInTrigger(node) {
         const hasExecIn = node.inputs?.some(
             p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
@@ -290,6 +307,7 @@ export default class ScriptRunner {
             this._execInTickListeners.set(node.id, () => {
                 this._executeNodeLogic(node, 'execIn');
             });
+            this._markNeedsUpdate();
             return;
         }
 
@@ -567,6 +585,7 @@ export default class ScriptRunner {
                     const duration = Math.max(0, Number(modifier.duration) || 0);
                     if (duration > 0) {
                         this._edgeDelays.push({ edgeId, targetNodeId, targetPortId, remaining: duration });
+                        this._markNeedsUpdate();
                         continue;
                     }
                 }
@@ -576,6 +595,7 @@ export default class ScriptRunner {
                     if ((this._edgeCooldowns.get(edgeId) || 0) > 0) continue;
                     if (duration > 0) {
                         this._edgeCooldowns.set(edgeId, duration);
+                        this._markNeedsUpdate();
                     }
                 }
 

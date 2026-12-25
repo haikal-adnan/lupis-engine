@@ -16,6 +16,14 @@ export function useOPFSActions() {
   const isSaving = computed(() => opfsStore.isSaving);
 
   const getUserDirectory = async () => {
+    if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+      const isInsecure = typeof window !== 'undefined' && window.isSecureContext === false;
+      throw new Error(
+        isInsecure
+          ? 'OPFS requires a secure context (HTTPS or localhost).'
+          : 'Your browser does not support OPFS.'
+      );
+    }
     return await navigator.storage.getDirectory();
   };
 

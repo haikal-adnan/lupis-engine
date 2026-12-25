@@ -78,9 +78,21 @@
         class="hidden" 
         multiple
         @change="handleFileUpload"
-        accept=".jpg,.jpeg,.png,.ttf,.wav,.mp3,.ogg"
+        accept=".jpg,.jpeg,.png,.ttf,.wav,.mp3,.ogg,.m4a,.aac"
         :disabled="isUploading"
       />
+
+      <IconButton
+        data-testid="asset-more-btn"
+        ghost
+        :disabled="!selectedItem || isUploading"
+        tooltip="More actions"
+        title="More actions"
+        aria-label="More actions"
+        @click.stop="openSelectedMenu"
+      >
+        <MoreVertical class="w-4 h-4" />
+      </IconButton>
 
       <BaseSearchInput v-model="searchQuery" placeholder="Search assets..." :disabled="isUploading" />
 
@@ -168,8 +180,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { LayoutGrid, List, ChevronRight, Plus, FolderPlus } from 'lucide-vue-next'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { LayoutGrid, List, ChevronRight, Plus, FolderPlus, MoreVertical } from 'lucide-vue-next'
 
 import {
   BaseSearchInput,
@@ -216,6 +228,19 @@ const {
 } = useAssetMenu(selectedId, triggerUpload, assetLogic)
 
 const dragOverBreadcrumb = ref(null)
+
+const selectedItem = computed(() => {
+  if (!selectedId.value) return null
+  const folder = visibleFolders.value.find(f => f.id === selectedId.value)
+  if (folder) return { ...folder, type: 'folder', isFolder: true }
+  return visibleAssets.value.find(a => a.id === selectedId.value) || null
+})
+
+const openSelectedMenu = (e) => {
+  if (!selectedItem.value) return
+  const rect = e.currentTarget.getBoundingClientRect()
+  handleContextMenu({ clientX: rect.left, clientY: rect.bottom }, selectedItem.value)
+}
 
 const handleBackgroundClick = (e) => {
   closeMenu()

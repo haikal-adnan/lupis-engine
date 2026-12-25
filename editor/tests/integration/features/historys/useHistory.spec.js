@@ -257,7 +257,7 @@ describe('useHistory Integration', () => {
       // Act & Assert
       expect(() => history.undo()).not.toThrow()
       expect(() => history.redo()).not.toThrow()
-      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Undo stack empty'), expect.any(String))
+      expect(consoleSpy).not.toHaveBeenCalled()
     })
 
     it('[Bad Path] ignores record call when no active tab or active history key exists', () => {

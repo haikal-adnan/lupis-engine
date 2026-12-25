@@ -56,35 +56,45 @@
             </div>
           </div>
 
-          <div class="flex flex-1 min-h-0">
+          <div class="flex flex-col md:flex-row flex-1 min-h-0">
             
-            <div class="w-44 sm:w-56 border-r border-border bg-muted/5 flex flex-col justify-between overflow-y-auto custom-scroll shrink-0 p-3 sm:p-4 gap-4 sm:gap-6">
+            <div class="w-full md:w-56 border-b md:border-b-0 md:border-r border-border bg-muted/5 flex flex-col justify-between overflow-y-auto custom-scroll shrink-0 p-2.5 sm:p-4 gap-2.5 md:gap-6 max-h-36 md:max-h-none">
               <div>
-                <div class="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                <div class="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5 md:mb-2">
                   <Clock class="w-3.5 h-3.5" /> Recent
                 </div>
                 <div v-if="recentNodes.length === 0" data-testid="node-library-modal-recent-empty" class="text-xs text-muted-foreground/60 italic px-2">No recent nodes</div>
-                <div class="space-y-0.5">
+                <div class="flex flex-row md:flex-col gap-1 md:gap-0.5 overflow-x-auto md:overflow-x-visible pb-1 md:pb-0">
                   <div 
                     v-for="node in recentNodes" :key="'mod-rec-'+node.type"
                     data-testid="node-library-modal-recent-item"
                     :data-node-type="node.type"
-                    @dblclick="handleAddNodeToCanvas(node)"
-                    class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-xs cursor-pointer group transition-colors text-foreground"
-                    title="Double-click to add to graph"
+                    @click="isTouchDevice && handleAddNodeToCanvas(node)"
+                    @dblclick="!isTouchDevice && handleAddNodeToCanvas(node)"
+                    class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-xs cursor-pointer group transition-colors text-foreground shrink-0 md:shrink border md:border-transparent border-border bg-card md:bg-transparent"
+                    title="Double-click or tap + to add to graph"
                   >
-                    <div class="w-1.5 h-1.5 rounded-full" :style="{ backgroundColor: node.defaultData?.settings?.headerColor || '#ccc' }"></div>
+                    <div class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: node.defaultData?.settings?.headerColor || '#ccc' }"></div>
                     <span class="truncate flex-1">{{ node.label }}</span>
+                    <button
+                      type="button"
+                      aria-label="Add node"
+                      data-testid="node-library-modal-recent-add-btn"
+                      class="w-5 h-5 rounded flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                      @click.stop="handleAddNodeToCanvas(node)"
+                    >
+                      <Plus class="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
 
               <!-- Align Bottom Recent: Add Custom Node Button -->
-              <div class="pt-3">
+              <div class="pt-0 md:pt-3 shrink-0">
                 <button
                   type="button"
                   @click="handleAddCustomNodeToCanvas"
-                  class="w-full mt-2.5 flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-medium rounded border border-dashed border-primary text-primary-400 hover:text-primary-300 transition-colors cursor-pointer group"
+                  class="w-full md:mt-2.5 flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-medium rounded border border-dashed border-primary text-primary-400 hover:text-primary-300 transition-colors cursor-pointer group"
                   data-testid="node-library-modal-add-custom-btn"
                   title="Add Custom Node directly to Graph"
                 >
@@ -172,10 +182,10 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { IconButton } from '@components/components.js';
-import { Search, X, ChevronLeft, Component, Clock, Cpu } from 'lucide-vue-next';
+import { Search, X, ChevronLeft, Component, Clock, Plus } from 'lucide-vue-next';
 import { useNodeBlueprint, useNodePreferences, useGraphEditor, NodeListItem, createCustomNodeInstance } from '@nodes/nodes.js';
 import { useScriptHistory } from '@historys/historys.js';
-import { usePopAlert } from '@composables/composables.js';
+import { usePopAlert, useMobileEditor } from '@composables/composables.js';
 
 const props = defineProps({ isOpen: Boolean });
 const emit = defineEmits(['close']);
@@ -185,6 +195,8 @@ const { nodeGroups, libraryGroups, searchQuery, filteredGroups } = useNodeBluepr
 const { recentNodes } = useNodePreferences();
 const scriptHistory = useScriptHistory();
 const { showPop } = usePopAlert();
+const { isPhoneDevice } = useMobileEditor();
+const isTouchDevice = computed(() => Boolean(isPhoneDevice.value));
 
 const activeGroup = ref(null);
 

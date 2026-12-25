@@ -4,6 +4,7 @@ import { defineStore } from 'pinia';
 import { toRaw } from 'vue';
 import { normalizer } from '@utils/utils.js';
 import { useProjectActions } from '@projects/projects.js';
+import { resetDirtyDocuments } from '@projects/dirtyTracker.js';
 import { usePopAlert } from '@composables/composables.js';
 import { engineBridge } from "@engines/engines.js";
 import { useAssetStore } from '@assets/assets.js';
@@ -100,6 +101,11 @@ export const useProjectStore = defineStore('project', {
       workspaceStore.resetCanvas();
       workspaceStore.setProjectId(this.project.id);
       workspaceStore.setActiveTab('scene');
+      resetDirtyDocuments(this.project.id, {
+        sceneIds: sceneStore.scenes.map(s => s.id),
+        prefabIds: prefabStore.prefabs.map(p => p.id),
+        scriptIds: scriptStore.scripts.map(s => s.id)
+      });
       this.syncStatus = 'synced';
       notifyElectronDirty(false);
       workspaceStore.setLoading(false);
@@ -140,6 +146,11 @@ export const useProjectStore = defineStore('project', {
 
       this.syncStatus = 'synced';
       notifyElectronDirty(false);
+      resetDirtyDocuments(this.project.id, {
+        sceneIds: sceneStore.scenes.map(s => s.id),
+        prefabIds: prefabStore.prefabs.map(p => p.id),
+        scriptIds: scriptStore.scripts.map(s => s.id)
+      });
 
       const rawPayload = {
         project: toRaw(this.project),
@@ -170,44 +181,64 @@ export const useProjectStore = defineStore('project', {
       workspaceStore.setSaving(true, isAuto ? 'Auto-saving project...' : 'Saving project to storage...');
 
       try {
-        try {
-          if (typeof document !== 'undefined') {
-            const canvas = document.querySelector('canvas');
-            if (canvas && canvas.width > 0 && canvas.height > 0) {
-              const thumbCanvas = document.createElement('canvas');
-              const targetW = 480;
-              const targetH = Math.round((canvas.height / canvas.width) * targetW) || 300;
-              thumbCanvas.width = targetW;
-              thumbCanvas.height = targetH;
-              const ctx = thumbCanvas.getContext('2d');
-              if (ctx) {
-                ctx.drawImage(canvas, 0, 0, targetW, targetH);
-                this.project.snapshotUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
-              } else {
-                this.project.snapshotUrl = canvas.toDataURL('image/jpeg', 0.85);
-              }
-            }
-          }
-        } catch {
-          // Graceful fallback for mock or headless test environments
-        }
-
         const sceneStore = useSceneStore();
         const prefabStore = usePrefabStore();
         const scriptStore = useScriptStore();
         const assetStore = useAssetStore();
         const folderStore = useFolderStore();
 
+        scriptStore.flushActiveScriptSave?.();
+
+        if (!isAuto) {
+          try {
+            if (typeof document !== 'undefined') {
+              const canvas = document.querySelector('canvas');
+              if (canvas && canvas.width > 0 && canvas.height > 0) {
+                workspaceStore.engine?.game?.render?.(1);
+                const thumbCanvas = document.createElement('canvas');
+                const targetW = 480;
+                const targetH = Math.round((canvas.height / canvas.width) * targetW) || 300;
+                thumbCanvas.width = targetW;
+                thumbCanvas.height = targetH;
+                const ctx = thumbCanvas.getContext('2d');
+                if (ctx) {
+                  ctx.drawImage(canvas, 0, 0, targetW, targetH);
+                  if (typeof thumbCanvas.toBlob === 'function' && typeof FileReader !== 'undefined') {
+                    this.project.snapshotUrl = await new Promise((resolve) => {
+                      thumbCanvas.toBlob((blob) => {
+                        if (!blob) {
+                          resolve(thumbCanvas.toDataURL('image/jpeg', 0.85));
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onloadend = () => resolve(reader.result);
+                        reader.onerror = () => resolve(null);
+                        reader.readAsDataURL(blob);
+                      }, 'image/jpeg', 0.85);
+                    });
+                  } else {
+                    this.project.snapshotUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
+                  }
+                } else {
+                  this.project.snapshotUrl = canvas.toDataURL('image/jpeg', 0.85);
+                }
+              }
+            }
+          } catch {
+            // Graceful fallback for mock or headless test environments
+          }
+        }
+
         await folderStore.syncFoldersToOPFS();
         await assetStore.syncAssetsToOPFS();
 
         const syncPayload = {
-          project: JSON.parse(JSON.stringify(this.project)),
-          assets: JSON.parse(JSON.stringify(assetStore.assets)),
-          folders: JSON.parse(JSON.stringify(folderStore.folders)),
-          scenes: JSON.parse(JSON.stringify(sceneStore.scenes)),
-          prefabs: JSON.parse(JSON.stringify(prefabStore.prefabs)),
-          scripts: JSON.parse(JSON.stringify(scriptStore.scripts))
+          project: toRaw(this.project),
+          assets: toRaw(assetStore.assets),
+          folders: toRaw(folderStore.folders),
+          scenes: toRaw(sceneStore.scenes),
+          prefabs: toRaw(prefabStore.prefabs),
+          scripts: toRaw(scriptStore.scripts)
         };
 
         await syncProject(this.project.id, syncPayload);

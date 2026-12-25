@@ -7,6 +7,14 @@ const pendingTransforms = new Map();
 const pendingShapeUpdates = new Map();
 const pendingTextUpdates = new Map();
 let rafId = null;
+let throttleTimer = null;
+let isInteractionActive = false;
+let deferSyncUntilEnd = false;
+
+export function setEngineInteractionActive(active, options = {}) {
+  isInteractionActive = Boolean(active);
+  deferSyncUntilEnd = isInteractionActive && Boolean(options?.deferUntilEnd);
+}
 
 const isTestEnvironment = () => {
   return typeof process !== 'undefined' && (process.env?.NODE_ENV === 'test' || process.env?.VITEST);
@@ -18,6 +26,10 @@ export function flushPendingEngineUpdates(sceneStore) {
       cancelAnimationFrame(rafId);
     }
     rafId = null;
+  }
+  if (throttleTimer) {
+    clearTimeout(throttleTimer);
+    throttleTimer = null;
   }
 
   if (pendingTransforms.size === 0 && pendingShapeUpdates.size === 0 && pendingTextUpdates.size === 0) {
@@ -43,7 +55,9 @@ export function flushPendingEngineUpdates(sceneStore) {
 
   // 3. Flush TextRenderer fontSize
   pendingTextUpdates.forEach((fontSize, id) => {
-    const cur = sceneStore.activeScene?.entities?.find(e => String(e.id) === String(id));
+    const cur = sceneStore.getEntityById
+      ? sceneStore.getEntityById(id)
+      : sceneStore.activeScene?.entities?.find(e => String(e.id) === String(id));
     const curFontSize = cur?.components?.TextRenderer?.fontSize;
     if (curFontSize !== undefined && curFontSize !== fontSize) {
       sceneStore.updateComponentData(id, 'TextRenderer', { fontSize });
@@ -57,6 +71,10 @@ export function clearPendingEngineUpdates() {
     cancelAnimationFrame(rafId);
   }
   rafId = null;
+  if (throttleTimer) {
+    clearTimeout(throttleTimer);
+    throttleTimer = null;
+  }
   pendingTransforms.clear();
   pendingShapeUpdates.clear();
   pendingTextUpdates.clear();
@@ -118,9 +136,18 @@ export function useEngineToEditor(sceneStore) {
         }
       });
 
-      // Synchronize to store: immediate in test environment, or coalesced via rAF in browser
+      // Synchronize to store: immediate in test environment, deferred during mobile drag, throttled on desktop drag, or coalesced via rAF
       if (isTestEnvironment()) {
         flushPendingEngineUpdates(sceneStore);
+      } else if (isInteractionActive && deferSyncUntilEnd) {
+        return;
+      } else if (isInteractionActive) {
+        if (!throttleTimer) {
+          throttleTimer = setTimeout(() => {
+            throttleTimer = null;
+            flushPendingEngineUpdates(sceneStore);
+          }, 100);
+        }
       } else if (!rafId && typeof requestAnimationFrame === 'function') {
         rafId = requestAnimationFrame(() => flushPendingEngineUpdates(sceneStore));
       } else if (typeof requestAnimationFrame !== 'function') {
@@ -132,7 +159,13 @@ export function useEngineToEditor(sceneStore) {
       if (payload && payload.entityId && payload.newData) {
         const { syncTilemapDataFromEngine } = useEntityActions();
         syncTilemapDataFromEngine(payload.entityId, payload.newData);
-        if (payload.oldData && JSON.stringify(payload.oldData) !== JSON.stringify(payload.newData)) {
+        if (Array.isArray(payload.deltas) && payload.deltas.length > 0) {
+          tilemapHistory.recordTilemapDelta(
+            payload.entityId,
+            payload.deltas,
+            payload.description || 'Update Tilemap'
+          );
+        } else if (payload.oldData) {
           tilemapHistory.recordTilemapDataChange(
             payload.entityId,
             payload.oldData,

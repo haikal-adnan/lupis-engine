@@ -1,9 +1,12 @@
 export default class World {
     constructor() {
         this.entities = []; 
+        this.entityMap = new Map();
         
         this.layersWorld = []; 
-        this.layersUI = []; 
+        this.layersUI = [];
+        this.uiLayerIds = new Set();
+        this._frameId = 0;
         
         this.assets = { 
             textures: {}, 
@@ -46,9 +49,60 @@ export default class World {
         return [...this.layersWorld, ...this.layersUI];
     }
 
+    getEntityById(id) {
+        if (id === undefined || id === null) return null;
+        const key = String(id);
+        const found = this.entityMap.get(key);
+        if (found) return found;
+        if (this.entityMap.size !== this.entities.length) {
+            this.rebuildEntityMap();
+            return this.entityMap.get(key) || null;
+        }
+        return null;
+    }
+
+    rebuildEntityMap() {
+        this.entityMap.clear();
+        for (let i = 0; i < this.entities.length; i++) {
+            const e = this.entities[i];
+            if (e && e.id !== undefined && e.id !== null) {
+                this.entityMap.set(String(e.id), e);
+            }
+        }
+    }
+
+    syncUILayerIds() {
+        this.uiLayerIds.clear();
+        for (let i = 0; i < this.layersUI.length; i++) {
+            const l = this.layersUI[i];
+            if (l && l.id !== undefined && l.id !== null) {
+                this.uiLayerIds.add(l.id);
+            }
+        }
+    }
+
+    invalidateLayerOrder(layerId) {
+        if (!layerId) return;
+        for (let i = 0; i < this.layersWorld.length; i++) {
+            if (this.layersWorld[i]?.id === layerId) {
+                this.layersWorld[i]._orderDirty = true;
+                return;
+            }
+        }
+        for (let i = 0; i < this.layersUI.length; i++) {
+            if (this.layersUI[i]?.id === layerId) {
+                this.layersUI[i]._orderDirty = true;
+                return;
+            }
+        }
+    }
+
     addEntity(entity) {
-        if (!this.entities.some(e => e === entity || e.id === entity.id)) {
+        if (!entity) return;
+        const key = entity.id !== undefined && entity.id !== null ? String(entity.id) : null;
+        if (key === null || !this.entityMap.has(key)) {
             this.entities.push(entity);
+            if (key !== null) this.entityMap.set(key, entity);
         }
         
         let targetLayer = this.layersWorld.find(l => l.id === entity.layerId);
@@ -61,28 +115,34 @@ export default class World {
             if (!targetLayer.entities) targetLayer.entities = [];
             if (!targetLayer.entities.some(e => e === entity || e.id === entity.id)) {
                 targetLayer.entities.push(entity);
+                targetLayer._orderDirty = true;
             }
         } else {
             if (this.layersWorld.length > 0) {
                  if (!this.layersWorld[0].entities) this.layersWorld[0].entities = [];
                  if (!this.layersWorld[0].entities.some(e => e === entity || e.id === entity.id)) {
                      this.layersWorld[0].entities.push(entity);
+                     this.layersWorld[0]._orderDirty = true;
                  }
             }
         }
     }
 
     removeEntity(entityId) {
-        const entityIndex = this.entities.findIndex(e => e.id === entityId);
-        if (entityIndex === -1) return;
-        
-        const entity = this.entities[entityIndex];
+        const entity = this.getEntityById(entityId);
+        if (!entity) return;
         
         if (entity.children) {
             [...entity.children].forEach(child => this.removeEntity(child.id));
         }
 
-        this.entities.splice(entityIndex, 1);
+        const entityIndex = this.entities.indexOf(entity);
+        if (entityIndex !== -1) {
+            this.entities.splice(entityIndex, 1);
+        }
+        if (entityId !== undefined && entityId !== null) {
+            this.entityMap.delete(String(entityId));
+        }
 
         const all = this.allLayers;
         for (const layer of all) {
@@ -90,6 +150,7 @@ export default class World {
                 const idx = layer.entities.findIndex(e => e.id === entityId);
                 if (idx !== -1) {
                     layer.entities.splice(idx, 1);
+                    layer._orderDirty = true;
                     break;
                 }
             }
@@ -99,21 +160,23 @@ export default class World {
     removeLayer(layerId) {
         this.layersWorld = this.layersWorld.filter(l => l.id !== layerId);
         this.layersUI = this.layersUI.filter(l => l.id !== layerId);
+        this.syncUILayerIds();
     }
 
     setupLayers(worldData, uiData) { 
         this.layersWorld = worldData || [];
         this.layersUI = uiData || [];
+        this.syncUILayerIds();
     }
     
     addTexture(id, data) { this.assets.textures[id] = data; }
     addFont(id, data) { this.assets.fonts[id] = data; }
 
     isAncestor(ancestorId, descendantId) {
-        let current = this.entities.find(e => e.id === descendantId);
+        let current = this.getEntityById(descendantId);
         while (current && current.parentId) {
             if (current.parentId === ancestorId) return true;
-            current = this.entities.find(e => e.id === current.parentId);
+            current = this.getEntityById(current.parentId);
         }
         return false;
     }
@@ -123,9 +186,10 @@ export default class World {
         if (newParentId && this.isAncestor(entityId, newParentId)) {
             return false;
         }
-        const entity = this.entities.find(e => e.id === entityId);
+        const entity = this.getEntityById(entityId);
         if (!entity) return false;
         entity.parentId = newParentId || null;
+        if (entity.layerId) this.invalidateLayerOrder(entity.layerId);
         return true;
     }
 

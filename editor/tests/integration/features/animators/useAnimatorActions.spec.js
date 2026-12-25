@@ -105,7 +105,8 @@ describe('useAnimatorActions Unit & Integration Tests', () => {
       expect(animatorActions._getAnimatorClips('no_anim')).toEqual([])
     })
 
-    it('_saveAnimatorClips strips _uiChildren and syncs with engineBridge', () => {
+    it('_saveAnimatorClips strips _uiChildren and delegates to store.patchComponent without duplicate bridge call', () => {
+      const patchSpy = vi.spyOn(sceneStore, 'patchComponent')
       const clipsWithUiChildren = [
         {
           ...mockData.defaultCategory,
@@ -117,11 +118,35 @@ describe('useAnimatorActions Unit & Integration Tests', () => {
 
       const savedClips = animatorActions._getAnimatorClips(mockData.entity.id)
       expect(savedClips[0]._uiChildren).toBeUndefined()
-      expect(engineBridge.patchComponent).toHaveBeenCalledWith({
-        entityId: mockData.entity.id,
-        componentName: 'SpriteAnimator',
-        updates: { clips: [expect.not.objectContaining({ _uiChildren: expect.anything() })] }
-      })
+      expect(patchSpy).toHaveBeenCalledWith(
+        mockData.entity.id,
+        'SpriteAnimator',
+        { clips: [expect.not.objectContaining({ _uiChildren: expect.anything() })] }
+      )
+      expect(engineBridge.patchComponent).not.toHaveBeenCalled()
+    })
+
+    it('_saveAnimatorClips falls back to engineBridge.patchComponent when store.patchComponent is unavailable', () => {
+      const originalPatch = sceneStore.patchComponent
+      sceneStore.patchComponent = undefined
+      try {
+        const clipsWithUiChildren = [
+          {
+            ...mockData.defaultCategory,
+            _uiChildren: [mockData.defaultClip]
+          }
+        ]
+
+        animatorActions._saveAnimatorClips(mockData.entity.id, clipsWithUiChildren)
+
+        expect(engineBridge.patchComponent).toHaveBeenCalledWith({
+          entityId: mockData.entity.id,
+          componentName: 'SpriteAnimator',
+          updates: { clips: [expect.not.objectContaining({ _uiChildren: expect.anything() })] }
+        })
+      } finally {
+        sceneStore.patchComponent = originalPatch
+      }
     })
 
     it('_cloneAnimatorNode generates a new ID and strips children properties', () => {

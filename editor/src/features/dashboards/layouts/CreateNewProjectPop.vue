@@ -10,7 +10,7 @@
     >
       <div 
         v-if="isOpen" 
-        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"
+        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 sm:p-4"
         data-testid="create-project-modal-overlay"
         @click.self="handleCancel"
       >
@@ -19,7 +19,7 @@
           aria-modal="true"
           aria-label="New Project"
           data-testid="create-project-modal"
-          class="w-full max-w-sm max-h-[calc(100vh-2rem)] flex flex-col bg-background border border-border rounded-lg shadow-xl overflow-hidden transform transition-all"
+          class="w-full max-w-sm max-h-[calc(100dvh-2rem)] flex flex-col bg-background border border-border rounded-lg shadow-xl overflow-hidden transform transition-all"
           :class="{ 'scale-100': isOpen, 'scale-95': !isOpen }"
         >
           <div class="px-4 py-3 border-b border-border bg-muted/30 shrink-0">

@@ -46,7 +46,7 @@
           <BaseCheckbox v-model="smartGuides" label="Enable Smart Guides (UI)" :disabled="!active" box-size="w-4 h-4" icon-size="w-3 h-3" text-size="text-sm" data-testid="settings-smart-guides-checkbox" />
         </div>
 
-        <div :class="{ 'opacity-50 pointer-events-none grayscale': !active }" class="transition-all duration-300">
+        <div :class="{ 'opacity-50 pointer-events-none grayscale': !active }" class="transition-all duration-300 space-y-6">
           <PropertyRow label="Target Resolution">
             <div class="flex items-center gap-3">
               <div class="grid grid-cols-2 gap-3 flex-grow">
@@ -65,7 +65,7 @@
                   </button>
                 </template>
                 <template #default="{ close }">
-                  <div class="w-[200px] flex flex-col py-1">
+                  <div class="w-[220px] flex flex-col py-1">
                     <div class="px-3 py-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Common Presets</div>
                     <button v-for="(preset, idx) in PRESETS" :key="idx" @click="applyPreset(preset); close()" class="relative flex items-center justify-between w-full px-3 py-2 text-xs text-left hover:bg-accent transition-colors" :class="isCurrent(preset) ? 'text-primary font-medium bg-primary/5' : 'text-foreground'">
                       <span>{{ preset.label }}</span>
@@ -82,6 +82,37 @@
               </BaseDropdown>
             </div>
           </PropertyRow>
+
+          <PropertyRow label="Scale Mode">
+            <BaseSelect
+              data-testid="settings-scale-mode-select"
+              v-model="scaleMode"
+              :options="SCALE_MODE_OPTIONS"
+              height="2.5rem"
+              class="w-full"
+            />
+          </PropertyRow>
+
+          <PropertyRow label="Orientation">
+            <BaseSelect
+              data-testid="settings-orientation-select"
+              v-model="orientation"
+              :options="ORIENTATION_OPTIONS"
+              height="2.5rem"
+              class="w-full"
+            />
+          </PropertyRow>
+
+          <div class="flex items-center gap-8 py-1">
+            <BaseCheckbox
+              v-model="showFullscreenButton"
+              label="Show Fullscreen Button"
+              box-size="w-4 h-4"
+              icon-size="w-3 h-3"
+              text-size="text-sm"
+              data-testid="settings-fullscreen-button-checkbox"
+            />
+          </div>
         </div>
       </div>
     </section>
@@ -144,15 +175,46 @@ const showBorder = bindSettingProp('ui', 'showUIBorder');
 const smartGuides = bindSettingProp('ui', 'smartGuides');
 const refWidth = bindSettingProp('ui', 'width');
 const refHeight = bindSettingProp('ui', 'height');
+const rawScaleMode = bindSettingProp('ui', 'scaleMode');
+const rawOrientation = bindSettingProp('ui', 'orientation');
+const rawShowFullscreenButton = bindSettingProp('ui', 'showFullscreenButton');
+
+const scaleMode = computed({
+  get: () => rawScaleMode.value || 'fit',
+  set: (val) => { rawScaleMode.value = val === 'expand' ? 'expand' : 'fit'; }
+});
+
+const orientation = computed({
+  get: () => rawOrientation.value || 'auto',
+  set: (val) => { rawOrientation.value = (val === 'landscape' || val === 'portrait') ? val : 'auto'; }
+});
+
+const showFullscreenButton = computed({
+  get: () => rawShowFullscreenButton.value !== false,
+  set: (val) => { rawShowFullscreenButton.value = Boolean(val); }
+});
 
 const tickInterval = computed(() => (1000 / (tickRate.value || 60)).toFixed(2));
 
+const SCALE_MODE_OPTIONS = [
+  { label: 'Fit (Letterbox)', value: 'fit' },
+  { label: 'Expand (Fill Screen)', value: 'expand' }
+];
+
+const ORIENTATION_OPTIONS = [
+  { label: 'Auto', value: 'auto' },
+  { label: 'Landscape', value: 'landscape' },
+  { label: 'Portrait', value: 'portrait' }
+];
+
 const PRESETS = [
-  { label: 'Full HD (1080p)', w: 1920, h: 1080 },
-  { label: 'HD Ready (720p)', w: 1280, h: 720 },
+  { label: 'Desktop / HD (16:9)', w: 1280, h: 720 },
+  { label: 'Full HD (16:9)', w: 1920, h: 1080 },
+  { label: 'Mobile Portrait (9:16)', w: 720, h: 1280 },
+  { label: 'Mobile Portrait HD (9:16)', w: 1080, h: 1920 },
+  { label: 'Mobile Modern (19.5:9)', w: 844, h: 390 },
+  { label: 'iPad / Tablet (4:3)', w: 1024, h: 768 },
   { label: '4K UHD', w: 3840, h: 2160 },
-  { label: 'Mobile Portrait', w: 1080, h: 1920 },
-  { label: 'iPad / Tablet', w: 2048, h: 1536 },
 ];
 
 const applyPreset = (p) => updateUISettingsBulk({ width: p.w, height: p.h });

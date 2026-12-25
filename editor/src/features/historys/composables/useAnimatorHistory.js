@@ -20,9 +20,9 @@ if (typeof window !== 'undefined' && !window.__ANIMATOR_HISTORY_LISTENERS_SET__)
     clearTransactionTimer = setTimeout(() => { activeTransaction = null; }, delay);
   };
 
-  window.addEventListener('mousedown', (e) => {
-    const isScrub = e.target.closest('.cursor-ew-resize') || e.target.classList?.contains('cursor-ew-resize');
-    const isColor = e.target.type === 'color' || e.target.closest('input[type="color"]');
+  window.addEventListener('pointerdown', (e) => {
+    const isScrub = e.target.closest?.('.cursor-ew-resize') || e.target.classList?.contains('cursor-ew-resize');
+    const isColor = e.target.type === 'color' || e.target.closest?.('input[type="color"]');
     if (isScrub || isColor) startTransaction();
   }, true);
 
@@ -33,9 +33,11 @@ if (typeof window !== 'undefined' && !window.__ANIMATOR_HISTORY_LISTENERS_SET__)
     }
   }, true);
 
-  window.addEventListener('mouseup', () => {
+  const endScrub = () => {
     if (activeTransaction) endTransactionWithDelay(50);
-  }, true);
+  };
+  window.addEventListener('pointerup', endScrub, true);
+  window.addEventListener('pointercancel', endScrub, true);
 
   window.addEventListener('change', (e) => {
     if (e.target.type === 'color') endTransactionWithDelay(0);
@@ -46,7 +48,34 @@ export function useAnimatorHistory() {
   const { record, undo, redo, logHistory } = useHistory();
   const sceneStore = useSceneStore();
 
-  const deepClone = (data) => (data ? JSON.parse(JSON.stringify(data)) : null);
+  const findEntity = (entityId) => {
+    if (!sceneStore.activeScene) return null;
+    if (typeof sceneStore.getEntityById === 'function') {
+      const found = sceneStore.getEntityById(entityId);
+      if (found) return found;
+    }
+    return sceneStore.activeScene.entities.find(e => e.id === entityId) || null;
+  };
+
+  const clonePlain = (data) => {
+    if (data === null || data === undefined) return data;
+    if (typeof structuredClone === 'function') {
+      try {
+        return structuredClone(data);
+      } catch {
+        // Fallback for Vue reactive proxies
+      }
+    }
+    return JSON.parse(JSON.stringify(data));
+  };
+
+  const deepClone = (data) => (data ? clonePlain(data) : null);
+
+  const valuesEqual = (a, b) => {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  };
 
   const commitClipsState = (entityId, clipsData) => {
     if (!entityId || !clipsData) return;
@@ -71,7 +100,7 @@ export function useAnimatorHistory() {
 
   const recordClipPropChange = (entityId, clipId, propPath, oldValue, newValue) => {
     if (!entityId || !clipId) return;
-    if (JSON.stringify(oldValue) === JSON.stringify(newValue)) return;
+    if (valuesEqual(oldValue, newValue)) return;
 
     let transactionKey = null;
     let originalOldValue = oldValue;
@@ -89,20 +118,58 @@ export function useAnimatorHistory() {
       transactionKey, 
       description: `Change ${propPath} on clip ${clipId}`,
       undo: () => {
-        const scene = sceneStore.activeScene;
-        if (!scene) return;
-        const ent = scene.entities.find(e => e.id === entityId);
+        const ent = findEntity(entityId);
+        if (!ent) return;
         const currentClips = ent?.components?.SpriteAnimator?.clips || [];
         const updatedClips = setPropByPath(currentClips, clipId, propPath, originalOldValue);
         commitClipsState(entityId, updatedClips);
       },
       redo: () => {
-        const scene = sceneStore.activeScene;
-        if (!scene) return;
-        const ent = scene.entities.find(e => e.id === entityId);
+        const ent = findEntity(entityId);
+        if (!ent) return;
         const currentClips = ent?.components?.SpriteAnimator?.clips || [];
         const updatedClips = setPropByPath(currentClips, clipId, propPath, newValue);
         commitClipsState(entityId, updatedClips);
+      }
+    });
+  };
+
+  const recordClipDataChange = (entityId, clipId, description, oldState, newState) => {
+    if (!entityId || !clipId) return;
+    const clonedOld = {
+      frames: deepClone(oldState?.frames || []),
+      sources: deepClone(oldState?.sources || {})
+    };
+    const clonedNew = {
+      frames: deepClone(newState?.frames || []),
+      sources: deepClone(newState?.sources || {})
+    };
+    if (valuesEqual(clonedOld, clonedNew)) return;
+
+    record({
+      type: 'ANIMATOR_CLIP_DATA_CHANGE',
+      description: description || `Update clip ${clipId} frames/sources`,
+      undo: () => {
+        const ent = findEntity(entityId);
+        if (!ent) return;
+        const clips = deepClone(ent?.components?.SpriteAnimator?.clips || []);
+        const clip = clips.find(c => c.id === clipId);
+        if (clip) {
+          clip.frames = deepClone(clonedOld.frames);
+          clip.sources = deepClone(clonedOld.sources);
+          commitClipsState(entityId, clips);
+        }
+      },
+      redo: () => {
+        const ent = findEntity(entityId);
+        if (!ent) return;
+        const clips = deepClone(ent?.components?.SpriteAnimator?.clips || []);
+        const clip = clips.find(c => c.id === clipId);
+        if (clip) {
+          clip.frames = deepClone(clonedNew.frames);
+          clip.sources = deepClone(clonedNew.sources);
+          commitClipsState(entityId, clips);
+        }
       }
     });
   };
@@ -210,6 +277,7 @@ export function useAnimatorHistory() {
   return {
     recordClipsTreeChange,
     recordClipPropChange,
+    recordClipDataChange,
     recordFramesChange,
     recordSourcesChange,
     undo,

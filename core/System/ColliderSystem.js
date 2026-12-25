@@ -1,4 +1,5 @@
 import RenderUtils from "../Renderer/Scene/RenderUtils.js";
+import { TilemapMath } from "./TilemapSystem/TilemapMath.js";
 import {
     DEFAULT_ENTITY_SIZE,
     MIN_MOVE_DISTANCE,
@@ -16,6 +17,220 @@ import {
 export default class ColliderSystem {
     constructor(game) {
         this.game = game;
+        this._cellSize = 128;
+        this._spatialGrid = new Map();
+        this._activeBucketKeys = [];
+        this._bucketPool = [];
+        this._solidTilemaps = [];
+        this._spatialGridValid = false;
+        this._queryStamp = 1;
+        this._queryResults = [];
+        this._inactiveLayersSet = new Set();
+        this._scratchCornersA = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+        this._scratchCornersB = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+        this._scratchAxes = [];
+    }
+
+    invalidateBounds(entity) {
+        if (entity) entity._boundsCache = null;
+    }
+
+    _refreshInactiveLayers() {
+        const set = this._inactiveLayersSet;
+        set.clear();
+        const world = this.game?.world;
+        if (!world) return set;
+
+        const worldLayers = world.layersWorld || [];
+        for (let i = 0; i < worldLayers.length; i++) {
+            const l = worldLayers[i];
+            if (l && (l.visible === false || l.active === false)) {
+                const id = l.id ?? l._id;
+                if (id !== undefined && id !== null) set.add(id);
+            }
+        }
+        const uiLayers = world.layersUI || [];
+        for (let i = 0; i < uiLayers.length; i++) {
+            const l = uiLayers[i];
+            if (l && (l.visible === false || l.active === false)) {
+                const id = l.id ?? l._id;
+                if (id !== undefined && id !== null) set.add(id);
+            }
+        }
+        return set;
+    }
+
+    rebuildSpatialGrid(entities, inactiveLayers = null) {
+        const grid = this._spatialGrid;
+        const activeKeys = this._activeBucketKeys;
+        const pool = this._bucketPool;
+        for (let i = 0; i < activeKeys.length; i++) {
+            const key = activeKeys[i];
+            const bucket = grid.get(key);
+            if (bucket) {
+                bucket.length = 0;
+                pool.push(bucket);
+                grid.delete(key);
+            }
+        }
+        activeKeys.length = 0;
+        this._solidTilemaps.length = 0;
+
+        if (!Array.isArray(entities)) {
+            this._spatialGridValid = false;
+            return;
+        }
+
+        const inactive = inactiveLayers || this._refreshInactiveLayers();
+        const invCell = 1 / this._cellSize;
+
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
+            if (!e || e.active === false) continue;
+            if (e.layerId && inactive.has(e.layerId)) continue;
+
+            if (e.components?.Tilemap && e.components.Tilemap.isSolid) {
+                this._solidTilemaps.push(e);
+                continue;
+            }
+
+            const bounds = this.getBounds(e);
+            if (bounds.length === 0) continue;
+
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let b = 0; b < bounds.length; b++) {
+                const bd = bounds[b];
+                if (bd.minX < minX) minX = bd.minX;
+                if (bd.minY < minY) minY = bd.minY;
+                if (bd.maxX > maxX) maxX = bd.maxX;
+                if (bd.maxY > maxY) maxY = bd.maxY;
+            }
+            if (!Number.isFinite(minX)) continue;
+
+            const cMinX = Math.floor(minX * invCell);
+            const cMaxX = Math.floor(maxX * invCell);
+            const cMinY = Math.floor(minY * invCell);
+            const cMaxY = Math.floor(maxY * invCell);
+
+            // Guard against huge single shapes polluting thousands of grid cells
+            if ((cMaxX - cMinX + 1) * (cMaxY - cMinY + 1) > 64) {
+                this._solidTilemaps.push(e);
+                continue;
+            }
+
+            for (let cy = cMinY; cy <= cMaxY; cy++) {
+                for (let cx = cMinX; cx <= cMaxX; cx++) {
+                    const key = ((cx + 32768) * 65536) + (cy + 32768);
+                    let bucket = grid.get(key);
+                    if (!bucket) {
+                        bucket = pool.length > 0 ? pool.pop() : [];
+                        grid.set(key, bucket);
+                        activeKeys.push(key);
+                    }
+                    bucket.push(e);
+                }
+            }
+        }
+        this._spatialGridValid = true;
+    }
+
+    querySpatialGrid(minX, minY, maxX, maxY, out = null) {
+        const results = out || this._queryResults;
+        results.length = 0;
+        if (!this._spatialGridValid) return results;
+
+        const stamp = ++this._queryStamp;
+        const grid = this._spatialGrid;
+        const invCell = 1 / this._cellSize;
+
+        const cMinX = Math.floor(minX * invCell);
+        const cMaxX = Math.floor(maxX * invCell);
+        const cMinY = Math.floor(minY * invCell);
+        const cMaxY = Math.floor(maxY * invCell);
+
+        for (let cy = cMinY; cy <= cMaxY; cy++) {
+            for (let cx = cMinX; cx <= cMaxX; cx++) {
+                const key = ((cx + 32768) * 65536) + (cy + 32768);
+                const bucket = grid.get(key);
+                if (!bucket) continue;
+                for (let i = 0; i < bucket.length; i++) {
+                    const e = bucket[i];
+                    if (e._spatialStamp !== stamp) {
+                        e._spatialStamp = stamp;
+                        results.push(e);
+                    }
+                }
+            }
+        }
+
+        const extra = this._solidTilemaps;
+        for (let i = 0; i < extra.length; i++) {
+            const e = extra[i];
+            if (e._spatialStamp !== stamp) {
+                e._spatialStamp = stamp;
+                results.push(e);
+            }
+        }
+
+        return results;
+    }
+
+    _getBoundsUnionAABB(boundsList) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let i = 0; i < boundsList.length; i++) {
+            const b = boundsList[i];
+            this._ensureBoundAABB(b);
+            if (b.minX < minX) minX = b.minX;
+            if (b.minY < minY) minY = b.minY;
+            if (b.maxX > maxX) maxX = b.maxX;
+            if (b.maxY > maxY) maxY = b.maxY;
+        }
+        return { minX, minY, maxX, maxY };
+    }
+
+    _ensureBoundAABB(b) {
+        if (b.minX !== undefined) return b;
+        if (b.shapeType === 'circle') {
+            const r = b.radius || 0;
+            b.minX = b.x - r;
+            b.maxX = b.x + r;
+            b.minY = b.y - r;
+            b.maxY = b.y + r;
+            return b;
+        }
+        if (b.vertices && b.vertices.length > 0) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let i = 0; i < b.vertices.length; i++) {
+                const v = b.vertices[i];
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
+            }
+            b.minX = minX; b.maxX = maxX; b.minY = minY; b.maxY = maxY;
+            return b;
+        }
+        const cos = Math.cos(b.rotation || 0);
+        const sin = Math.sin(b.rotation || 0);
+        const left = -b.w * (b.pivotX ?? 0.5);
+        const right = b.w * (1 - (b.pivotX ?? 0.5));
+        const top = -b.h * (b.pivotY ?? 0.5);
+        const bottom = b.h * (1 - (b.pivotY ?? 0.5));
+        const cx = b.x;
+        const cy = b.y;
+        const x0 = cx + left * cos - top * sin;
+        const y0 = cy + left * sin + top * cos;
+        const x1 = cx + right * cos - top * sin;
+        const y1 = cy + right * sin + top * cos;
+        const x2 = cx + right * cos - bottom * sin;
+        const y2 = cy + right * sin + bottom * cos;
+        const x3 = cx + left * cos - bottom * sin;
+        const y3 = cy + left * sin + bottom * cos;
+        b.minX = Math.min(x0, x1, x2, x3);
+        b.maxX = Math.max(x0, x1, x2, x3);
+        b.minY = Math.min(y0, y1, y2, y3);
+        b.maxY = Math.max(y0, y1, y2, y3);
+        return b;
     }
 
     isOneWayPlatform(other, oneWayTag) {
@@ -200,6 +415,7 @@ export default class ColliderSystem {
         const shape = this.getColliderShape(entity, scriptId);
         if (shape) {
             shape.enabled = Boolean(enabled);
+            this.invalidateBounds(entity);
             return true;
         }
         return false;
@@ -234,8 +450,11 @@ export default class ColliderSystem {
 
         const results = [];
         const attackerId = attackerEntity.id || attackerEntity._id;
-        const entities = this.game.world?.entities || [];
+        this._ensureBoundAABB(hbBound);
         const inactiveLayers = this._getInactiveLayers();
+        const entities = this._spatialGridValid
+            ? this.querySpatialGrid(hbBound.minX, hbBound.minY, hbBound.maxX, hbBound.maxY)
+            : (this.game.world?.entities || []);
 
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
@@ -290,15 +509,7 @@ export default class ColliderSystem {
     }
 
     _getInactiveLayers() {
-        const worldLayers = this.game.world.layersWorld || [];
-        const uiLayers = this.game.world.layersUI || [];
-        const allLayers = [...worldLayers, ...uiLayers];
-        
-        return new Set(
-            allLayers
-                .filter(l => l.visible === false || l.active === false)
-                .map(l => l._id)
-        );
+        return this._refreshInactiveLayers();
     }
 
     _getTilemapHitBounds(boundsA, tilemapEntity) {
@@ -361,20 +572,27 @@ export default class ColliderSystem {
             maxGy = Math.floor(minLocalY / scaledTileH);
         }
 
+        const isArrayData = Array.isArray(tm.data);
+        const cols = isArrayData ? (Number(tm.cols || tm.columns) || 0) : 0;
+        if (!isArrayData && typeof tm.data === 'object') {
+            if (!tm._tileIndex || tm._boundsDirty || tm._boundsDataRef !== tm.data) {
+                TilemapMath.getBounds(tm);
+            }
+        }
+        const tileIndex = tm._tileIndex;
+
         let bestHit = null;
         let maxOverlap = -1;
 
         for (let gy = minGy; gy <= maxGy; gy++) {
             for (let gx = minGx; gx <= maxGx; gx++) {
-                const key = `${gx},${gy}`;
                 let tileId = 0;
-                if (Array.isArray(tm.data)) {
-                    const cols = Number(tm.cols || tm.columns) || 0;
+                if (isArrayData) {
                     if (cols > 0 && gx >= 0 && gx < cols && gy >= 0) {
                         tileId = tm.data[gy * cols + gx] || 0;
                     }
-                } else if (tm.data && typeof tm.data === 'object') {
-                    tileId = tm.data[key] || 0;
+                } else if (tileIndex) {
+                    tileId = tileIndex.get(((gx + 32768) * 65536) + (gy + 32768)) || 0;
                 }
 
                 if (!tileId || tileId <= 0) continue;
@@ -419,8 +637,14 @@ export default class ColliderSystem {
         if (boundsAList.length === 0) return null;
 
         const currentId = entity.id || entity._id;
-        const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
+        let entities;
+        if (this._spatialGridValid) {
+            const ua = this._getBoundsUnionAABB(boundsAList);
+            entities = this.querySpatialGrid(ua.minX - 2, ua.minY - 2, ua.maxX + 2, ua.maxY + 2);
+        } else {
+            entities = this.game.world.entities;
+        }
 
         const oneWayTag = entity._oneWayTag || entity.components?.Physics?._oneWayTag;
         const isDropping = Boolean((entity._dropThroughTimer > 0) || (entity.components?.Physics?._dropThroughTimer > 0));
@@ -524,8 +748,14 @@ export default class ColliderSystem {
         if (boundsAList.length === 0) return results;
 
         const currentId = entity.id || entity._id;
-        const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
+        let entities;
+        if (this._spatialGridValid) {
+            const ua = this._getBoundsUnionAABB(boundsAList);
+            entities = this.querySpatialGrid(ua.minX - 2, ua.minY - 2, ua.maxX + 2, ua.maxY + 2);
+        } else {
+            entities = this.game.world.entities;
+        }
 
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
@@ -631,7 +861,7 @@ export default class ColliderSystem {
                     cH * 0.5
                 ));
 
-                boundsList.push({
+                const bound = {
                     x: worldPx, 
                     y: worldPy, 
                     w: cW, 
@@ -644,7 +874,9 @@ export default class ColliderSystem {
                     id: c.id,
                     scriptId: c.scriptId,
                     shape: c
-                });
+                };
+                this._ensureBoundAABB(bound);
+                boundsList.push(bound);
             }
         }
 
@@ -755,6 +987,12 @@ export default class ColliderSystem {
     }
 
     _obbIntersect(a, b, minFloorNormalY = DEFAULT_MIN_FLOOR_NORMAL_Y) {
+        this._ensureBoundAABB(a);
+        this._ensureBoundAABB(b);
+        if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) {
+            return false;
+        }
+
         const isCircleA = a.shapeType === 'circle';
         const isCircleB = b.shapeType === 'circle';
 
@@ -771,8 +1009,8 @@ export default class ColliderSystem {
             return false;
         }
 
-        const cornersA = isCircleA ? [] : (a.cornerRadius > 0 ? this._getInnerCorners(a) : this._getObbCorners(a));
-        const cornersB = isCircleB ? [] : (b.cornerRadius > 0 ? this._getInnerCorners(b) : this._getObbCorners(b));
+        const cornersA = isCircleA ? [] : (a.cornerRadius > 0 ? this._getInnerCorners(a, this._scratchCornersA) : this._getObbCorners(a, this._scratchCornersA));
+        const cornersB = isCircleB ? [] : (b.cornerRadius > 0 ? this._getInnerCorners(b, this._scratchCornersB) : this._getObbCorners(b, this._scratchCornersB));
 
         const isSegmentA = cornersA.length === 2;
         const isSegmentB = cornersB.length === 2;
@@ -793,7 +1031,10 @@ export default class ColliderSystem {
             }
         }
         
-        const axes = [...this._getObbAxes(cornersA), ...this._getObbAxes(cornersB)];
+        const axes = this._scratchAxes;
+        axes.length = 0;
+        this._pushObbAxes(cornersA, axes);
+        this._pushObbAxes(cornersB, axes);
         
         if (isCircleA && cornersB.length > 0) {
             const axis = this._getCircleToPolygonAxis(a, cornersB);
@@ -905,9 +1146,9 @@ export default class ColliderSystem {
         return { min, max };
     }
 
-    _getInnerCorners(b) {
+    _getInnerCorners(b, out = null) {
         const r = b.cornerRadius || 0;
-        if (r <= 0) return this._getObbCorners(b);
+        if (r <= 0) return this._getObbCorners(b, out);
 
         const cx = b.x; 
         const cy = b.y;
@@ -919,6 +1160,13 @@ export default class ColliderSystem {
         const top = -b.h * (b.pivotY ?? 0.5) + r;
         const bottom = b.h * (1 - (b.pivotY ?? 0.5)) - r;
         
+        if (out) {
+            out[0].x = cx + left*cos - top*sin;    out[0].y = cy + left*sin + top*cos;
+            out[1].x = cx + right*cos - top*sin;   out[1].y = cy + right*sin + top*cos;
+            out[2].x = cx + right*cos - bottom*sin; out[2].y = cy + right*sin + bottom*cos;
+            out[3].x = cx + left*cos - bottom*sin;  out[3].y = cy + left*sin + bottom*cos;
+            return out;
+        }
         return [
             { x: cx + left*cos - top*sin, y: cy + left*sin + top*cos },      
             { x: cx + right*cos - top*sin, y: cy + right*sin + top*cos },   
@@ -951,10 +1199,17 @@ export default class ColliderSystem {
         return { x: 1, y: 0 }; 
     }
 
-    _getObbCorners(b) {
+    _getObbCorners(b, out = null) {
         if (b.vertices) return b.vertices; 
         if (b.shapeType === 'circle') {
             const r = b.radius;
+            if (out) {
+                out[0].x = b.x - r; out[0].y = b.y - r;
+                out[1].x = b.x + r; out[1].y = b.y - r;
+                out[2].x = b.x + r; out[2].y = b.y + r;
+                out[3].x = b.x - r; out[3].y = b.y + r;
+                return out;
+            }
             return [
                 { x: b.x - r, y: b.y - r }, 
                 { x: b.x + r, y: b.y - r },
@@ -973,6 +1228,13 @@ export default class ColliderSystem {
         const top = -b.h * (b.pivotY ?? 0.5);
         const bottom = b.h * (1 - (b.pivotY ?? 0.5));
         
+        if (out) {
+            out[0].x = cx + left*cos - top*sin;    out[0].y = cy + left*sin + top*cos;
+            out[1].x = cx + right*cos - top*sin;   out[1].y = cy + right*sin + top*cos;
+            out[2].x = cx + right*cos - bottom*sin; out[2].y = cy + right*sin + bottom*cos;
+            out[3].x = cx + left*cos - bottom*sin;  out[3].y = cy + left*sin + bottom*cos;
+            return out;
+        }
         return [
             { x: cx + left*cos - top*sin, y: cy + left*sin + top*cos },      
             { x: cx + right*cos - top*sin, y: cy + right*sin + top*cos },   
@@ -981,8 +1243,7 @@ export default class ColliderSystem {
         ];
     }
 
-    _getObbAxes(c) {
-        const axes = [];
+    _pushObbAxes(c, out) {
         for (let i = 0; i < c.length; i++) {
             const p1 = c[i];
             const p2 = c[(i + 1) % c.length];
@@ -990,9 +1251,14 @@ export default class ColliderSystem {
             const dy = p2.y - p1.y;
             const len = Math.hypot(dx, dy);
             if (len > 0) {
-                axes.push({ x: -dy / len, y: dx / len }); 
+                out.push({ x: -dy / len, y: dx / len });
             }
         }
+    }
+
+    _getObbAxes(c) {
+        const axes = [];
+        this._pushObbAxes(c, axes);
         return axes;
     }
 

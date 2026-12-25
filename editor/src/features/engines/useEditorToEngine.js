@@ -107,12 +107,24 @@ export function useEditorToEngine(projectStore, sceneStore, assetStore, workspac
         switch (name) {
           case 'setActiveTab': engineBridge.updateEditorState({ activeTabId: args[0] }); break;
           case 'openTab':
-          case 'closeTab': engineBridge.updateEditorState({ tabs: JSON.parse(JSON.stringify(workspaceStore.tabs)) }); break;
+          case 'closeTab':
+            engineBridge.updateEditorState({
+              tabs: workspaceStore.tabs.map(t => ({
+                id: t.id,
+                name: t.name,
+                type: t.type,
+                fixed: !!t.fixed,
+                entityId: t.entityId
+              }))
+            });
+            break;
           case 'setTool': engineBridge.updateEditorState({ activeTool: args[0] }); break;
           case 'setContextOpacity': engineBridge.updateEditorState({ tilemapContext: { opacity: args[0] } }); break;
           case 'toggleContextVisibility': engineBridge.updateEditorState({ tilemapContext: { showOthers: workspaceStore.tilemapContext.showOthers } }); break;
           case 'toggleGridVisibility': engineBridge.updateEditorState({ tilemapContext: { showGrid: workspaceStore.tilemapContext.showGrid } }); break;
           case 'setGridVisibility': engineBridge.updateEditorState({ tilemapContext: { showGrid: args[0] } }); break;
+          case 'toggleMarqueeMode':
+          case 'setMarqueeMode': engineBridge.updateEditorState({ tilemapContext: { marqueeMode: workspaceStore.tilemapContext.marqueeMode } }); break;
           case 'setTileSelection':
           case 'clearTileSelection': engineBridge.updateEditorState({ tileSelection: workspaceStore.tileSelection, activeTool: workspaceStore.activeTool }); break;
         }

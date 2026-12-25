@@ -9,24 +9,26 @@ export function useAnimatorActions() {
 
   const _getAnimatorClips = (entityId) => {
     if (!store.activeScene) return [];
-    const entity = store.activeScene.entities.find(e => e.id === entityId);
+    const entity = typeof store.getEntityById === 'function'
+      ? store.getEntityById(entityId)
+      : store.activeScene.entities.find(e => e.id === entityId);
     const animator = entity?.components?.SpriteAnimator;
     if (!animator || !animator.clips) return [];
     return Array.isArray(animator.clips) ? animator.clips : [];
   };
 
-  // Flushes clips to SpriteAnimator component and engine bridge
+  // Flushes clips to SpriteAnimator component (useEditorToEngine forwards patchComponent to engineBridge)
   const _saveAnimatorClips = (entityId, newClips) => {
     const cleanClips = newClips.map(c => {
+      if (!('_uiChildren' in c)) return c;
       const clean = { ...c };
-      delete clean._uiChildren; 
+      delete clean._uiChildren;
       return clean;
     });
 
     if (store.patchComponent) {
       store.patchComponent(entityId, 'SpriteAnimator', { clips: cleanClips });
-    }
-    if (engineBridge.patchComponent) {
+    } else if (engineBridge.patchComponent) {
       engineBridge.patchComponent({
         entityId,
         componentName: 'SpriteAnimator',
@@ -45,8 +47,20 @@ export function useAnimatorActions() {
     return candidate;
   };
 
+  const _clonePlain = (data) => {
+    if (data === null || data === undefined) return data;
+    if (typeof structuredClone === 'function') {
+      try {
+        return structuredClone(data);
+      } catch {
+        // Fallback for Vue reactive proxies
+      }
+    }
+    return JSON.parse(JSON.stringify(data));
+  };
+
   const _cloneAnimatorNode = (node) => {
-    const clone = JSON.parse(JSON.stringify(node));
+    const clone = _clonePlain(node);
     clone.id = `anim_${GenerateUUID().split('-')[0]}`;
     delete clone.name;
     delete clone.children;
@@ -104,12 +118,12 @@ export function useAnimatorActions() {
 
   // Deletes a clip or category and cascades deletion to child clips
   const animatorDeleteNode = (entityId, nodeId) => {
-    let clips = JSON.parse(JSON.stringify(_getAnimatorClips(entityId)));
+    let clips = [..._getAnimatorClips(entityId)];
     const nodeIndex = clips.findIndex(c => c.id === nodeId);
     let deletedNode = null;
 
     if (nodeIndex !== -1) {
-      deletedNode = clips[nodeIndex];
+      deletedNode = _clonePlain(clips[nodeIndex]);
       clips.splice(nodeIndex, 1);
       
       if (deletedNode.type === 'category') {
@@ -137,16 +151,16 @@ export function useAnimatorActions() {
     const node = clips.find(c => c.id === nodeId);
     if (!node) return null;
 
-    let cloneBundle = { node: JSON.parse(JSON.stringify(node)), children: [] };
+    let cloneBundle = { node: _clonePlain(node), children: [] };
     if (node.type === 'category') {
-       cloneBundle.children = clips.filter(c => c.parentId === node.id).map(c => JSON.parse(JSON.stringify(c)));
+       cloneBundle.children = clips.filter(c => c.parentId === node.id).map(c => _clonePlain(c));
     }
     return cloneBundle;
   };
 
   // Clones and inserts an animator bundle into the SpriteAnimator component
   const animatorPasteNode = (entityId, targetId, clipboardBundle) => {
-    const clips = JSON.parse(JSON.stringify(_getAnimatorClips(entityId)));
+    const clips = [..._getAnimatorClips(entityId)];
     const { node, children } = clipboardBundle;
     
     const cloneNode = _cloneAnimatorNode(node);

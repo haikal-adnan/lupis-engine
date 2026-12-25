@@ -1,9 +1,9 @@
 <template>
   <div 
     ref="panelRef" 
-    class="relative w-full h-full bg-[#111] overflow-hidden select-none" 
+    class="relative w-full h-full bg-[#111] overflow-hidden select-none touch-none" 
     :class="[ isSpacePressed ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default' ]"
-    @mousedown="handleMouseDown" 
+    @pointerdown="handlePointerDown" 
     @wheel.prevent="handleWheel" 
     data-testid="animator-panel-viewport"
   >
@@ -48,7 +48,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { Film } from 'lucide-vue-next';
 import { useAnimatorLogic } from '@animators/animators.js';
 
@@ -61,6 +61,26 @@ const isSpacePressed = ref(false);
 const startMouse = { x: 0, y: 0 };
 const startCam = { x: 0, y: 0 };
 let cachedRect = null;
+let resizeObserver = null;
+const activePointers = new Map();
+let pinchState = null;
+
+const refreshRect = () => {
+  if (panelRef.value) {
+    cachedRect = panelRef.value.getBoundingClientRect();
+  }
+};
+
+const getPinchMetrics = () => {
+  const pts = Array.from(activePointers.values());
+  const p1 = pts[0];
+  const p2 = pts[1];
+  return {
+    midX: (p1.x + p2.x) * 0.5,
+    midY: (p1.y + p2.y) * 0.5,
+    dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1
+  };
+};
 
 const handleKeyDown = (e) => {
   if (e.code === 'Space' && !e.repeat && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
@@ -75,7 +95,30 @@ const handleKeyUp = (e) => {
   }
 };
 
-const handleMouseDown = (e) => {
+const handlePointerDown = (e) => {
+  if (e.pointerType === 'touch') {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      isPanning.value = false;
+      const m = getPinchMetrics();
+      pinchState = {
+        startDist: m.dist,
+        startScale: camera.value.scale,
+        lastMidX: m.midX,
+        lastMidY: m.midY
+      };
+      return;
+    }
+    if (activePointers.size === 1) {
+      isPanning.value = true;
+      startMouse.x = e.clientX;
+      startMouse.y = e.clientY;
+      startCam.x = camera.value.x;
+      startCam.y = camera.value.y;
+    }
+    return;
+  }
+
   if ((e.button === 0 && isSpacePressed.value) || e.button === 1) {
     isPanning.value = true;
     startMouse.x = e.clientX;
@@ -85,27 +128,63 @@ const handleMouseDown = (e) => {
   }
 };
 
-const handleGlobalMouseMove = (e) => {
+const handleGlobalPointerMove = (e) => {
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  if (activePointers.size === 2 && pinchState) {
+    if (!cachedRect) refreshRect();
+    const r = cachedRect || { left: 0, top: 0 };
+    const m = getPinchMetrics();
+    const dx = m.midX - pinchState.lastMidX;
+    const dy = m.midY - pinchState.lastMidY;
+    pinchState.lastMidX = m.midX;
+    pinchState.lastMidY = m.midY;
+
+    const oldScale = camera.value.scale;
+    const nextScale = Math.max(0.1, Math.min(10.0, pinchState.startScale * (m.dist / pinchState.startDist)));
+    const localX = m.midX - r.left;
+    const localY = m.midY - r.top;
+    const worldX = (localX - camera.value.x) / oldScale;
+    const worldY = (localY - camera.value.y) / oldScale;
+
+    camera.value.scale = nextScale;
+    camera.value.x = localX - worldX * nextScale + dx;
+    camera.value.y = localY - worldY * nextScale + dy;
+    return;
+  }
+
   if (isPanning.value) {
     camera.value.x = startCam.x + (e.clientX - startMouse.x);
     camera.value.y = startCam.y + (e.clientY - startMouse.y);
   }
 };
 
-const handleGlobalMouseUp = () => {
+const handleGlobalPointerUp = (e) => {
+  if (activePointers.has(e.pointerId)) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) {
+      pinchState = null;
+    }
+    if (activePointers.size === 0) {
+      isPanning.value = false;
+    }
+    return;
+  }
   isPanning.value = false;
 };
 
 const handleWheel = (e) => {
   if (!panelRef.value) return;
-  if (!cachedRect) cachedRect = panelRef.value.getBoundingClientRect();
+  if (!cachedRect) refreshRect();
+  const r = cachedRect || { left: 0, top: 0 };
   
-  const mouseX = e.clientX - cachedRect.left;
-  const mouseY = e.clientY - cachedRect.top;
+  const mouseX = e.clientX - r.left;
+  const mouseY = e.clientY - r.top;
   const delta = e.deltaY < 0 ? 1 : -1;
   const oldScale = camera.value.scale;
   
-  let newScale = Math.max(0.1, Math.min(10.0, oldScale * (1 + delta * 0.1)));
+  const newScale = Math.max(0.1, Math.min(10.0, oldScale * (1 + delta * 0.1)));
   if (newScale === oldScale) return;
   
   const worldX = (mouseX - camera.value.x) / oldScale;
@@ -114,33 +193,47 @@ const handleWheel = (e) => {
   camera.value.scale = newScale;
   camera.value.x = mouseX - (worldX * newScale);
   camera.value.y = mouseY - (worldY * newScale);
-  
-  nextTick(() => { cachedRect = panelRef.value?.getBoundingClientRect(); });
 };
 
 const centerCamera = () => {
   if (panelRef.value) {
-    const rect = panelRef.value.getBoundingClientRect();
-    camera.value.x = rect.width / 2;
-    camera.value.y = rect.height / 2;
-    camera.value.scale = 1;
+    refreshRect();
+    if (cachedRect) {
+      camera.value.x = cachedRect.width / 2;
+      camera.value.y = cachedRect.height / 2;
+      camera.value.scale = 1;
+    }
   }
 };
 
 onMounted(() => {
   centerCamera();
+  if (panelRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      refreshRect();
+    });
+    resizeObserver.observe(panelRef.value);
+  }
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('keyup', handleKeyUp);
-  window.addEventListener('mousemove', handleGlobalMouseMove);
-  window.addEventListener('mouseup', handleGlobalMouseUp);
+  window.addEventListener('pointermove', handleGlobalPointerMove);
+  window.addEventListener('pointerup', handleGlobalPointerUp);
+  window.addEventListener('pointercancel', handleGlobalPointerUp);
   window.addEventListener('resize', centerCamera);
 });
 
 onBeforeUnmount(() => {
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
+  activePointers.clear();
+  pinchState = null;
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('keyup', handleKeyUp);
-  window.removeEventListener('mousemove', handleGlobalMouseMove);
-  window.removeEventListener('mouseup', handleGlobalMouseUp);
+  window.removeEventListener('pointermove', handleGlobalPointerMove);
+  window.removeEventListener('pointerup', handleGlobalPointerUp);
+  window.removeEventListener('pointercancel', handleGlobalPointerUp);
   window.removeEventListener('resize', centerCamera);
 });
 

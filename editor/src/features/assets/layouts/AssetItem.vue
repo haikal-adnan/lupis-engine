@@ -51,12 +51,23 @@
     >
       {{ isFolder ? data.name : data.scriptId }}
     </span>
+
+    <button
+      type="button"
+      data-testid="asset-item-actions-btn"
+      aria-label="Asset actions"
+      class="md:hidden w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground shrink-0 cursor-pointer"
+      :class="viewMode === 'grid' ? 'absolute top-1 right-1' : 'ml-1'"
+      @click.stop="openActionMenu"
+    >
+      <MoreVertical class="w-3.5 h-3.5" />
+    </button>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { Folder, Image, Music, FileCode, File, Type } from 'lucide-vue-next'
+import { Folder, Image, Music, FileCode, File, Type, MoreVertical } from 'lucide-vue-next'
 import { useAssetStore } from '@assets/assets.js'
 
 const props = defineProps({
@@ -100,6 +111,16 @@ const loadThumbnail = async () => {
 }
 
 watch(() => props.data.id, loadThumbnail, { immediate: true })
+
+const openActionMenu = (e) => {
+  const rect = e.currentTarget.getBoundingClientRect()
+  emit('contextmenu', {
+    clientX: rect.left,
+    clientY: rect.bottom,
+    preventDefault() {},
+    stopPropagation() {}
+  }, props.data)
+}
 
 const onDragStart = (e) => {
   if (!isSynced.value) {

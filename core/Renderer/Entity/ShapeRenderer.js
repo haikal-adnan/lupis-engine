@@ -5,13 +5,14 @@ export default class ShapeRenderer {
         this.ctx = ctx;
         this.gl = ctx.gl;
         this.cache = cache;
-        this.isWebGL2 = this.gl instanceof WebGL2RenderingContext;
+        this.isWebGL2 = typeof WebGL2RenderingContext !== "undefined" && this.gl instanceof WebGL2RenderingContext;
 
-        this.maxVerts = 60000;
+        this.maxVerts = 8192;
         this.floatsPerVert = 6; 
         this.data = new Float32Array(this.maxVerts * this.floatsPerVert);
         this.index = 0;
         this.currentProjection = null;
+        this._topologyCache = new WeakMap();
 
         this._createShader();
         this._createBuffers();
@@ -261,21 +262,34 @@ export default class ShapeRenderer {
             return [c[0], c[1], c[2], c[3] * finalAlpha];
         };
 
-        const pointMap = new Map();
-        const usedPointIds = new Set();
+        const len = elements.length;
+        const lastEl = elements[len - 1];
+        let topo = this._topologyCache.get(elements);
+        if (!topo || topo.len !== len || topo.lastEl !== lastEl) {
+            const pointMap = new Map();
+            const usedPointIds = new Set();
 
-        for (const el of elements) {
-            if (el.type === 'point') pointMap.set(el.id, el);
-            else if (el.type === 'segment' || el.type === 'polygon') {
-                (el.points || []).forEach(id => usedPointIds.add(id));
-            } else if (el.type === 'line') {
-                if (el.p1) usedPointIds.add(el.p1);
-                if (el.p2) usedPointIds.add(el.p2);
-            } else if (el.type === 'circle') {
-                if (el.pCenter) usedPointIds.add(el.pCenter);
-                if (el.pEdge) usedPointIds.add(el.pEdge);
+            for (let i = 0; i < len; i++) {
+                const el = elements[i];
+                if (!el) continue;
+                if (el.type === 'point') pointMap.set(el.id, el);
+                else if (el.type === 'segment' || el.type === 'polygon') {
+                    const pts = el.points;
+                    if (pts) {
+                        for (let j = 0; j < pts.length; j++) usedPointIds.add(pts[j]);
+                    }
+                } else if (el.type === 'line') {
+                    if (el.p1) usedPointIds.add(el.p1);
+                    if (el.p2) usedPointIds.add(el.p2);
+                } else if (el.type === 'circle') {
+                    if (el.pCenter) usedPointIds.add(el.pCenter);
+                    if (el.pEdge) usedPointIds.add(el.pEdge);
+                }
             }
+            topo = { len, lastEl, pointMap, usedPointIds };
+            this._topologyCache.set(elements, topo);
         }
+        const { pointMap, usedPointIds } = topo;
 
         const cameraScale = this.ctx.camera?.scale || 1;
         const baseWorldRadius = 5.0; 

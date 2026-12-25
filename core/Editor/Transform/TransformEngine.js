@@ -1,4 +1,5 @@
 import { ApplyResizeToEntity } from "../../Util/ApplyResizeToEntity.js";
+import RenderUtils from "../../Renderer/Scene/RenderUtils.js";
 
 export class TransformEngine {
     constructor(world) {
@@ -10,14 +11,7 @@ export class TransformEngine {
     }
 
     findEntityInWorld(id) {
-        const allLayers = [...(this.world?.layersWorld || []), ...(this.world?.layersUI || [])];
-        for (const layer of allLayers) {
-            if (layer?.entities) {
-                const found = layer.entities.find(e => String(e.id) === String(id));
-                if (found) return found;
-            }
-        }
-        return null;
+        return RenderUtils.findEntityById(this.world, id);
     }
 
     getGlobalTransform(e) {

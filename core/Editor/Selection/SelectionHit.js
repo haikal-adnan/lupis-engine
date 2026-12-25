@@ -124,9 +124,10 @@ export class SelectionHit {
 
             if (!layer.entities) continue;
 
-            const sortedEntities = RenderUtils.getHierarchicalOrder(layer.entities).reverse();
+            const sortedEntities = RenderUtils.getHierarchicalOrder(layer.entities, layer);
 
-            for (const e of sortedEntities) {
+            for (let i = sortedEntities.length - 1; i >= 0; i--) {
+                const e = sortedEntities[i];
                 if (!RenderUtils.isEntityEffectivelyVisible(e, this.game.world) || !RenderUtils.isEntityEffectivelyActive(e, this.game.world) || this.locked(e)) continue;
                 if (filter && !filter(e, layer)) continue;
 

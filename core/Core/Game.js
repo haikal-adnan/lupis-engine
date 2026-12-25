@@ -60,6 +60,15 @@ export default class Game {
         this.isRunning = false;
         this.hasStarted = false;
         this.loop = null;
+        this._editorActiveUntil = 0;
+    }
+
+    markEditorDirty(durationMs = 500) {
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        this._editorActiveUntil = Math.max(this._editorActiveUntil || 0, now + durationMs);
+        if (Config.ENGINE_MODE === "editor" && this.isRunning && this.loop && typeof this.loop.wake === "function") {
+            this.loop.wake();
+        }
     }
 
     setCanvas(canvasElement) {
@@ -76,6 +85,7 @@ export default class Game {
 
     start() {
         this.hasStarted = true;
+        this.markEditorDirty(1000);
         if (this.loop) {
             this.loop.start();
         }
@@ -146,14 +156,27 @@ export default class Game {
         }
     }
 
+    isFullscreenSupported() {
+        if (typeof window !== 'undefined' && window.electronAPI) return true;
+        if (typeof document === 'undefined') return false;
+        const docEl = document.documentElement;
+        return Boolean(
+            document.fullscreenEnabled ||
+            document.webkitFullscreenEnabled ||
+            docEl?.requestFullscreen ||
+            docEl?.webkitRequestFullscreen ||
+            docEl?.msRequestFullscreen
+        );
+    }
+
     changeScreen(mode) {
         const isFullscreen = mode === 'fullscreen' || mode === 'Full Screen' || mode === 'full screen';
         const targetMode = isFullscreen ? 'fullscreen' : 'window';
-        this.events.emit('screen:change', { mode: targetMode });
 
         if (typeof window !== 'undefined') {
             // 1. Electron standalone build environment
             if (window.electronAPI) {
+                this.events.emit('screen:change', { mode: targetMode });
                 if (typeof window.electronAPI.changeScreen === 'function') {
                     window.electronAPI.changeScreen(targetMode);
                     return;
@@ -165,22 +188,38 @@ export default class Game {
             }
 
             // 2. Preview mode / browser web environment
+            this.events.emit('screen:change', { mode: targetMode });
+
+            if (!this.isFullscreenSupported()) {
+                console.warn('[Game] Fullscreen API is not supported on this browser.');
+                return;
+            }
+
             try {
                 if (typeof document !== 'undefined') {
                     const docEl = document.documentElement;
+                    const desiredOrientation = this.world?.settings?.ui?.orientation;
+
                     if (isFullscreen) {
                         if (!document.fullscreenElement && !document.webkitFullscreenElement) {
                             const req = docEl?.requestFullscreen || docEl?.webkitRequestFullscreen || docEl?.msRequestFullscreen;
                             if (req) {
                                 const p = req.call(docEl);
-                                if (p && typeof p.catch === 'function') {
-                                    p.catch((err) => {
+                                if (p && typeof p.then === 'function') {
+                                    p.then(() => {
+                                        if ((desiredOrientation === 'landscape' || desiredOrientation === 'portrait') && window.screen?.orientation?.lock) {
+                                            window.screen.orientation.lock(desiredOrientation).catch(() => {});
+                                        }
+                                    }).catch((err) => {
                                         console.warn('[Game] Fullscreen request rejected:', err);
                                     });
                                 }
                             }
                         }
                     } else {
+                        if (window.screen?.orientation?.unlock) {
+                            try { window.screen.orientation.unlock(); } catch {}
+                        }
                         if (document.fullscreenElement || document.webkitFullscreenElement) {
                             const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
                             if (exit) {
@@ -197,6 +236,8 @@ export default class Game {
             } catch (e) {
                 console.warn('[Game] Screen change error:', e);
             }
+        } else {
+            this.events.emit('screen:change', { mode: targetMode });
         }
     }
 
@@ -206,6 +247,10 @@ export default class Game {
         if (this.input && typeof this.input.destroy === 'function') {
             this.input.destroy();
             this.input = null;
+        }
+
+        if (this.audioSystem && typeof this.audioSystem.destroy === 'function') {
+            this.audioSystem.destroy();
         }
 
         if (this.renderer && typeof this.renderer.destroy === 'function') {
@@ -228,6 +273,9 @@ export default class Game {
             }
             if (this.input.mouse && typeof this.input.mouse.endFrame === 'function') {
                 this.input.mouse.endFrame();
+            }
+            if (this.input.touch && typeof this.input.touch.endFrame === 'function') {
+                this.input.touch.endFrame();
             }
         }
     }

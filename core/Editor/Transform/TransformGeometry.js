@@ -261,12 +261,13 @@ export class TransformGeometry {
 
     getHandleSizes() {
         const scale = this.game?.camera?.scale || 1;
+        const touchScale = this.game?.largeTouchHandles ? 2.0 : 1;
 
-        const baseResizeRad = 6;
-        const baseRotateRad = 15;
-        const baseCapLen = 16;
-        const baseCapThick = 5;
-        const baseCornerRad = 4;
+        const baseResizeRad = 6 * touchScale;
+        const baseRotateRad = 15 * touchScale;
+        const baseCapLen = 16 * touchScale;
+        const baseCapThick = 5 * touchScale;
+        const baseCornerRad = 4 * touchScale;
 
         let rResize = baseResizeRad / scale;
         let rRotate = baseRotateRad / scale;

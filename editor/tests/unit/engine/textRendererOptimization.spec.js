@@ -146,10 +146,10 @@ describe('TextRenderer & FontMath Performance Optimizations', () => {
             const font = createMockFont();
             const proj = new Float32Array(16);
 
-            // 'AB' has 2 characters -> 2 glyphs * 6 vertices = 12 vertices * 8 floats = 96 floats
+            // 'AB' has 2 characters -> 2 indexed quads * 4 vertices = 8 vertices * 8 floats = 64 floats
             renderer.drawText(font, 'AB', 10, 20, 100, 20, 16, [1, 0, 0, 1], proj);
 
-            expect(renderer.bufferIndex).toBe(96);
+            expect(renderer.bufferIndex).toBe(64);
 
             // Check first vertex of character 'A' (y = 20 + gdat.oy(2) = 22)
             expect(renderer.bufferData[0]).toBeCloseTo(10); // x

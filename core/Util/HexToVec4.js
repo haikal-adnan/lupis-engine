@@ -1,8 +1,14 @@
 const _colorCache = new Map();
+const MAX_COLOR_CACHE_SIZE = 256;
 
 export function HexToVec4(hex) {
     if (!hex) return [1, 1, 1, 1];
-    if (_colorCache.has(hex)) return _colorCache.get(hex);
+    const cached = _colorCache.get(hex);
+    if (cached) {
+        _colorCache.delete(hex);
+        _colorCache.set(hex, cached);
+        return cached;
+    }
 
     let c = hex.replace("#", "");
     let r = 0, g = 0, b = 0, a = 1;
@@ -23,7 +29,10 @@ export function HexToVec4(hex) {
     }
 
     const vec = [r, g, b, a];
-    if (_colorCache.size > 500) _colorCache.clear();
+    if (_colorCache.size >= MAX_COLOR_CACHE_SIZE) {
+        const oldestKey = _colorCache.keys().next().value;
+        _colorCache.delete(oldestKey);
+    }
     _colorCache.set(hex, vec);
     
     return vec;

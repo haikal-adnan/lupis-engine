@@ -1,3 +1,5 @@
+import { TilemapMath } from '../../System/TilemapSystem/TilemapMath.js';
+
 export class TilemapSelection {
     constructor(operations) {
         this.operations = operations;
@@ -6,7 +8,13 @@ export class TilemapSelection {
         this.isDragging = false;
         this.dragHasMoved = false;
         this.lastGridPos = null;
-        this.dragInitialData = null;
+    }
+
+    _isPrimaryDown(input) {
+        return Boolean(
+            input?.mouse?.isDown?.(0) ||
+            (input?.touch?.isDown && input.touch.touches?.length === 1)
+        );
     }
 
     reset(editors) {
@@ -15,16 +23,16 @@ export class TilemapSelection {
         this.isDragging = false;
         this.dragHasMoved = false;
         this.lastGridPos = null;
-        this.dragInitialData = null;
         if (editors) {
             editors.dragState = null;
             editors.marqueeSelection = null;
         }
     }
 
-    handleEraser(input, entity, tm, gridPos, editors) {
-        const isMouseDown = Boolean(input?.mouse?.isDown(0));
+    handleEraser(input, entity, tm, gridPos, editors, isMarqueeMode = false) {
+        const isMouseDown = this._isPrimaryDown(input);
         const isCtrl = Boolean(
+            isMarqueeMode ||
             input?.keyboard?.isDown?.('Control') || 
             input?.keyboard?.isDown?.('Meta') || 
             input?.keyboard?.ctrl
@@ -79,7 +87,7 @@ export class TilemapSelection {
         const currentPos = gridPos || this.lastGridPos;
         if (!currentPos) return;
 
-        const isMouseDown = Boolean(input.mouse?.isDown(0));
+        const isMouseDown = this._isPrimaryDown(input);
         const isCtrl = Boolean(
             isCtrlDown ||
             input?.keyboard?.isDown?.('Control') || 
@@ -114,7 +122,6 @@ export class TilemapSelection {
                 this.isDragging = false;
                 this.dragHasMoved = false;
                 this.mouseDownPos = null;
-                this.dragInitialData = null;
                 return;
             }
         }
@@ -141,8 +148,7 @@ export class TilemapSelection {
                     if (tm?.data) {
                         for (let dy = 0; dy < ms.h; dy++) {
                             for (let dx = 0; dx < ms.w; dx++) {
-                                const key = `${ms.x + dx},${ms.y + dy}`;
-                                if (tm.data[key] && tm.data[key] > 0) {
+                                if (TilemapMath.getTileFast(tm, ms.x + dx, ms.y + dy) > 0) {
                                     hasContent = true;
                                     break;
                                 }
@@ -195,8 +201,7 @@ export class TilemapSelection {
 
             for (let dy = 0; dy < ms.h; dy++) {
                 for (let dx = 0; dx < ms.w; dx++) {
-                    const key = `${ms.x + dx},${ms.y + dy}`;
-                    const tileId = tm?.data ? (tm.data[key] || 0) : 0;
+                    const tileId = TilemapMath.getTileFast(tm, ms.x + dx, ms.y + dy);
                     capturedData.push(tileId);
                     if (tileId > 0) hasContent = true;
                 }
@@ -206,7 +211,6 @@ export class TilemapSelection {
                 const offX = currentPos.x - ms.x;
                 const offY = currentPos.y - ms.y;
 
-                this.dragInitialData = { ...tm.data };
                 editors.dragState = {
                     data: capturedData,
                     w: ms.w,
@@ -227,15 +231,12 @@ export class TilemapSelection {
         }
 
         // CASE 3: Single tile move / select (Ctrl is released, clicked on a tile directly)
-        const currentTileKey = `${currentPos.x},${currentPos.y}`;
-        const hasTileAtCurrentPos = Boolean(tm?.data && tm.data[currentTileKey] > 0);
+        const currentTileId = TilemapMath.getTileFast(tm, currentPos.x, currentPos.y);
 
-        if (hasTileAtCurrentPos) {
-            const tileId = tm.data[currentTileKey];
+        if (currentTileId > 0) {
             editors.marqueeSelection = null;
-            this.dragInitialData = { ...tm.data };
             editors.dragState = {
-                data: [tileId],
+                data: [currentTileId],
                 w: 1,
                 h: 1,
                 sourceX: currentPos.x,
@@ -254,36 +255,63 @@ export class TilemapSelection {
     }
 
     commitMove(entity, tm, dragState, targetX, targetY) {
-        if (!dragState || !tm.data) return;
+        if (!dragState || !tm?.data) return;
         if (dragState.sourceX === targetX && dragState.sourceY === targetY) return;
 
-        const oldData = dragState.initialData || this.dragInitialData || { ...tm.data };
-        const newData = { ...tm.data };
+        const changes = new Map();
+        const recordCell = (gx, gy, nextId) => {
+            const key = `${gx},${gy}`;
+            const existing = changes.get(key);
+            if (existing) {
+                TilemapMath.updateCell(tm, gx, gy, nextId);
+                existing.nextId = nextId;
+            } else {
+                const prevId = TilemapMath.getTileFast(tm, gx, gy);
+                if (prevId !== nextId) {
+                    TilemapMath.updateCell(tm, gx, gy, nextId);
+                    changes.set(key, { prevId, nextId });
+                }
+            }
+        };
 
         for (let dy = 0; dy < dragState.h; dy++) {
             for (let dx = 0; dx < dragState.w; dx++) {
                 const tileId = dragState.data[dy * dragState.w + dx];
                 if (tileId > 0) {
-                    const srcKey = `${dragState.sourceX + dx},${dragState.sourceY + dy}`;
-                    delete newData[srcKey];
+                    recordCell(dragState.sourceX + dx, dragState.sourceY + dy, 0);
                 }
             }
         }
 
         for (let dy = 0; dy < dragState.h; dy++) {
             for (let dx = 0; dx < dragState.w; dx++) {
-                const tx = targetX + dx;
-                const ty = targetY + dy;
                 const tileId = dragState.data[dy * dragState.w + dx];
                 if (tileId > 0) {
-                    const dstKey = `${tx},${ty}`;
-                    newData[dstKey] = tileId;
+                    recordCell(targetX + dx, targetY + dy, tileId);
                 }
             }
         }
 
-        const desc = (dragState.w > 1 || dragState.h > 1) ? 'Move Marquee Tiles' : 'Move Tile';
-        this.operations.applyDataChange(entity, tm, newData, oldData, desc);
-        this.dragInitialData = null;
+        const deltas = [];
+        for (const [key, entry] of changes.entries()) {
+            if (entry.prevId !== entry.nextId) {
+                deltas.push([key, entry.prevId, entry.nextId]);
+            }
+        }
+
+        if (deltas.length > 0) {
+            const desc = (dragState.w > 1 || dragState.h > 1) ? 'Move Marquee Tiles' : 'Move Tile';
+            if (typeof this.operations.emitDeltaUpdate === 'function') {
+                this.operations.emitDeltaUpdate(entity, tm, deltas, desc);
+            } else if (typeof this.operations.applyDataChange === 'function') {
+                const oldData = { ...tm.data };
+                for (let i = 0; i < deltas.length; i++) {
+                    const [k, prevId] = deltas[i];
+                    if (prevId > 0) oldData[k] = prevId;
+                    else delete oldData[k];
+                }
+                this.operations.applyDataChange(entity, tm, tm.data, oldData, desc);
+            }
+        }
     }
 }

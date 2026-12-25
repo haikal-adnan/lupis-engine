@@ -8,7 +8,7 @@ import { usePopAlert } from '@composables/composables.js';
 
 import { CreateNewProjectPop } from '@dashboards/dashboards.js';
 import { BaseContextMenu } from '@components/components.js';
-import { Plus, Gamepad2, FolderOpen, Upload, AlertCircle, FileCode2 } from 'lucide-vue-next';
+import { Plus, Gamepad2, FolderOpen, Upload, AlertCircle, FileCode2, MoreVertical } from 'lucide-vue-next';
 
 const props = defineProps({
   searchQuery: {
@@ -285,11 +285,11 @@ const processImport = async (file) => {
       @change="handleFileSelect" 
     />
 
-    <div class="max-w-[1400px] w-full mx-auto p-6 md:p-10 lg:p-12">
-      <div class="mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div class="max-w-[1400px] w-full mx-auto p-4 sm:p-6 md:p-10 lg:p-12">
+      <div class="mb-5 sm:mb-8 md:mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
         <div>
           <div class="flex items-center gap-3 mb-1">
-            <h2 class="text-3xl font-extrabold tracking-tight text-foreground">My Projects</h2>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">My Projects</h2>
             
             <div class="hidden sm:flex items-center gap-2 mt-1">
               <button 
@@ -315,12 +315,12 @@ const processImport = async (file) => {
             </div>
           </div>
           
-          <p class="text-muted-foreground text-sm font-medium" data-testid="project-summary-text">
+          <p class="text-muted-foreground text-xs sm:text-sm font-medium" data-testid="project-summary-text">
             <span v-if="props.searchQuery">
               Showing {{ filteredProjects.length }} result(s) for "{{ props.searchQuery }}"
             </span>
             <span v-else>
-              You have {{ filteredProjects.length }} active project(s). Drag & drop a <code>.lupisproject</code> file anywhere to load a project.
+              {{ filteredProjects.length }} active project(s).<span class="hidden sm:inline"> Drag &amp; drop a <code>.lupisproject</code> file anywhere to load a project.</span>
             </span>
           </p>
         </div>
@@ -330,20 +330,20 @@ const processImport = async (file) => {
             type="button"
             data-testid="create-project-btn-mobile"
             @click="isCreatePopupOpen = true"
-            class="flex-1 flex justify-center items-center gap-2 bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-95 shadow-sm"
+            class="flex-1 flex justify-center items-center gap-1.5 bg-cyan-500 hover:bg-cyan-600 text-white px-3 py-2.5 rounded-lg text-sm font-semibold active:scale-95"
           >
-            <Plus class="w-4 h-4" :stroke-width="3" />
-            New Project
+            <Plus class="w-4 h-4" :stroke-width="2.5" />
+            New
           </button>
 
           <button 
             type="button"
             data-testid="load-project-btn-mobile"
             @click="triggerFileInput"
-            class="flex items-center justify-center gap-2 bg-secondary text-foreground border border-border px-4 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-95"
+            class="flex-1 flex items-center justify-center gap-1.5 bg-secondary text-foreground border border-border px-3 py-2.5 rounded-lg text-sm font-semibold active:scale-95"
           >
-            <Upload class="w-4 h-4" :stroke-width="2.5" />
-            Load Project
+            <Upload class="w-4 h-4" :stroke-width="2" />
+            Load
           </button>
         </div>
       </div>
@@ -379,31 +379,31 @@ const processImport = async (file) => {
       <div 
         v-else-if="projects.length === 0" 
         data-testid="projects-empty-state"
-        class="h-80 flex flex-col items-center justify-center border-2 border-dashed border-border rounded-3xl bg-muted/10 p-6"
+        class="min-h-[18rem] flex flex-col items-center justify-center border-2 border-dashed border-border rounded-2xl bg-muted/10 p-5 sm:p-6"
       >
-        <div class="w-16 h-16 bg-muted/50 rounded-2xl flex items-center justify-center mb-5">
-          <FolderOpen class="w-8 h-8 text-muted-foreground/50" :stroke-width="1.5" />
+        <div class="w-14 h-14 sm:w-16 sm:h-16 bg-muted/50 rounded-2xl flex items-center justify-center mb-4">
+          <FolderOpen class="w-7 h-7 sm:w-8 sm:h-8 text-muted-foreground/50" :stroke-width="1.5" />
         </div>
-        <h3 class="text-xl font-bold mb-2">No Projects Found</h3>
-        <p class="text-muted-foreground text-sm mb-6 text-center max-w-xs">
-          You haven't created any game projects yet. Create a new project or drop a <code>.lupisproject</code> file here.
+        <h3 class="text-lg sm:text-xl font-bold mb-2">No Projects Found</h3>
+        <p class="text-muted-foreground text-xs sm:text-sm mb-5 text-center max-w-xs">
+          Create a new project or load a <code>.lupisproject</code> file.
         </p>
         
-        <div class="flex items-center gap-3">
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
           <button 
             type="button"
             data-testid="empty-create-project-btn"
             @click="isCreatePopupOpen = true"
-            class="bg-cyan-500 hover:bg-cyan-600 text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-all shadow-md flex items-center gap-2"
+            class="bg-cyan-500 hover:bg-cyan-600 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2"
           >
-            <Plus class="w-4 h-4" :stroke-width="3" /> Create First Project
+            <Plus class="w-4 h-4" :stroke-width="2.5" /> Create Project
           </button>
 
           <button 
             type="button"
             data-testid="empty-load-project-btn"
             @click="triggerFileInput"
-            class="bg-background hover:bg-secondary text-foreground border border-border px-5 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2"
+            class="bg-background hover:bg-secondary text-foreground border border-border px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2"
           >
             <Upload class="w-4 h-4" :stroke-width="2" /> Load Project
           </button>
@@ -431,7 +431,7 @@ const processImport = async (file) => {
       <div 
         v-else 
         data-testid="projects-grid"
-        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
+        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 lg:gap-6"
       >
         <div 
           v-for="project in filteredProjects" 
@@ -439,38 +439,49 @@ const processImport = async (file) => {
           data-testid="project-card"
           :data-project-id="project.id"
           :data-project-name="project.name"
-          class="group bg-card border border-border rounded-2xl overflow-hidden cursor-pointer hover:border-cyan-500/40 transition-all duration-300 hover:-translate-y-1 shadow-sm hover:shadow-xl flex flex-col"
+          class="group bg-card border border-border rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer hover:border-cyan-500/40 transition-colors shadow-sm flex flex-col"
           @click="openProject(project.id)"
           @contextmenu.prevent="handleContextMenu($event, project)"
         >
-          <div class="aspect-[16/10] relative bg-muted/50 overflow-hidden border-b border-border">
+          <div class="aspect-[16/9] sm:aspect-[16/10] relative bg-muted/50 overflow-hidden border-b border-border">
             <img 
               v-if="project.thumbnailUrl || project.snapshotUrl" 
               :src="project.thumbnailUrl || project.snapshotUrl" 
               :alt="project.name"
               data-testid="project-thumbnail-img"
-              class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              class="w-full h-full object-cover"
             />
-            <div v-else class="w-full h-full flex items-center justify-center text-muted-foreground/20 group-hover:text-cyan-500/20 transition-colors">
-              <Gamepad2 class="w-12 h-12" :stroke-width="1.5" />
+            <div v-else class="w-full h-full flex items-center justify-center text-muted-foreground/20">
+              <Gamepad2 class="w-10 h-10 sm:w-12 sm:h-12" :stroke-width="1.5" />
             </div>
             
-            <div class="absolute inset-0 bg-gradient-to-t from-background/90 via-background/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-5">
-              <span class="text-xs font-bold uppercase tracking-wider text-cyan-500 flex items-center gap-1">
-                Open Editor <span class="group-hover:translate-x-1 transition-transform">→</span>
+            <div class="hidden sm:flex absolute inset-0 bg-gradient-to-t from-background/90 via-background/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity items-end p-5">
+              <span class="text-xs font-bold uppercase tracking-wider text-cyan-500">
+                Open Editor
               </span>
             </div>
           </div>
 
-          <div class="p-5 flex-1 flex flex-col">
-            <h3 class="font-bold text-lg group-hover:text-cyan-500 transition-colors line-clamp-1" data-testid="project-title">
-              {{ project.name }}
-            </h3>
-            <p class="text-muted-foreground text-xs mt-1.5 line-clamp-2 leading-relaxed flex-1" data-testid="project-description">
+          <div class="p-3.5 sm:p-5 flex-1 flex flex-col">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="font-bold text-base sm:text-lg group-hover:text-cyan-500 transition-colors line-clamp-1 min-w-0 flex-1" data-testid="project-title">
+                {{ project.name }}
+              </h3>
+              <button
+                type="button"
+                aria-label="Project options"
+                data-testid="project-card-menu-btn"
+                class="w-7 h-7 -mr-1 -mt-0.5 rounded-md flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                @click.stop="handleContextMenu($event, project)"
+              >
+                <MoreVertical class="w-4 h-4" />
+              </button>
+            </div>
+            <p class="text-muted-foreground text-xs mt-1 sm:mt-1.5 line-clamp-2 leading-relaxed flex-1" data-testid="project-description">
               {{ project.description || 'A 2D game project created with Lupis Engine.' }}
             </p>
             
-            <div class="flex items-center justify-between mt-4 pt-4 border-t border-border">
+            <div class="flex items-center justify-between mt-3 sm:mt-4 pt-2.5 sm:pt-4 border-t border-border">
               <span class="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider" data-testid="project-updated-at">
                 Updated {{ new Date(project.updatedAt || Date.now()).toLocaleDateString('en-US') }}
               </span>

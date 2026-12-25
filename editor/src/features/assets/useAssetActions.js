@@ -43,7 +43,7 @@ export function useAssetActions() {
       } else if (ext === '.ttf' || ext === '.otf') {
         type = 'font';
         label = 'font_';
-      } else if (file.type.startsWith('audio/') || ['.wav', '.mp3', '.ogg'].includes(ext)) {
+      } else if (file.type.startsWith('audio/') || ['.wav', '.mp3', '.ogg', '.m4a', '.aac'].includes(ext)) {
         type = 'audio';
         label = 'audio_';
       }
@@ -127,11 +127,19 @@ export function useAssetActions() {
 
       await assetStore.addAsset(newAsset, file, extraFiles);
 
-      showPop({
-        title: 'Upload Ready',
-        message: `Asset "${newAsset.scriptId}" uploaded successfully.`,
-        type: 'success'
-      });
+      if (type === 'audio' && ext === '.ogg') {
+        showPop({
+          title: 'iOS Compatibility Warning',
+          message: `Asset "${newAsset.scriptId}" (.ogg) uploaded. OGG is not reliably supported on iOS Safari; use MP3 or M4A (AAC) for mobile.`,
+          type: 'warning'
+        });
+      } else {
+        showPop({
+          title: 'Upload Ready',
+          message: `Asset "${newAsset.scriptId}" uploaded successfully.`,
+          type: 'success'
+        });
+      }
 
       return newAsset;
     } catch (error) {

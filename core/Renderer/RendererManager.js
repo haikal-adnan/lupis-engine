@@ -11,14 +11,28 @@ import TextRenderer from "./Entity/TextRenderer.js";
 
 import WorldRenderer from "./Scene/WorldRenderer.js";
 import TilemapRenderer from "./Scene/TilemapRenderer.js"; 
-import UIRenderer from "./Scene/UIRenderer.js"; 
+import UIRenderer from "./Scene/UIRenderer.js";
+import RenderUtils from "./Scene/RenderUtils.js";
 
 export default class RendererManager {
     constructor(canvas, game) {
         this.canvas = canvas;
         this.game = game;
         
-        this.ctx = new GLContext(canvas);
+        this.isContextLost = false;
+        this.ctx = new GLContext(canvas, {
+            onContextLost: () => {
+                this.isContextLost = true;
+                this.game?.events?.emit("renderer:contextlost");
+            },
+            onContextRestored: () => {
+                this.isContextLost = false;
+                if (this.cache && typeof this.cache.reset === "function") {
+                    this.cache.reset();
+                }
+                this.game?.events?.emit("renderer:contextrestored");
+            }
+        });
         this.gl = this.ctx.gl;
         this.cache = new GLStateCache(this.gl, this.ctx.bindVAO);
 
@@ -35,7 +49,36 @@ export default class RendererManager {
 
         this.projWorld = Mat4.create();
         this.projUI = Mat4.create();
-        this.projEditor = Mat4.create(); 
+        this.projEditor = Mat4.create();
+
+        this._cssWidth = 0;
+        this._cssHeight = 0;
+        this._lastDpr = 0;
+        this._resizeDirty = true;
+        this._isResizingRender = false;
+
+        this._onWindowResize = () => {
+            this._resizeDirty = true;
+            this.game?.markEditorDirty?.();
+        };
+
+        this._resizeObserver = null;
+        if (typeof window !== "undefined") {
+            window.addEventListener("resize", this._onWindowResize, { passive: true });
+        }
+        if (this.canvas && typeof ResizeObserver !== "undefined") {
+            this._resizeObserver = new ResizeObserver((entries) => {
+                const entry = entries && entries[0];
+                if (entry?.contentRect) {
+                    this._cssWidth = entry.contentRect.width;
+                    this._cssHeight = entry.contentRect.height;
+                }
+                this._resizeDirty = true;
+                this._renderOnResize();
+                this.game?.markEditorDirty?.();
+            });
+            this._resizeObserver.observe(this.canvas);
+        }
     }
 
     setEditorRenderer(editorRenderer) {
@@ -43,83 +86,96 @@ export default class RendererManager {
     }
 
     render(world, camera, game, alpha = 1.0) {
+        if (this.isContextLost || !this.gl || (typeof this.gl.isContextLost === "function" && this.gl.isContextLost())) {
+            return;
+        }
         this._handleResize();
         this._beginFrame();
 
-        const pWorld = this._updateWorldProjection(camera);
-        
-        const { activeTabId, tabs } = world._editors || {};
-        const activeTab = tabs?.find(t => t.id === activeTabId);
-        
-        const isEditor = Config.ENGINE_MODE === "editor";
-        const isUIMode = isEditor && activeTab?.type === 'ui';
-        const isSceneMode = isEditor && (activeTabId === "scene" || !activeTabId);
+        RenderUtils.beginFrameCache(world);
+        try {
+            const pWorld = this._updateWorldProjection(camera);
+            
+            const { activeTabId, tabs } = world._editors || {};
+            const activeTab = tabs?.find(t => t.id === activeTabId);
+            
+            const isEditor = Config.ENGINE_MODE === "editor";
+            const isUIMode = isEditor && activeTab?.type === 'ui';
+            const isSceneMode = isEditor && (activeTabId === "scene" || !activeTabId);
 
-        if (isEditor) {
-            this._handleEditorGizmos(world, game, isUIMode);
-        }
-
-        this.worldRenderer.render(world, pWorld, alpha, isUIMode);
-
-        if (isEditor) {
-            if (isUIMode) {
-                this.uiRenderer.render(world, pWorld, false);
-            } else if (isSceneMode) {
-                this.uiRenderer.render(world, pWorld, true);
+            if (isEditor) {
+                this._handleEditorGizmos(world, game, isUIMode);
             }
-        } else {
-            const pUI = this._updateUIProjection(world);
-            this.uiRenderer.render(world, pUI, false); 
-        }
 
-        if (isEditor) {
-            this._renderSelection(world, pWorld);
+            this.worldRenderer.render(world, pWorld, alpha, isUIMode);
 
-            if (this.editorRenderer) {
-                const pEditor = this._updateEditorProjection();
-                this.editorRenderer.setProjection(pEditor);
+            if (isEditor) {
+                world._uiViewport = null;
+                if (isUIMode) {
+                    this.uiRenderer.render(world, pWorld, false);
+                } else if (isSceneMode) {
+                    this.uiRenderer.render(world, pWorld, true);
+                }
+            } else {
+                const scaleMode = world?.settings?.ui?.scaleMode || "fit";
+                world._uiViewport = scaleMode === "expand"
+                    ? { width: this.canvas.width, height: this.canvas.height }
+                    : null;
+                const pUI = this._updateUIProjection(world);
+                this.uiRenderer.render(world, pUI, false); 
+            }
 
-                const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
-                this.gl.disable(this.gl.DEPTH_TEST);
+            if (isEditor) {
+                this._renderSelection(world, pWorld);
 
-                this.editorRenderer.render(world.ui); 
+                if (this.editorRenderer) {
+                    const pEditor = this._updateEditorProjection();
+                    this.editorRenderer.setProjection(pEditor);
 
-                this._flushAll(); 
+                    const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
+                    this.gl.disable(this.gl.DEPTH_TEST);
 
-                if (wasDepthEnabled) {
-                    this.gl.enable(this.gl.DEPTH_TEST);
+                    this.editorRenderer.render(world.ui); 
+
+                    this._flushAll(); 
+
+                    if (wasDepthEnabled) {
+                        this.gl.enable(this.gl.DEPTH_TEST);
+                    }
+                } else {
+                    this._flushAll();
                 }
             } else {
                 this._flushAll();
             }
-        } else {
-            this._flushAll();
-        }
 
-        if (game.transitionSystem && game.transitionSystem.active) {
-            const pScreen = this._updateEditorProjection(); 
+            if (game.transitionSystem && game.transitionSystem.active) {
+                const pScreen = this._updateEditorProjection(); 
 
-            const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
-            this.gl.disable(this.gl.DEPTH_TEST);
+                const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
+                this.gl.disable(this.gl.DEPTH_TEST);
 
-            const tCol = game.transitionSystem.color;
-            const tAlpha = game.transitionSystem.alpha;
-            const transitionColor = [tCol[0], tCol[1], tCol[2], tCol[3] * tAlpha];
+                const tCol = game.transitionSystem.color;
+                const tAlpha = game.transitionSystem.alpha;
+                const transitionColor = [tCol[0], tCol[1], tCol[2], tCol[3] * tAlpha];
 
-            this.shape.drawParametricShape(
-                "rectangle", 0, 0, this.canvas.width, this.canvas.height, 
-                transitionColor, [0, 0, 0, 0], 
-                true, 0, 
-                0, 4, 
-                pScreen, 
-                0, 1, 1, 0, 0, false, false
-            );
-            
-            this.shape.flush();
+                this.shape.drawParametricShape(
+                    "rectangle", 0, 0, this.canvas.width, this.canvas.height, 
+                    transitionColor, [0, 0, 0, 0], 
+                    true, 0, 
+                    0, 4, 
+                    pScreen, 
+                    0, 1, 1, 0, 0, false, false
+                );
+                
+                this.shape.flush();
 
-            if (wasDepthEnabled) {
-                this.gl.enable(this.gl.DEPTH_TEST);
+                if (wasDepthEnabled) {
+                    this.gl.enable(this.gl.DEPTH_TEST);
+                }
             }
+        } finally {
+            RenderUtils.endFrameCache(world);
         }
     }
 
@@ -169,18 +225,61 @@ export default class RendererManager {
         }
     }
 
+    _getEffectiveDPR() {
+        const raw = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+        const isMobileEditor = Config.ENGINE_MODE === "editor" && (
+            Boolean(this.game?.isMobileEditor) ||
+            (typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)")?.matches))
+        );
+        const configuredMax = Number(this.game?.world?.settings?.ui?.maxDpr);
+        const maxDpr = configuredMax || (isMobileEditor ? 1.25 : 2);
+        return Math.max(1, Math.min(raw, maxDpr));
+    }
+
+    _renderOnResize() {
+        // ResizeObserver runs before paint; redraw synchronously so resizing the WebGL buffer doesn't flash black
+        if (Config.ENGINE_MODE !== "editor" || this._isResizingRender) return;
+        if (this.isContextLost || !this.gl || (typeof this.gl.isContextLost === "function" && this.gl.isContextLost())) return;
+        if (!this.game?.isRunning || !this.game?.world || !this.game?.camera) return;
+        if (this.game.loop?.isSuspended || this.game.loop?.externalPaused) return;
+
+        const dpr = this._getEffectiveDPR();
+        const cw = this._cssWidth || this.canvas?.clientWidth || 0;
+        const ch = this._cssHeight || this.canvas?.clientHeight || 0;
+        const dw = Math.floor(cw * dpr);
+        const dh = Math.floor(ch * dpr);
+        if (dw <= 0 || dh <= 0) return;
+        if (this.canvas.width === dw && this.canvas.height === dh) return;
+
+        this._isResizingRender = true;
+        try {
+            this.render(this.game.world, this.game.camera, this.game, 1);
+        } finally {
+            this._isResizingRender = false;
+        }
+    }
+
     _handleResize() {
         if (Config.ENGINE_MODE === "runtime") return;
 
-        const dpr = window.devicePixelRatio || 1;
-        const dw = Math.floor(this.canvas.clientWidth * dpr);
-        const dh = Math.floor(this.canvas.clientHeight * dpr);
+        const dpr = this._getEffectiveDPR();
+        if (!this._resizeDirty && dpr === this._lastDpr && this.canvas.width > 0 && this.canvas.height > 0) {
+            return;
+        }
+
+        const cw = this._cssWidth || this.canvas.clientWidth;
+        const ch = this._cssHeight || this.canvas.clientHeight;
+        const dw = Math.floor(cw * dpr);
+        const dh = Math.floor(ch * dpr);
 
         if (this.canvas.width !== dw || this.canvas.height !== dh) {
             this.canvas.width = dw;
             this.canvas.height = dh;
             this.gl.viewport(0, 0, dw, dh);
         }
+
+        this._lastDpr = dpr;
+        this._resizeDirty = false;
     }
 
     _updateWorldProjection(camera) {
@@ -200,8 +299,9 @@ export default class RendererManager {
 
     _updateUIProjection(world) {
         const uiSettings = world.settings?.ui || { width: 1920, height: 1080 };
-        const refW = uiSettings.width;
-        const refH = uiSettings.height;
+        const useExpanded = uiSettings.scaleMode === "expand" && world._uiViewport;
+        const refW = useExpanded ? world._uiViewport.width : uiSettings.width;
+        const refH = useExpanded ? world._uiViewport.height : uiSettings.height;
 
         Mat4.ortho(this.projUI, 0, refW, refH, 0, -1, 1);
         
@@ -214,6 +314,17 @@ export default class RendererManager {
     }
 
     destroy() {
+        if (typeof window !== "undefined" && this._onWindowResize) {
+            window.removeEventListener("resize", this._onWindowResize);
+            this._onWindowResize = null;
+        }
+        if (this._resizeObserver) {
+            this._resizeObserver.disconnect();
+            this._resizeObserver = null;
+        }
+        if (this.ctx && typeof this.ctx.destroy === "function") {
+            this.ctx.destroy();
+        }
         if (!this.gl) return;
         
         const loseCtx = this.gl.getExtension('WEBGL_lose_context');

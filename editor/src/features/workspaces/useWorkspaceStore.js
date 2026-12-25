@@ -36,7 +36,7 @@ export const useWorkspaceStore = defineStore('workspace', {
     tileSelection: null,
     canvas: { zoom: 1 },
 
-    tilemapContext: { showOthers: true, opacity: 0.3, showGrid: true },
+    tilemapContext: { showOthers: true, opacity: 0.3, showGrid: true, marqueeMode: false },
 
     isResizeModalOpen: false, 
     isSettingsModalOpen: false,
@@ -144,6 +144,14 @@ export const useWorkspaceStore = defineStore('workspace', {
 
     setGridVisibility(val) {
       this.tilemapContext.showGrid = !!val;
+    },
+
+    toggleMarqueeMode() {
+      this.tilemapContext.marqueeMode = !this.tilemapContext.marqueeMode;
+    },
+
+    setMarqueeMode(val) {
+      this.tilemapContext.marqueeMode = !!val;
     },
 
     setContextOpacity(val) {

@@ -21,7 +21,10 @@ export const DEFAULT_PROJECT_PAYLOAD = {
         height: 1080,
         showUIBorder: false,
         active: true,
-        smartGuides: true
+        smartGuides: true,
+        scaleMode: "fit",
+        orientation: "auto",
+        showFullscreenButton: true
       },
       camera: {
         x: 960,

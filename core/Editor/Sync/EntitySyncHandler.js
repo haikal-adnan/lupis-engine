@@ -1,5 +1,6 @@
 import Entity from "../../Core/Entity.js";
 import { ApplyResizeToEntity } from "../../Util/ApplyResizeToEntity.js";
+import { TilemapMath } from "../../System/TilemapSystem/TilemapMath.js";
 
 export class EntitySyncHandler {
     constructor(syncContext) {
@@ -23,6 +24,10 @@ export class EntitySyncHandler {
 
         if (layer) {
             layer.entities.push(entity);
+            layer._orderDirty = true;
+            if (this.ctx.world?.entityMap && entity.id !== undefined && entity.id !== null) {
+                this.ctx.world.entityMap.set(String(entity.id), entity);
+            }
             this.ctx._sortContainer(layer.entities);
         }
     }
@@ -30,6 +35,9 @@ export class EntitySyncHandler {
     onDeleteEntity(id) {
         if (Array.isArray(this.ctx.world?.entities)) {
             this.ctx.world.entities = this.ctx.world.entities.filter(e => e.id !== id);
+        }
+        if (this.ctx.world?.entityMap && id !== undefined && id !== null) {
+            this.ctx.world.entityMap.delete(String(id));
         }
         if (this.ctx.world?.scriptIdMap) {
             for (const [key, ent] of this.ctx.world.scriptIdMap.entries()) {
@@ -44,6 +52,7 @@ export class EntitySyncHandler {
             const idx = layer.entities.findIndex(e => e.id === id);
             if (idx !== -1) {
                 layer.entities.splice(idx, 1);
+                layer._orderDirty = true;
             }
             const childIndices = [];
             layer.entities.forEach((e, i) => {
@@ -94,6 +103,7 @@ export class EntitySyncHandler {
         }
 
         newLayer.entities.push(entity);
+        newLayer._orderDirty = true;
         this.ctx._sortContainer(newLayer.entities);
         this.ctx.isInternalUpdate = false;
     }
@@ -112,6 +122,9 @@ export class EntitySyncHandler {
         }
 
         target[keys[keys.length - 1]] = value;
+        if (componentName === "Tilemap" && (path === "data" || path === "width" || path === "height")) {
+            TilemapMath.invalidateBounds(c);
+        }
         e.isDirty = true;
 
         const isTextLayoutProp = componentName === "TextRenderer" && [
@@ -204,7 +217,10 @@ export class EntitySyncHandler {
 
         if (prop === "zIndex" || prop === "orderIndex") {
             const layer = this._findLayer(e.layerId);
-            if (layer?.entities) this.ctx._sortContainer(layer.entities);
+            if (layer?.entities) {
+                layer._orderDirty = true;
+                this.ctx._sortContainer(layer.entities);
+            }
         }
     }
 
@@ -269,7 +285,10 @@ export class EntitySyncHandler {
         const oldLayer = this._findLayer(entity.layerId);
         if (oldLayer?.entities) {
             const idx = oldLayer.entities.indexOf(entity);
-            if (idx !== -1) oldLayer.entities.splice(idx, 1);
+            if (idx !== -1) {
+                oldLayer.entities.splice(idx, 1);
+                oldLayer._orderDirty = true;
+            }
         }
     }
 }

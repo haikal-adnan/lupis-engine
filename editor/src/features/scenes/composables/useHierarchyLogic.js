@@ -35,15 +35,25 @@ export function useHierarchyLogic() {
   const treeData = computed(() => {
     const entityMap = {};
     const processedNodes = entities.value.map((e, index) => {
-      const node = { 
-        ...e, 
+      // Structural projection only: omit e.components so Transform updates do not rebuild hierarchy tree
+      const node = {
+        id: e.id,
+        scriptId: e.scriptId,
+        name: e.name,
+        type: e.type || 'entity',
+        parentId: e.parentId || null,
+        layerId: e.layerId,
+        prefabId: e.prefabId || null,
+        visible: e.visible,
+        locked: e.locked,
+        active: e.active,
+        _editor: e._editor ? { locked: Boolean(e._editor.locked) } : undefined,
         children: [],
-        type: e.type || 'entity', 
-        isContainer: true, 
+        isContainer: true,
         zIndex: Number(e.zIndex ?? 0),
         orderIndex: e.orderIndex ?? index
       };
-      
+
       entityMap[e.id] = node;
       return node;
     });
@@ -153,7 +163,7 @@ export function useHierarchyLogic() {
   });
 
   const getLayerById = (id) => layers.value.find(l => l.id === id);
-  const getEntityById = (id) => entities.value.find(e => e.id === id);
+  const getEntityById = (id) => (sceneStore.getEntityById ? sceneStore.getEntityById(id) : entities.value.find(e => e.id === id));
 
   const isLayerUI = (layer) => {
     if (!layer) return false;
@@ -165,10 +175,10 @@ export function useHierarchyLogic() {
 
   const isAncestor = (ancestorId, potentialDescendantId) => {
     if (ancestorId === potentialDescendantId) return true;
-    let current = entities.value.find(e => e.id === potentialDescendantId);
+    let current = getEntityById(potentialDescendantId);
     while (current && current.parentId) {
       if (current.parentId === ancestorId) return true;
-      current = entities.value.find(e => e.id === current.parentId);
+      current = getEntityById(current.parentId);
     }
     return false;
   };

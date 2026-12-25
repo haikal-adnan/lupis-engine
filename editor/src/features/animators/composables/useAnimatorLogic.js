@@ -14,6 +14,24 @@ const shadowOpacity = ref(80);
 const showGrid = ref(true);
 const gridSize = ref(32);
 
+const clonePlain = (data) => {
+  if (data === null || data === undefined) return data;
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(data);
+    } catch {
+      // Fallback for Vue reactive proxies
+    }
+  }
+  return JSON.parse(JSON.stringify(data));
+};
+
+const valuesEqual = (a, b) => {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+};
+
 export function useAnimatorLogic() {
   const sceneStore = useSceneStore();
   const animatorActions = useAnimatorActions();
@@ -25,17 +43,23 @@ export function useAnimatorLogic() {
   
   const animatorHistory = useAnimatorHistory();
 
+  const findEntity = (id) => {
+    if (!id || !sceneStore.activeScene) return null;
+    if (typeof sceneStore.getEntityById === 'function') {
+      const found = sceneStore.getEntityById(id);
+      if (found) return found;
+    }
+    return sceneStore.activeScene.entities.find(e => e.id === id) || null;
+  };
+
   const selectedEntity = computed(() => {
     const tabId = workspaceStore.activeTab?.id;
-    if (!tabId || !sceneStore.activeScene) return null;
-    return sceneStore.activeScene.entities.find(e => e.id === tabId) || null;
+    return findEntity(tabId);
   });
 
   const selectedEntityForOpenTab = computed(() => {
-    if (!sceneStore.activeScene) return null;
     const id = sceneStore.selectedEntityIds[0];
-    if (!id) return null;
-    return sceneStore.activeScene.entities.find(e => e.id === id) || null;
+    return findEntity(id);
   });
 
   const activeEntityId = computed(() => selectedEntity.value?.id);
@@ -70,14 +94,20 @@ export function useAnimatorLogic() {
 
   // AUTO-CLOSE if current entity becomes PREFAB, missing, or lacks SpriteAnimator
   watch(
-    [() => workspaceStore.activeTab, selectedEntity],
-    ([activeTab, entity]) => {
-      if (activeTab?.type !== 'animator') return;
-      if (!entity || entity.prefabId || !entity.components?.SpriteAnimator) {
-        workspaceStore.closeTab(activeTab.id);
+    [
+      () => workspaceStore.activeTab?.id,
+      () => workspaceStore.activeTab?.type,
+      () => selectedEntity.value?.id,
+      () => selectedEntity.value?.prefabId,
+      () => Boolean(selectedEntity.value?.components?.SpriteAnimator)
+    ],
+    ([tabId, tabType, entId, prefabId, hasComp]) => {
+      if (tabType !== 'animator') return;
+      if (!entId || prefabId || !hasComp) {
+        workspaceStore.closeTab(tabId);
       }
     },
-    { immediate: true, deep: true }
+    { immediate: true }
   );
 
   const realClipsData = computed(() => {
@@ -150,7 +180,7 @@ export function useAnimatorLogic() {
         }
         if (oldVal === undefined) oldVal = defaultValue;
 
-        if (JSON.stringify(oldVal) === JSON.stringify(val)) return;
+        if (valuesEqual(oldVal, val)) return;
 
         for (let i = 0; i < keys.length - 1; i++) {
           if (!current[keys[i]]) current[keys[i]] = {};
@@ -191,19 +221,16 @@ export function useAnimatorLogic() {
 
   const toggleCategory = (categoryId) => {
     if (!activeEntityId.value) return;
-    const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
-    const clips = [...realClipsData.value];
-    const catIndex = clips.findIndex(c => c.id === categoryId);
-    if (catIndex !== -1) {
-      clips[catIndex] = { ...clips[catIndex], isOpen: !clips[catIndex].isOpen };
-      animatorActions._saveAnimatorClips(activeEntityId.value, clips);
-      animatorHistory.recordClipsTreeChange(activeEntityId.value, `Toggle category ${categoryId}`, oldClips, clips);
+    const clips = realClipsData.value;
+    const cat = clips.find(c => c.id === categoryId);
+    if (cat) {
+      cat.isOpen = !cat.isOpen;
     }
   };
 
   const createCategory = (targetId) => { 
     if (activeEntityId.value) {
-      const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+      const oldClips = clonePlain(realClipsData.value);
       animatorActions.animatorCreateCategory(activeEntityId.value, targetId);
       animatorHistory.recordClipsTreeChange(activeEntityId.value, 'Create Animator Category', oldClips, realClipsData.value);
     } 
@@ -211,7 +238,7 @@ export function useAnimatorLogic() {
 
   const createClip = (targetId) => { 
     if (activeEntityId.value) {
-      const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+      const oldClips = clonePlain(realClipsData.value);
       animatorActions.animatorCreateClip(activeEntityId.value, targetId);
       animatorHistory.recordClipsTreeChange(activeEntityId.value, 'Create Animator Clip', oldClips, realClipsData.value);
     } 
@@ -219,7 +246,7 @@ export function useAnimatorLogic() {
 
   const deleteNode = (id) => {
     if (activeEntityId.value) {
-      const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+      const oldClips = clonePlain(realClipsData.value);
       animatorActions.animatorDeleteNode(activeEntityId.value, id);
       if (activeClipId.value === id) activeClipId.value = null;
       animatorHistory.recordClipsTreeChange(activeEntityId.value, `Delete Animator Node ${id}`, oldClips, realClipsData.value);
@@ -228,7 +255,7 @@ export function useAnimatorLogic() {
 
   const duplicateNode = (id) => {
     if (activeEntityId.value) {
-      const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+      const oldClips = clonePlain(realClipsData.value);
       const nodeData = animatorActions.animatorGetNodeClone(activeEntityId.value, id);
       if (nodeData) {
         animatorActions.animatorPasteNode(activeEntityId.value, id, nodeData);
@@ -248,7 +275,7 @@ export function useAnimatorLogic() {
 
   const cutNode = (id) => {
     if (!activeEntityId.value) return;
-    const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+    const oldClips = clonePlain(realClipsData.value);
     const deletedNode = animatorActions.animatorDeleteNode(activeEntityId.value, id);
     if (deletedNode) {
       workspaceStore.setClipboard('animator_node', { node: deletedNode, children: [] }, 'cut');
@@ -263,7 +290,7 @@ export function useAnimatorLogic() {
     const { type, data, mode } = workspaceStore.clipboard;
     if (type !== 'animator_node' || !data) return;
 
-    const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+    const oldClips = clonePlain(realClipsData.value);
     animatorActions.animatorPasteNode(activeEntityId.value, targetId, data);
     if (mode === 'cut') workspaceStore.clearClipboard();
     animatorHistory.recordClipsTreeChange(activeEntityId.value, 'Paste Animator Node', oldClips, realClipsData.value);
@@ -295,7 +322,7 @@ export function useAnimatorLogic() {
   const moveNode = (draggedId, targetId, position) => {
     if (!activeEntityId.value || draggedId === targetId) return;
 
-    const oldClips = JSON.parse(JSON.stringify(realClipsData.value));
+    const oldClips = clonePlain(realClipsData.value);
     const clips = [...realClipsData.value];
     const dragIdx = clips.findIndex(c => c.id === draggedId);
     if (dragIdx === -1) return;
@@ -334,9 +361,24 @@ export function useAnimatorLogic() {
     animatorHistory.recordClipsTreeChange(activeEntityId.value, `Move Node ${draggedId}`, oldClips, clips);
   };
 
+  const previewFrameIndex = ref(null);
+  const isPlaying = ref(false);
+  let playbackRafId = null;
+  let playbackLastTime = 0;
+  let playbackAccumulator = 0;
+
   const currentFrameIndex = computed({
-    get: () => activeClipData.value?.frameIndex || 0,
+    get: () => {
+      if (isPlaying.value && previewFrameIndex.value !== null) {
+        return previewFrameIndex.value;
+      }
+      return activeClipData.value?.frameIndex || 0;
+    },
     set: (val) => {
+      if (isPlaying.value) {
+        previewFrameIndex.value = val;
+        return;
+      }
       if (activeClipData.value) {
         activeClipData.value.frameIndex = val;
         syncAnimatorData();
@@ -356,9 +398,6 @@ export function useAnimatorLogic() {
     }
   });
 
-  const isPlaying = ref(false);
-  let playbackTimer = null;
-
   const stepForward = () => {
     if (frames.value.length === 0) return;
     currentFrameIndex.value = (currentFrameIndex.value + 1) % frames.value.length;
@@ -369,15 +408,44 @@ export function useAnimatorLogic() {
     currentFrameIndex.value = (currentFrameIndex.value - 1 + frames.value.length) % frames.value.length;
   };
 
+  const playbackTick = (now) => {
+    if (!isPlaying.value) return;
+    const total = frames.value.length;
+    if (total <= 1) {
+      stopPlayback();
+      return;
+    }
+    const frameDuration = 1000 / Math.max(1, fps.value || 12);
+    const dt = Math.max(0, now - playbackLastTime);
+    playbackLastTime = now;
+    playbackAccumulator += dt;
+
+    if (playbackAccumulator >= frameDuration) {
+      const steps = Math.floor(playbackAccumulator / frameDuration);
+      playbackAccumulator -= steps * frameDuration;
+      const cur = previewFrameIndex.value ?? (activeClipData.value?.frameIndex || 0);
+      previewFrameIndex.value = (cur + steps) % total;
+    }
+
+    playbackRafId = requestAnimationFrame(playbackTick);
+  };
+
   const startPlayback = () => {
     if (frames.value.length <= 1) return;
+    previewFrameIndex.value = activeClipData.value?.frameIndex || 0;
     isPlaying.value = true;
-    playbackTimer = setInterval(stepForward, 1000 / fps.value);
+    playbackLastTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    playbackAccumulator = 0;
+    playbackRafId = requestAnimationFrame(playbackTick);
   };
 
   const stopPlayback = () => {
     isPlaying.value = false;
-    if (playbackTimer) { clearInterval(playbackTimer); playbackTimer = null; }
+    if (playbackRafId !== null) {
+      cancelAnimationFrame(playbackRafId);
+      playbackRafId = null;
+    }
+    previewFrameIndex.value = null;
   };
 
   const togglePlay = () => { isPlaying.value ? stopPlayback() : startPlayback(); };
@@ -386,8 +454,10 @@ export function useAnimatorLogic() {
   const addFrame = () => {
     if (!activeClipData.value || !activeEntityId.value) return;
     const clip = activeClipData.value;
-    const oldFrames = JSON.parse(JSON.stringify(clip.frames || []));
-    const oldSources = JSON.parse(JSON.stringify(clip.sources || {}));
+    const oldState = {
+      frames: [...(clip.frames || [])],
+      sources: clonePlain(clip.sources || {})
+    };
 
     const lastSourceId = frames.value[frames.value.length - 1];
     const lastRect = sources.value[lastSourceId];
@@ -407,14 +477,16 @@ export function useAnimatorLogic() {
     currentFrameIndex.value = clip.frames.length - 1;
     syncAnimatorData();
 
-    animatorHistory.recordFramesChange(activeEntityId.value, clip.id, 'Add Frame', oldFrames, clip.frames);
-    animatorHistory.recordSourcesChange(activeEntityId.value, clip.id, 'Add Source Frame', oldSources, clip.sources);
+    animatorHistory.recordClipDataChange(activeEntityId.value, clip.id, 'Add Frame', oldState, {
+      frames: clip.frames,
+      sources: clip.sources
+    });
   };
 
   const removeFrame = (index) => {
     if (frames.value.length <= 1 || !activeClipData.value || !activeEntityId.value) return;
     const clip = activeClipData.value;
-    const oldFrames = JSON.parse(JSON.stringify(clip.frames || []));
+    const oldFrames = [...(clip.frames || [])];
 
     clip.frames.splice(index, 1);
     if (currentFrameIndex.value >= clip.frames.length) currentFrameIndex.value = clip.frames.length - 1;
@@ -433,7 +505,7 @@ export function useAnimatorLogic() {
       confirmText: 'Clear'
     });
     if (isConfirmed) {
-      const oldFrames = JSON.parse(JSON.stringify(clip.frames || []));
+      const oldFrames = [...(clip.frames || [])];
       clip.frames = [];
       currentFrameIndex.value = 0;
       syncAnimatorData();
@@ -464,8 +536,10 @@ export function useAnimatorLogic() {
       if (isNaN(maxWidth) || maxWidth <= 0) return;
     }
 
-    const oldFrames = JSON.parse(JSON.stringify(clip.frames || []));
-    const oldSources = JSON.parse(JSON.stringify(clip.sources || {}));
+    const oldState = {
+      frames: [...(clip.frames || [])],
+      sources: clonePlain(clip.sources || {})
+    };
 
     const baseW = clip.baseSize?.w || 32;
     const baseH = clip.baseSize?.h || 32;
@@ -502,8 +576,10 @@ export function useAnimatorLogic() {
       currentFrameIndex.value = clip.frames.length - 1;
       syncAnimatorData();
 
-      animatorHistory.recordFramesChange(activeEntityId.value, clip.id, 'Auto Fill Frames', oldFrames, clip.frames);
-      animatorHistory.recordSourcesChange(activeEntityId.value, clip.id, 'Auto Fill Sources', oldSources, clip.sources);
+      animatorHistory.recordClipDataChange(activeEntityId.value, clip.id, 'Auto Fill Frames', oldState, {
+        frames: clip.frames,
+        sources: clip.sources
+      });
     }
   };
 
@@ -516,8 +592,10 @@ export function useAnimatorLogic() {
     const cleanName = newSourceName.trim().toLowerCase().replace(/\s+/g, '_');
     if (!cleanName || sources.value[cleanName]) return;
 
-    const oldSources = JSON.parse(JSON.stringify(clip.sources || {}));
-    const oldFrames = JSON.parse(JSON.stringify(clip.frames || []));
+    const oldState = {
+      frames: [...(clip.frames || [])],
+      sources: clonePlain(clip.sources || {})
+    };
 
     if (!clip.sources) clip.sources = {};
     clip.sources[cleanName] = {
@@ -528,14 +606,16 @@ export function useAnimatorLogic() {
     clip.frames[currentFrameIndex.value] = cleanName;
     syncAnimatorData();
 
-    animatorHistory.recordSourcesChange(activeEntityId.value, clip.id, `Create Source ${cleanName}`, oldSources, clip.sources);
-    animatorHistory.recordFramesChange(activeEntityId.value, clip.id, 'Update Frame Source ID', oldFrames, clip.frames);
+    animatorHistory.recordClipDataChange(activeEntityId.value, clip.id, `Create Source ${cleanName}`, oldState, {
+      frames: clip.frames,
+      sources: clip.sources
+    });
   };
 
   const handleDeleteSource = (sourceToDelete) => {
     if (activeClipData.value && activeClipData.value.sources[sourceToDelete] && activeEntityId.value) {
       const clip = activeClipData.value;
-      const oldSources = JSON.parse(JSON.stringify(clip.sources || {}));
+      const oldSources = clonePlain(clip.sources || {});
 
       delete clip.sources[sourceToDelete];
       syncAnimatorData();
@@ -554,7 +634,7 @@ export function useAnimatorLogic() {
       confirmText: 'Delete All'
     });
     if (isConfirmed) {
-      const oldSources = JSON.parse(JSON.stringify(clip.sources || {}));
+      const oldSources = clonePlain(clip.sources || {});
       clip.sources = {};
       syncAnimatorData();
 

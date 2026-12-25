@@ -34,6 +34,32 @@ export default class AudioSystem {
 
         this._canvas = null;
         this._unlockHandler = null;
+        this._unlockTarget = null;
+
+        if (this.context && 'onstatechange' in this.context) {
+            this.context.onstatechange = () => {
+                if (this.context.state === 'running') {
+                    this.isUnlocked = true;
+                    this._detachUnlockListeners();
+                    this._flushPendingAutoplay();
+                } else if (this._needsUnlock()) {
+                    this.isUnlocked = false;
+                    this._attachUnlockListenersIfNeeded();
+                }
+            };
+        }
+    }
+
+    destroy() {
+        this._detachUnlockListeners();
+        this.stopAll();
+        if (this.context && 'onstatechange' in this.context) {
+            this.context.onstatechange = null;
+        }
+    }
+
+    _needsUnlock() {
+        return this.context.state === 'suspended' || this.context.state === 'interrupted';
     }
 
     _createFallbackContext() {
@@ -140,27 +166,36 @@ export default class AudioSystem {
     }
 
     _attachUnlockListenersIfNeeded() {
-        if (this.isUnlocked || !this._canvas || this._unlockHandler) return;
+        if (this.isUnlocked || this._unlockHandler) return;
 
+        const target = this._canvas || (typeof window !== 'undefined' ? window : null);
+        if (!target || typeof target.addEventListener !== 'function') return;
+
+        this._unlockTarget = target;
         this._unlockHandler = async () => {
             await this.unlockAudio();
         };
 
-        this._canvas.addEventListener('pointerdown', this._unlockHandler);
-        this._canvas.addEventListener('keydown', this._unlockHandler);
+        target.addEventListener('pointerdown', this._unlockHandler, { passive: true });
+        target.addEventListener('touchstart', this._unlockHandler, { passive: true });
+        target.addEventListener('touchend', this._unlockHandler, { passive: true });
+        target.addEventListener('keydown', this._unlockHandler, { passive: true });
     }
 
     _detachUnlockListeners() {
-        if (this._canvas && this._unlockHandler) {
-            this._canvas.removeEventListener('pointerdown', this._unlockHandler);
-            this._canvas.removeEventListener('keydown', this._unlockHandler);
+        if (this._unlockTarget && this._unlockHandler) {
+            this._unlockTarget.removeEventListener('pointerdown', this._unlockHandler);
+            this._unlockTarget.removeEventListener('touchstart', this._unlockHandler);
+            this._unlockTarget.removeEventListener('touchend', this._unlockHandler);
+            this._unlockTarget.removeEventListener('keydown', this._unlockHandler);
             this._unlockHandler = null;
+            this._unlockTarget = null;
         }
     }
 
     async unlockAudio() {
         try {
-            if (this.context.state === 'suspended') {
+            if (this._needsUnlock()) {
                 await this.context.resume();
             }
 
@@ -178,14 +213,18 @@ export default class AudioSystem {
 
     _flushPendingAutoplay() {
         while (this.pendingAutoplayAudio.length > 0) {
-            const { entity, audioData } = this.pendingAutoplayAudio.shift();
-            this.play(entity, audioData);
+            const item = this.pendingAutoplayAudio.shift();
+            if (item.isDirectSound) {
+                this.playSound(item.assetIdOrBuffer, item.options);
+            } else {
+                this.play(item.entity, item.audioData);
+            }
         }
     }
 
     // Plays audio based on entity Audio component data or explicit override configuration
     play(entity, overrideAudioData = null) {
-        if (this.context.state === 'suspended') {
+        if (this._needsUnlock()) {
             this.context.resume().then(() => {
                 if (this.context.state === 'running') {
                     this.isUnlocked = true;
@@ -196,9 +235,9 @@ export default class AudioSystem {
         const audioData = overrideAudioData || entity.components?.Audio;
         if (!audioData || !audioData.assetId) return null;
 
-        if (this.context.state === 'suspended' && !this.isUnlocked) {
+        if (this._needsUnlock() && !this.isUnlocked) {
             const isAlreadyPending = this.pendingAutoplayAudio.some(
-                item => item.entity.id === entity.id && item.audioData.assetId === audioData.assetId
+                item => !item.isDirectSound && item.entity.id === entity.id && item.audioData.assetId === audioData.assetId
             );
             if (!isAlreadyPending) {
                 this.pendingAutoplayAudio.push({ entity, audioData });
@@ -236,7 +275,7 @@ export default class AudioSystem {
 
         if (audioData.spatial && !audioData.persist) {
             pannerNode = this.context.createPanner();
-            pannerNode.panningModel = 'HRTF';
+            pannerNode.panningModel = audioData.panningModel || 'equalpower';
             pannerNode.distanceModel = 'inverse';
             pannerNode.refDistance = audioData.refDistance ?? 100;
             pannerNode.maxDistance = audioData.maxDistance ?? 1000;
@@ -270,8 +309,23 @@ export default class AudioSystem {
     // Plays a sound asset directly without an entity binding
     playSound(assetIdOrBuffer, options = {}) {
         if (!assetIdOrBuffer) return null;
-        if (this.context.state === 'suspended') {
-            this.context.resume().catch(() => {});
+        if (this._needsUnlock()) {
+            this.context.resume().then(() => {
+                if (this.context.state === 'running') {
+                    this.isUnlocked = true;
+                }
+            }).catch(() => {});
+
+            if (!this.isUnlocked) {
+                const isAlreadyPending = this.pendingAutoplayAudio.some(
+                    item => item.isDirectSound && item.assetIdOrBuffer === assetIdOrBuffer
+                );
+                if (!isAlreadyPending) {
+                    this.pendingAutoplayAudio.push({ isDirectSound: true, assetIdOrBuffer, options });
+                }
+                this._attachUnlockListenersIfNeeded();
+                return null;
+            }
         }
 
         let audioBuffer = null;
@@ -405,7 +459,7 @@ export default class AudioSystem {
     }
 
     update() {
-        if (!this.game.camera || this.context.state === 'suspended') return;
+        if (!this.game.camera || this._needsUnlock()) return;
 
         const listener = this.context.listener;
         listener.positionX.value = this.game.camera.x;

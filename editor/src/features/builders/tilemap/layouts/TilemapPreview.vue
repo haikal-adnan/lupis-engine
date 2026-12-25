@@ -101,7 +101,10 @@ const { confirm } = useConfirm();
 const hasPaintedTiles = computed(() => {
   const data = selectedEntity.value?.components?.Tilemap?.data;
   if (!data || typeof data !== 'object') return false;
-  return Object.keys(data).length > 0;
+  for (const _ in data) {
+    return true;
+  }
+  return false;
 });
 
 const handleResetTilemap = async () => {

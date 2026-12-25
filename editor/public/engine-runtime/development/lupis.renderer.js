@@ -15,14 +15,28 @@ const __imp_6 = __require("Renderer/Entity/TextRenderer.js"); const TextRenderer
 
 const __imp_7 = __require("Renderer/Scene/WorldRenderer.js"); const WorldRenderer = __imp_7.default !== undefined ? __imp_7.default : __imp_7;
 const __imp_8 = __require("Renderer/Scene/TilemapRenderer.js"); const TilemapRenderer = __imp_8.default !== undefined ? __imp_8.default : __imp_8; 
-const __imp_9 = __require("Renderer/Scene/UIRenderer.js"); const UIRenderer = __imp_9.default !== undefined ? __imp_9.default : __imp_9; 
+const __imp_9 = __require("Renderer/Scene/UIRenderer.js"); const UIRenderer = __imp_9.default !== undefined ? __imp_9.default : __imp_9;
+const __imp_10 = __require("Renderer/Scene/RenderUtils.js"); const RenderUtils = __imp_10.default !== undefined ? __imp_10.default : __imp_10;
 
 class RendererManager {
     constructor(canvas, game) {
         this.canvas = canvas;
         this.game = game;
         
-        this.ctx = new GLContext(canvas);
+        this.isContextLost = false;
+        this.ctx = new GLContext(canvas, {
+            onContextLost: () => {
+                this.isContextLost = true;
+                this.game?.events?.emit("renderer:contextlost");
+            },
+            onContextRestored: () => {
+                this.isContextLost = false;
+                if (this.cache && typeof this.cache.reset === "function") {
+                    this.cache.reset();
+                }
+                this.game?.events?.emit("renderer:contextrestored");
+            }
+        });
         this.gl = this.ctx.gl;
         this.cache = new GLStateCache(this.gl, this.ctx.bindVAO);
 
@@ -39,7 +53,36 @@ class RendererManager {
 
         this.projWorld = Mat4.create();
         this.projUI = Mat4.create();
-        this.projEditor = Mat4.create(); 
+        this.projEditor = Mat4.create();
+
+        this._cssWidth = 0;
+        this._cssHeight = 0;
+        this._lastDpr = 0;
+        this._resizeDirty = true;
+        this._isResizingRender = false;
+
+        this._onWindowResize = () => {
+            this._resizeDirty = true;
+            this.game?.markEditorDirty?.();
+        };
+
+        this._resizeObserver = null;
+        if (typeof window !== "undefined") {
+            window.addEventListener("resize", this._onWindowResize, { passive: true });
+        }
+        if (this.canvas && typeof ResizeObserver !== "undefined") {
+            this._resizeObserver = new ResizeObserver((entries) => {
+                const entry = entries && entries[0];
+                if (entry?.contentRect) {
+                    this._cssWidth = entry.contentRect.width;
+                    this._cssHeight = entry.contentRect.height;
+                }
+                this._resizeDirty = true;
+                this._renderOnResize();
+                this.game?.markEditorDirty?.();
+            });
+            this._resizeObserver.observe(this.canvas);
+        }
     }
 
     setEditorRenderer(editorRenderer) {
@@ -47,83 +90,96 @@ class RendererManager {
     }
 
     render(world, camera, game, alpha = 1.0) {
+        if (this.isContextLost || !this.gl || (typeof this.gl.isContextLost === "function" && this.gl.isContextLost())) {
+            return;
+        }
         this._handleResize();
         this._beginFrame();
 
-        const pWorld = this._updateWorldProjection(camera);
-        
-        const { activeTabId, tabs } = world._editors || {};
-        const activeTab = tabs?.find(t => t.id === activeTabId);
-        
-        const isEditor = Config.ENGINE_MODE === "editor";
-        const isUIMode = isEditor && activeTab?.type === 'ui';
-        const isSceneMode = isEditor && (activeTabId === "scene" || !activeTabId);
+        RenderUtils.beginFrameCache(world);
+        try {
+            const pWorld = this._updateWorldProjection(camera);
+            
+            const { activeTabId, tabs } = world._editors || {};
+            const activeTab = tabs?.find(t => t.id === activeTabId);
+            
+            const isEditor = Config.ENGINE_MODE === "editor";
+            const isUIMode = isEditor && activeTab?.type === 'ui';
+            const isSceneMode = isEditor && (activeTabId === "scene" || !activeTabId);
 
-        if (isEditor) {
-            this._handleEditorGizmos(world, game, isUIMode);
-        }
-
-        this.worldRenderer.render(world, pWorld, alpha, isUIMode);
-
-        if (isEditor) {
-            if (isUIMode) {
-                this.uiRenderer.render(world, pWorld, false);
-            } else if (isSceneMode) {
-                this.uiRenderer.render(world, pWorld, true);
+            if (isEditor) {
+                this._handleEditorGizmos(world, game, isUIMode);
             }
-        } else {
-            const pUI = this._updateUIProjection(world);
-            this.uiRenderer.render(world, pUI, false); 
-        }
 
-        if (isEditor) {
-            this._renderSelection(world, pWorld);
+            this.worldRenderer.render(world, pWorld, alpha, isUIMode);
 
-            if (this.editorRenderer) {
-                const pEditor = this._updateEditorProjection();
-                this.editorRenderer.setProjection(pEditor);
+            if (isEditor) {
+                world._uiViewport = null;
+                if (isUIMode) {
+                    this.uiRenderer.render(world, pWorld, false);
+                } else if (isSceneMode) {
+                    this.uiRenderer.render(world, pWorld, true);
+                }
+            } else {
+                const scaleMode = world?.settings?.ui?.scaleMode || "fit";
+                world._uiViewport = scaleMode === "expand"
+                    ? { width: this.canvas.width, height: this.canvas.height }
+                    : null;
+                const pUI = this._updateUIProjection(world);
+                this.uiRenderer.render(world, pUI, false); 
+            }
 
-                const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
-                this.gl.disable(this.gl.DEPTH_TEST);
+            if (isEditor) {
+                this._renderSelection(world, pWorld);
 
-                this.editorRenderer.render(world.ui); 
+                if (this.editorRenderer) {
+                    const pEditor = this._updateEditorProjection();
+                    this.editorRenderer.setProjection(pEditor);
 
-                this._flushAll(); 
+                    const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
+                    this.gl.disable(this.gl.DEPTH_TEST);
 
-                if (wasDepthEnabled) {
-                    this.gl.enable(this.gl.DEPTH_TEST);
+                    this.editorRenderer.render(world.ui); 
+
+                    this._flushAll(); 
+
+                    if (wasDepthEnabled) {
+                        this.gl.enable(this.gl.DEPTH_TEST);
+                    }
+                } else {
+                    this._flushAll();
                 }
             } else {
                 this._flushAll();
             }
-        } else {
-            this._flushAll();
-        }
 
-        if (game.transitionSystem && game.transitionSystem.active) {
-            const pScreen = this._updateEditorProjection(); 
+            if (game.transitionSystem && game.transitionSystem.active) {
+                const pScreen = this._updateEditorProjection(); 
 
-            const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
-            this.gl.disable(this.gl.DEPTH_TEST);
+                const wasDepthEnabled = this.gl.isEnabled(this.gl.DEPTH_TEST);
+                this.gl.disable(this.gl.DEPTH_TEST);
 
-            const tCol = game.transitionSystem.color;
-            const tAlpha = game.transitionSystem.alpha;
-            const transitionColor = [tCol[0], tCol[1], tCol[2], tCol[3] * tAlpha];
+                const tCol = game.transitionSystem.color;
+                const tAlpha = game.transitionSystem.alpha;
+                const transitionColor = [tCol[0], tCol[1], tCol[2], tCol[3] * tAlpha];
 
-            this.shape.drawParametricShape(
-                "rectangle", 0, 0, this.canvas.width, this.canvas.height, 
-                transitionColor, [0, 0, 0, 0], 
-                true, 0, 
-                0, 4, 
-                pScreen, 
-                0, 1, 1, 0, 0, false, false
-            );
-            
-            this.shape.flush();
+                this.shape.drawParametricShape(
+                    "rectangle", 0, 0, this.canvas.width, this.canvas.height, 
+                    transitionColor, [0, 0, 0, 0], 
+                    true, 0, 
+                    0, 4, 
+                    pScreen, 
+                    0, 1, 1, 0, 0, false, false
+                );
+                
+                this.shape.flush();
 
-            if (wasDepthEnabled) {
-                this.gl.enable(this.gl.DEPTH_TEST);
+                if (wasDepthEnabled) {
+                    this.gl.enable(this.gl.DEPTH_TEST);
+                }
             }
+        } finally {
+            RenderUtils.endFrameCache(world);
         }
     }
 
@@ -173,18 +229,61 @@ class RendererManager {
         }
     }
 
+    _getEffectiveDPR() {
+        const raw = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+        const isMobileEditor = Config.ENGINE_MODE === "editor" && (
+            Boolean(this.game?.isMobileEditor) ||
+            (typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)")?.matches))
+        );
+        const configuredMax = Number(this.game?.world?.settings?.ui?.maxDpr);
+        const maxDpr = configuredMax || (isMobileEditor ? 1.25 : 2);
+        return Math.max(1, Math.min(raw, maxDpr));
+    }
+
+    _renderOnResize() {
+        // ResizeObserver runs before paint; redraw synchronously so resizing the WebGL buffer doesn't flash black
+        if (Config.ENGINE_MODE !== "editor" || this._isResizingRender) return;
+        if (this.isContextLost || !this.gl || (typeof this.gl.isContextLost === "function" && this.gl.isContextLost())) return;
+        if (!this.game?.isRunning || !this.game?.world || !this.game?.camera) return;
+        if (this.game.loop?.isSuspended || this.game.loop?.externalPaused) return;
+
+        const dpr = this._getEffectiveDPR();
+        const cw = this._cssWidth || this.canvas?.clientWidth || 0;
+        const ch = this._cssHeight || this.canvas?.clientHeight || 0;
+        const dw = Math.floor(cw * dpr);
+        const dh = Math.floor(ch * dpr);
+        if (dw <= 0 || dh <= 0) return;
+        if (this.canvas.width === dw && this.canvas.height === dh) return;
+
+        this._isResizingRender = true;
+        try {
+            this.render(this.game.world, this.game.camera, this.game, 1);
+        } finally {
+            this._isResizingRender = false;
+        }
+    }
+
     _handleResize() {
         if (Config.ENGINE_MODE === "runtime") return;
 
-        const dpr = window.devicePixelRatio || 1;
-        const dw = Math.floor(this.canvas.clientWidth * dpr);
-        const dh = Math.floor(this.canvas.clientHeight * dpr);
+        const dpr = this._getEffectiveDPR();
+        if (!this._resizeDirty && dpr === this._lastDpr && this.canvas.width > 0 && this.canvas.height > 0) {
+            return;
+        }
+
+        const cw = this._cssWidth || this.canvas.clientWidth;
+        const ch = this._cssHeight || this.canvas.clientHeight;
+        const dw = Math.floor(cw * dpr);
+        const dh = Math.floor(ch * dpr);
 
         if (this.canvas.width !== dw || this.canvas.height !== dh) {
             this.canvas.width = dw;
             this.canvas.height = dh;
             this.gl.viewport(0, 0, dw, dh);
         }
+
+        this._lastDpr = dpr;
+        this._resizeDirty = false;
     }
 
     _updateWorldProjection(camera) {
@@ -204,8 +303,9 @@ class RendererManager {
 
     _updateUIProjection(world) {
         const uiSettings = world.settings?.ui || { width: 1920, height: 1080 };
-        const refW = uiSettings.width;
-        const refH = uiSettings.height;
+        const useExpanded = uiSettings.scaleMode === "expand" && world._uiViewport;
+        const refW = useExpanded ? world._uiViewport.width : uiSettings.width;
+        const refH = useExpanded ? world._uiViewport.height : uiSettings.height;
 
         Mat4.ortho(this.projUI, 0, refW, refH, 0, -1, 1);
         
@@ -218,6 +318,17 @@ class RendererManager {
     }
 
     destroy() {
+        if (typeof window !== "undefined" && this._onWindowResize) {
+            window.removeEventListener("resize", this._onWindowResize);
+            this._onWindowResize = null;
+        }
+        if (this._resizeObserver) {
+            this._resizeObserver.disconnect();
+            this._resizeObserver = null;
+        }
+        if (this.ctx && typeof this.ctx.destroy === "function") {
+            this.ctx.destroy();
+        }
         if (!this.gl) return;
         
         const loseCtx = this.gl.getExtension('WEBGL_lose_context');
@@ -274,13 +385,25 @@ class ImageRenderer {
         this.cache = cache;
         this.isWebGL2 = typeof WebGL2RenderingContext !== "undefined" && this.gl instanceof WebGL2RenderingContext;
 
-        this.maxSprites = 20000;
-        this.verticesPerQuad = 6;
-        this.floatsPerVertex = 7; 
+        this.maxSprites = 2048;
+        this.maxSpritesLimit = 16384;
+        this.verticesPerQuad = 4;
+        this.indicesPerQuad = 6;
+        this.floatsPerVertex = 8; 
         this.floatsPerQuad = this.verticesPerQuad * this.floatsPerVertex;
 
         this.bufferData = new Float32Array(this.maxSprites * this.floatsPerQuad);
         this.bufferIndex = 0;
+
+        this.maxTexSlots = Math.max(
+            1,
+            Math.min(
+                8,
+                (typeof this.gl.getParameter === "function" ? this.gl.getParameter(this.gl.MAX_TEXTURE_IMAGE_UNITS) : 8) || 8
+            )
+        );
+        this.boundTextures = [];
+        this._texSlotIndices = new Int32Array([0, 1, 2, 3, 4, 5, 6, 7]).subarray(0, this.maxTexSlots);
 
         this.currentTexture = null;
         this.currentFilterMode = null;
@@ -316,28 +439,29 @@ class ImageRenderer {
             layout(location=1) in vec2 aUV;
             layout(location=2) in float aAlpha;
             layout(location=3) in vec2 aDimension;
+            layout(location=4) in float aTexIndex;
             uniform mat4 uProjection;
-            out vec2 vUV; out float vAlpha; out vec2 vDimension;
+            out vec2 vUV; out float vAlpha; out vec2 vDimension; out float vTexIndex;
             void main(){
-                vUV = aUV; vAlpha = aAlpha; vDimension = aDimension;
+                vUV = aUV; vAlpha = aAlpha; vDimension = aDimension; vTexIndex = aTexIndex;
                 gl_Position = uProjection * vec4(aPos, 0.0, 1.0);
             }
         ` : `
-            attribute vec2 aPos; attribute vec2 aUV; attribute float aAlpha; attribute vec2 aDimension;
+            attribute vec2 aPos; attribute vec2 aUV; attribute float aAlpha; attribute vec2 aDimension; attribute float aTexIndex;
             uniform mat4 uProjection;
-            varying vec2 vUV; varying float vAlpha; varying vec2 vDimension;
+            varying vec2 vUV; varying float vAlpha; varying vec2 vDimension; varying float vTexIndex;
             void main(){
-                vUV = aUV; vAlpha = aAlpha; vDimension = aDimension;
+                vUV = aUV; vAlpha = aAlpha; vDimension = aDimension; vTexIndex = aTexIndex;
                 gl_Position = uProjection * vec4(aPos, 0.0, 1.0);
             }
         `;
 
         const fs = this.isWebGL2 ? `#version 300 es
             precision mediump float;
-            in vec2 vUV; in float vAlpha; in vec2 vDimension;
+            in vec2 vUV; in float vAlpha; in vec2 vDimension; in float vTexIndex;
             out vec4 outColor;
             
-            uniform sampler2D uTex;
+            uniform sampler2D uTex[8];
             uniform float uUseSDF;
             
             void main(){
@@ -348,7 +472,16 @@ class ImageRenderer {
                     float isLight = mod(cell.x + cell.y, 2.0);
                     c = vec4(mix(vec3(0.2), vec3(0.3), isLight), 1.0);
                 } else {
-                    vec4 texColor = texture(uTex, vUV);
+                    int texIdx = int(vTexIndex + 0.5);
+                    vec4 texColor;
+                    if (texIdx == 0) texColor = texture(uTex[0], vUV);
+                    else if (texIdx == 1) texColor = texture(uTex[1], vUV);
+                    else if (texIdx == 2) texColor = texture(uTex[2], vUV);
+                    else if (texIdx == 3) texColor = texture(uTex[3], vUV);
+                    else if (texIdx == 4) texColor = texture(uTex[4], vUV);
+                    else if (texIdx == 5) texColor = texture(uTex[5], vUV);
+                    else if (texIdx == 6) texColor = texture(uTex[6], vUV);
+                    else texColor = texture(uTex[7], vUV);
                     
                     if (uUseSDF > 0.5) {
                         float distance = texColor.a; 
@@ -366,9 +499,9 @@ class ImageRenderer {
         ` : `
             ${hasDeriv ? "#extension GL_OES_standard_derivatives : enable" : ""}
             precision mediump float;
-            varying vec2 vUV; varying float vAlpha; varying vec2 vDimension;
+            varying vec2 vUV; varying float vAlpha; varying vec2 vDimension; varying float vTexIndex;
             
-            uniform sampler2D uTex;
+            uniform sampler2D uTex[8];
             uniform float uUseSDF; 
             
             void main(){
@@ -379,7 +512,16 @@ class ImageRenderer {
                     float isLight = mod(cell.x + cell.y, 2.0);
                     c = vec4(mix(vec3(0.2), vec3(0.3), isLight), 1.0);
                 } else {
-                    vec4 texColor = texture2D(uTex, vUV);
+                    int texIdx = int(vTexIndex + 0.5);
+                    vec4 texColor;
+                    if (texIdx == 0) texColor = texture2D(uTex[0], vUV);
+                    else if (texIdx == 1) texColor = texture2D(uTex[1], vUV);
+                    else if (texIdx == 2) texColor = texture2D(uTex[2], vUV);
+                    else if (texIdx == 3) texColor = texture2D(uTex[3], vUV);
+                    else if (texIdx == 4) texColor = texture2D(uTex[4], vUV);
+                    else if (texIdx == 5) texColor = texture2D(uTex[5], vUV);
+                    else if (texIdx == 6) texColor = texture2D(uTex[6], vUV);
+                    else texColor = texture2D(uTex[7], vUV);
                     
                     if (uUseSDF > 0.5) {
                         float distance = texColor.a; 
@@ -412,32 +554,95 @@ class ImageRenderer {
             gl.bindAttribLocation(program, 1, "aUV");
             gl.bindAttribLocation(program, 2, "aAlpha");
             gl.bindAttribLocation(program, 3, "aDimension");
+            gl.bindAttribLocation(program, 4, "aTexIndex");
         }
         
         gl.linkProgram(program);
         this.program = program;
         this.uProjection = gl.getUniformLocation(program, "uProjection");
-        this.uTex = gl.getUniformLocation(program, "uTex");
+        this.uTex = gl.getUniformLocation(program, "uTex") || gl.getUniformLocation(program, "uTex[0]");
         this.uUseSDF = gl.getUniformLocation(program, "uUseSDF"); 
+    }
+
+    _buildQuadIndices(quadCount) {
+        const indices = new Uint16Array(quadCount * this.indicesPerQuad);
+        for (let q = 0; q < quadCount; q++) {
+            const vi = q * 4;
+            const ii = q * 6;
+            indices[ii]     = vi;
+            indices[ii + 1] = vi + 1;
+            indices[ii + 2] = vi + 2;
+            indices[ii + 3] = vi + 1;
+            indices[ii + 4] = vi + 3;
+            indices[ii + 5] = vi + 2;
+        }
+        return indices;
     }
 
     _createBuffers() {
         const gl = this.gl;
         this.vbo = gl.createBuffer();
+        this.ibo = gl.createBuffer();
         this.vao = this.ctx.createVAO();
 
         this.cache.bindVAO(this.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         gl.bufferData(gl.ARRAY_BUFFER, this.bufferData, gl.DYNAMIC_DRAW);
 
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this._buildQuadIndices(this.maxSprites), gl.STATIC_DRAW);
+
         const stride = this.floatsPerVertex * 4;
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0); 
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 8); 
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 16); 
         gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, stride, 20); 
+        gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 28);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         this.cache.bindVAO(null);
+    }
+
+    _ensureQuadCapacity() {
+        if (this.bufferIndex + this.floatsPerQuad <= this.bufferData.length) return;
+        if (this.maxSprites < this.maxSpritesLimit) {
+            const nextMax = Math.min(this.maxSpritesLimit, this.maxSprites * 2);
+            const nextBuffer = new Float32Array(nextMax * this.floatsPerQuad);
+            nextBuffer.set(this.bufferData.subarray(0, this.bufferIndex));
+            this.bufferData = nextBuffer;
+            this.maxSprites = nextMax;
+
+            const gl = this.gl;
+            this.cache.bindVAO(this.vao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, this.bufferData.byteLength, gl.DYNAMIC_DRAW);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this._buildQuadIndices(this.maxSprites), gl.STATIC_DRAW);
+            gl.bindBuffer(gl.ARRAY_BUFFER, null);
+            this.cache.bindVAO(null);
+            return;
+        }
+        this.flush();
+    }
+
+    _resolveTextureSlot(targetGLTexture, filterMode, useSDF) {
+        if (this.currentFilterMode !== filterMode || this.currentUseSDF !== useSDF) {
+            this.flush();
+            this.currentFilterMode = filterMode;
+            this.currentUseSDF = useSDF;
+        }
+
+        let slot = this.boundTextures.indexOf(targetGLTexture);
+        if (slot === -1) {
+            if (this.boundTextures.length >= this.maxTexSlots) {
+                this.flush();
+                this.currentFilterMode = filterMode;
+                this.currentUseSDF = useSDF;
+            }
+            slot = this.boundTextures.length;
+            this.boundTextures.push(targetGLTexture);
+        }
+        return slot;
     }
 
     drawQuad(texRes, source, vertices, options, projection) {
@@ -456,15 +661,8 @@ class ImageRenderer {
         const dimW = shouldChecker ? (source?.w || 32) : 0;
         const dimH = shouldChecker ? (source?.h || 32) : 0;
 
-        if (this.currentTexture !== targetGLTexture || 
-            this.currentFilterMode !== filterMode || 
-            this.currentUseSDF !== useSDF) {
-            
-            this.flush();
-            this.currentTexture = targetGLTexture;
-            this.currentFilterMode = filterMode;
-            this.currentUseSDF = useSDF;
-        }
+        this._ensureQuadCapacity();
+        const texSlot = this._resolveTextureSlot(targetGLTexture, filterMode, useSDF);
 
         let u0 = 0, v0 = 0, u1 = 1, v1 = 1;
         if (!shouldChecker && isValidTexture) {
@@ -485,19 +683,13 @@ class ImageRenderer {
             v1 = ((source.y + source.h) / th) - insetY;
         }
 
-        if (this.bufferIndex + 42 >= this.bufferData.length) {
-            this.flush();
-        }
-
         const d = this.bufferData;
         let i = this.bufferIndex;
 
-        d[i++] = vertices.tl.x; d[i++] = vertices.tl.y; d[i++] = u0; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = vertices.tr.x; d[i++] = vertices.tr.y; d[i++] = u1; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = vertices.bl.x; d[i++] = vertices.bl.y; d[i++] = u0; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = vertices.tr.x; d[i++] = vertices.tr.y; d[i++] = u1; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = vertices.br.x; d[i++] = vertices.br.y; d[i++] = u1; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = vertices.bl.x; d[i++] = vertices.bl.y; d[i++] = u0; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
+        d[i++] = vertices.tl.x; d[i++] = vertices.tl.y; d[i++] = u0; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
+        d[i++] = vertices.tr.x; d[i++] = vertices.tr.y; d[i++] = u1; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
+        d[i++] = vertices.bl.x; d[i++] = vertices.bl.y; d[i++] = u0; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
+        d[i++] = vertices.br.x; d[i++] = vertices.br.y; d[i++] = u1; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
 
         this.bufferIndex = i;
     }
@@ -523,15 +715,8 @@ class ImageRenderer {
         const dimW = shouldChecker ? w : 0;
         const dimH = shouldChecker ? h : 0;
 
-        if (this.currentTexture !== targetGLTexture || 
-            this.currentFilterMode !== filterMode || 
-            this.currentUseSDF !== useSDF) {
-            
-            this.flush();
-            this.currentTexture = targetGLTexture;
-            this.currentFilterMode = filterMode;
-            this.currentUseSDF = useSDF;
-        }
+        this._ensureQuadCapacity();
+        const texSlot = this._resolveTextureSlot(targetGLTexture, filterMode, useSDF);
 
         const finalSX = flipX ? -sx : sx;
         const finalSY = flipY ? -sy : sy;
@@ -547,19 +732,13 @@ class ImageRenderer {
             v1 = (source.y + source.h) / th;
         }
 
-        if (this.bufferIndex + 42 >= this.bufferData.length) {
-            this.flush();
-        }
-
         const d = this.bufferData;
         let i = this.bufferIndex;
 
-        d[i++] = v.tl.x; d[i++] = v.tl.y; d[i++] = u0; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = v.tr.x; d[i++] = v.tr.y; d[i++] = u1; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = v.bl.x; d[i++] = v.bl.y; d[i++] = u0; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = v.tr.x; d[i++] = v.tr.y; d[i++] = u1; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = v.br.x; d[i++] = v.br.y; d[i++] = u1; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
-        d[i++] = v.bl.x; d[i++] = v.bl.y; d[i++] = u0; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH;
+        d[i++] = v.tl.x; d[i++] = v.tl.y; d[i++] = u0; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
+        d[i++] = v.tr.x; d[i++] = v.tr.y; d[i++] = u1; d[i++] = v0; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
+        d[i++] = v.bl.x; d[i++] = v.bl.y; d[i++] = u0; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
+        d[i++] = v.br.x; d[i++] = v.br.y; d[i++] = u1; d[i++] = v1; d[i++] = opacity; d[i++] = dimW; d[i++] = dimH; d[i++] = texSlot;
 
         this.bufferIndex = i;
     }
@@ -570,21 +749,46 @@ class ImageRenderer {
 
         this.cache.useProgram(this.program);
         this.cache.bindVAO(this.vao);
-        this.cache.bindTexture(this.currentTexture);
 
         const glFilter = this.FILTER_MODES[this.currentFilterMode] || gl.NEAREST;
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, glFilter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, glFilter);
+        const boundCount = this.boundTextures.length;
+        for (let slot = 0; slot < boundCount; slot++) {
+            const tex = this.boundTextures[slot];
+            if (typeof gl.activeTexture === "function") {
+                gl.activeTexture(gl.TEXTURE0 + slot);
+            }
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            if (tex && tex._lupisFilterMode !== glFilter) {
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, glFilter);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, glFilter);
+                tex._lupisFilterMode = glFilter;
+            }
+        }
+        if (typeof gl.activeTexture === "function") {
+            gl.activeTexture(gl.TEXTURE0);
+        }
+        this.cache.currentTexture = this.boundTextures[0] || null;
 
         gl.uniformMatrix4fv(this.uProjection, false, this.lastProjection);
-        gl.uniform1i(this.uTex, 0);
+        if (typeof gl.uniform1iv === "function") {
+            gl.uniform1iv(this.uTex, this._texSlotIndices);
+        } else {
+            gl.uniform1i(this.uTex, 0);
+        }
         gl.uniform1f(this.uUseSDF, this.currentUseSDF ? 1.0 : 0.0);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.bufferData.subarray(0, this.bufferIndex));
-        gl.drawArrays(gl.TRIANGLES, 0, this.bufferIndex / this.floatsPerVertex);
+        const quadCount = this.bufferIndex / this.floatsPerQuad;
+        if (typeof gl.drawElements === "function" && this.ibo) {
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+            gl.drawElements(gl.TRIANGLES, quadCount * this.indicesPerQuad, gl.UNSIGNED_SHORT, 0);
+        } else {
+            gl.drawArrays(gl.TRIANGLES, 0, this.bufferIndex / this.floatsPerVertex);
+        }
 
         this.bufferIndex = 0;
+        this.boundTextures.length = 0;
     }
 }
 __exports.default = ImageRenderer;
@@ -598,13 +802,14 @@ class ShapeRenderer {
         this.ctx = ctx;
         this.gl = ctx.gl;
         this.cache = cache;
-        this.isWebGL2 = this.gl instanceof WebGL2RenderingContext;
+        this.isWebGL2 = typeof WebGL2RenderingContext !== "undefined" && this.gl instanceof WebGL2RenderingContext;
 
-        this.maxVerts = 60000;
+        this.maxVerts = 8192;
         this.floatsPerVert = 6; 
         this.data = new Float32Array(this.maxVerts * this.floatsPerVert);
         this.index = 0;
         this.currentProjection = null;
+        this._topologyCache = new WeakMap();
 
         this._createShader();
         this._createBuffers();
@@ -854,21 +1059,34 @@ class ShapeRenderer {
             return [c[0], c[1], c[2], c[3] * finalAlpha];
         };
 
-        const pointMap = new Map();
-        const usedPointIds = new Set();
+        const len = elements.length;
+        const lastEl = elements[len - 1];
+        let topo = this._topologyCache.get(elements);
+        if (!topo || topo.len !== len || topo.lastEl !== lastEl) {
+            const pointMap = new Map();
+            const usedPointIds = new Set();
 
-        for (const el of elements) {
-            if (el.type === 'point') pointMap.set(el.id, el);
-            else if (el.type === 'segment' || el.type === 'polygon') {
-                (el.points || []).forEach(id => usedPointIds.add(id));
-            } else if (el.type === 'line') {
-                if (el.p1) usedPointIds.add(el.p1);
-                if (el.p2) usedPointIds.add(el.p2);
-            } else if (el.type === 'circle') {
-                if (el.pCenter) usedPointIds.add(el.pCenter);
-                if (el.pEdge) usedPointIds.add(el.pEdge);
+            for (let i = 0; i < len; i++) {
+                const el = elements[i];
+                if (!el) continue;
+                if (el.type === 'point') pointMap.set(el.id, el);
+                else if (el.type === 'segment' || el.type === 'polygon') {
+                    const pts = el.points;
+                    if (pts) {
+                        for (let j = 0; j < pts.length; j++) usedPointIds.add(pts[j]);
+                    }
+                } else if (el.type === 'line') {
+                    if (el.p1) usedPointIds.add(el.p1);
+                    if (el.p2) usedPointIds.add(el.p2);
+                } else if (el.type === 'circle') {
+                    if (el.pCenter) usedPointIds.add(el.pCenter);
+                    if (el.pEdge) usedPointIds.add(el.pEdge);
+                }
             }
+            topo = { len, lastEl, pointMap, usedPointIds };
+            this._topologyCache.set(elements, topo);
         }
+        const { pointMap, usedPointIds } = topo;
 
         const cameraScale = this.ctx.camera?.scale || 1;
         const baseWorldRadius = 5.0; 
@@ -1219,9 +1437,12 @@ class TextRenderer {
         this.cache = cache;
         this.s = getShared(this.gl);
 
-        this.maxGlyphs = 20000;
+        this.maxGlyphs = 2048;
+        this.maxGlyphsLimit = 16384;
+        this.verticesPerGlyph = 4;
+        this.indicesPerGlyph = 6;
         this.floatsPerVertex = 8; 
-        this.floatsPerGlyph = this.floatsPerVertex * 6; 
+        this.floatsPerGlyph = this.verticesPerGlyph * this.floatsPerVertex; 
 
         this.bufferData = new Float32Array(this.maxGlyphs * this.floatsPerGlyph);
         this.bufferIndex = 0;
@@ -1235,9 +1456,25 @@ class TextRenderer {
         this._lastOutlineColor = [0,0,0,1];
 
         this.vbo = this.gl.createBuffer();
+        this.ibo = this.gl.createBuffer();
         this.vao = this.ctx.createVAO();
 
         this._initVAO();
+    }
+
+    _buildQuadIndices(quadCount) {
+        const indices = new Uint16Array(quadCount * this.indicesPerGlyph);
+        for (let q = 0; q < quadCount; q++) {
+            const vi = q * 4;
+            const ii = q * 6;
+            indices[ii]     = vi;
+            indices[ii + 1] = vi + 1;
+            indices[ii + 2] = vi + 2;
+            indices[ii + 3] = vi + 1;
+            indices[ii + 4] = vi + 3;
+            indices[ii + 5] = vi + 2;
+        }
+        return indices;
     }
 
     _initVAO() {
@@ -1246,11 +1483,37 @@ class TextRenderer {
         this.cache.bindVAO(this.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         gl.bufferData(gl.ARRAY_BUFFER, this.bufferData, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this._buildQuadIndices(this.maxGlyphs), gl.STATIC_DRAW);
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0); 
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 8); 
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 16); 
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         this.cache.bindVAO(null);
+    }
+
+    _ensureGlyphCapacity(currentIndex) {
+        if (currentIndex + this.floatsPerGlyph <= this.bufferData.length) return currentIndex;
+        if (this.maxGlyphs < this.maxGlyphsLimit) {
+            const nextMax = Math.min(this.maxGlyphsLimit, this.maxGlyphs * 2);
+            const nextBuffer = new Float32Array(nextMax * this.floatsPerGlyph);
+            nextBuffer.set(this.bufferData.subarray(0, currentIndex));
+            this.bufferData = nextBuffer;
+            this.maxGlyphs = nextMax;
+
+            const gl = this.gl;
+            this.cache.bindVAO(this.vao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, this.bufferData.byteLength, gl.DYNAMIC_DRAW);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this._buildQuadIndices(this.maxGlyphs), gl.STATIC_DRAW);
+            gl.bindBuffer(gl.ARRAY_BUFFER, null);
+            this.cache.bindVAO(null);
+            return currentIndex;
+        }
+        this.bufferIndex = currentIndex;
+        this.flush();
+        return 0;
     }
 
     drawText(font, str, x, y, w, h, size, color, projection, rot = 0, sx = 1, sy = 1, px = 0, py = 0, alpha = 1, flipX = false, flipY = false, options = {}) {
@@ -1302,8 +1565,7 @@ class TextRenderer {
         }
 
         const renderStringVertices = (textColor, textAlpha, shadowOx = 0, shadowOy = 0) => {
-            const d = this.bufferData;
-            const maxBufferLen = d.length;
+            let d = this.bufferData;
             let i = this.bufferIndex;
             const scale = size / font.info.size;
             const lSpacing = (options.letterSpacing || 0) * scale;
@@ -1364,11 +1626,10 @@ class TextRenderer {
                     const gdat = font.chars[ch.charCodeAt(0)];
                     if (!gdat) continue;
 
-                    // Ensure capacity for 6 vertices (48 floats)
-                    if (i + 48 >= maxBufferLen) {
-                        this.bufferIndex = i;
-                        this.flush();
-                        i = 0;
+                    // Ensure capacity for 4 vertices (32 floats)
+                    if (i + 32 > d.length) {
+                        i = this._ensureGlyphCapacity(i);
+                        d = this.bufferData;
                     }
 
                     const x0 = cx + gdat.ox * scale + alignOffsetX - measurement.xMin;
@@ -1396,22 +1657,17 @@ class TextRenderer {
                     const u0 = gdat.x * invTexW, v0 = gdat.y * invTexH;
                     const u1 = (gdat.x + gdat.w) * invTexW, v1 = (gdat.y + gdat.h) * invTexH;
 
-                    // Triangle 1: TL, TR, BL
+                    // Indexed quad: TL, TR, BL, BR
                     d[i++] = tlX; d[i++] = tlY; d[i++] = u0; d[i++] = v0; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
                     d[i++] = trX; d[i++] = trY; d[i++] = u1; d[i++] = v0; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
                     d[i++] = blX; d[i++] = blY; d[i++] = u0; d[i++] = v1; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
-
-                    // Triangle 2: TR, BR, BL
-                    d[i++] = trX; d[i++] = trY; d[i++] = u1; d[i++] = v0; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
                     d[i++] = brX; d[i++] = brY; d[i++] = u1; d[i++] = v1; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
-                    d[i++] = blX; d[i++] = blY; d[i++] = u0; d[i++] = v1; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
 
                     cx += (gdat.adv * scale) + lSpacing;
                 }
                 cy += measurement.lineH;
             }
             this.bufferIndex = i;
-            if (i >= maxBufferLen - (this.maxGlyphs * this.floatsPerGlyph / 2)) this.flush();
         };
 
         if (options.shadowEnabled && options.shadowColor) {
@@ -1458,7 +1714,13 @@ class TextRenderer {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.bufferData.subarray(0, this.bufferIndex));
         
-        gl.drawArrays(gl.TRIANGLES, 0, this.bufferIndex / this.floatsPerVertex);
+        const glyphCount = this.bufferIndex / this.floatsPerGlyph;
+        if (typeof gl.drawElements === "function" && this.ibo) {
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+            gl.drawElements(gl.TRIANGLES, glyphCount * this.indicesPerGlyph, gl.UNSIGNED_SHORT, 0);
+        } else {
+            gl.drawArrays(gl.TRIANGLES, 0, this.bufferIndex / this.floatsPerVertex);
+        }
         
         this.bufferIndex = 0;
     }
@@ -1573,15 +1835,18 @@ __exports.default = GLAudioResource;
 };
 // === Module: Renderer/Graphic/GLContext.js ===
 __reg.m["Renderer/Graphic/GLContext.js"] = function(__require, __exports, __module) {
+const __imp_0 = __require("Core/Config.js"); const Config = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+
 class GLContext {
-    constructor(canvas) {
+    constructor(canvas, options = {}) {
+        const isRuntime = Config.ENGINE_MODE === "runtime";
         const opts = {
             alpha: false,
             antialias: false,
             depth: false,
             stencil: false,
-            preserveDrawingBuffer: true,
-            powerPreference: "high-performance"
+            preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
+            powerPreference: options.powerPreference ?? (isRuntime ? "default" : "high-performance")
         };
 
         let gl = canvas.getContext("webgl2", opts);
@@ -1595,7 +1860,10 @@ class GLContext {
 
         if (!gl) throw new Error("WebGL is not supported.");
 
+        this.canvas = canvas;
         this.gl = gl;
+        this.options = opts;
+        this.isContextLost = false;
 
         this.vaoExt = null;
         if (!this.isWebGL2) {
@@ -1615,12 +1883,47 @@ class GLContext {
             else if (this.vaoExt) this.vaoExt.bindVertexArrayOES(vao);
         };
 
+        this._onContextLost = (e) => {
+            if (e && typeof e.preventDefault === "function") e.preventDefault();
+            this.isContextLost = true;
+            if (typeof options.onContextLost === "function") {
+                options.onContextLost(e);
+            }
+        };
+
+        this._onContextRestored = (e) => {
+            this.isContextLost = false;
+            this.initState();
+            if (typeof options.onContextRestored === "function") {
+                options.onContextRestored(e);
+            }
+        };
+
+        if (canvas && typeof canvas.addEventListener === "function") {
+            canvas.addEventListener("webglcontextlost", this._onContextLost, false);
+            canvas.addEventListener("webglcontextrestored", this._onContextRestored, false);
+        }
+
+        this.initState();
+    }
+
+    initState() {
+        const gl = this.gl;
+        if (!gl) return;
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.CULL_FACE);
         gl.disable(gl.DITHER);
+    }
+
+    destroy() {
+        if (this.canvas && typeof this.canvas.removeEventListener === "function") {
+            this.canvas.removeEventListener("webglcontextlost", this._onContextLost, false);
+            this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored, false);
+        }
+        this.canvas = null;
     }
 }
 
@@ -1953,11 +2256,11 @@ class GLImageResource {
       const img = await this._loadImage(srcForImage);
       const textureData = this._uploadToGPU(img);
       textureData.src = srcForImage;
-      textureData.image = img;
+      textureData.image = null;
       
       if (asset.meta?.dimensions) {
-        if (!asset.meta.dimensions.w) asset.meta.dimensions.w = img.width;
-        if (!asset.meta.dimensions.h) asset.meta.dimensions.h = img.height;
+        if (!asset.meta.dimensions.w) asset.meta.dimensions.w = textureData.width;
+        if (!asset.meta.dimensions.h) asset.meta.dimensions.h = textureData.height;
       }
 
       return textureData;
@@ -1968,7 +2271,16 @@ class GLImageResource {
     }
   }
 
-  _loadImage(url) {
+  async _loadImage(url) {
+    if (typeof createImageBitmap === 'function' && typeof fetch === 'function' && (url.startsWith('blob:') || url.startsWith('data:'))) {
+      try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        return await createImageBitmap(blob);
+      } catch {
+        // Fallback to HTMLImageElement
+      }
+    }
     return new Promise((resolve, reject) => {
       const img = new Image();
       if (!url.startsWith('blob:') && !url.startsWith('data:')) {
@@ -2007,11 +2319,39 @@ class GLImageResource {
 
   _uploadToGPU(image) {
     const gl = this.gl;
+    let source = image;
+    let texWidth = image.width;
+    let texHeight = image.height;
+    let isBitmap = typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap;
+
+    const maxTexSize = typeof gl.getParameter === "function" && gl.MAX_TEXTURE_SIZE
+      ? gl.getParameter(gl.MAX_TEXTURE_SIZE)
+      : 0;
+
+    if (maxTexSize > 0 && (texWidth > maxTexSize || texHeight > maxTexSize)) {
+      const scale = Math.min(maxTexSize / texWidth, maxTexSize / texHeight);
+      const nextW = Math.max(1, Math.floor(texWidth * scale));
+      const nextH = Math.max(1, Math.floor(texHeight * scale));
+      if (typeof document !== "undefined") {
+        const off = document.createElement("canvas");
+        off.width = nextW;
+        off.height = nextH;
+        const ctx = off.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(image, 0, 0, nextW, nextH);
+          source = off;
+          texWidth = nextW;
+          texHeight = nextH;
+        }
+      }
+      console.warn(`[GLImageResource] Texture exceeded MAX_TEXTURE_SIZE (${maxTexSize}); scaled to ${texWidth}x${texHeight}.`);
+    }
+
     const tex = gl.createTexture();
 
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -2020,13 +2360,28 @@ class GLImageResource {
 
     gl.bindTexture(gl.TEXTURE_2D, null);
 
+    // Release decoded pixel buffer from JS RAM after uploading to GPU VRAM
+    if (isBitmap && typeof image.close === "function") {
+      image.close();
+    } else if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement) {
+      image.onload = null;
+      image.onerror = null;
+    }
+
     return {
       id: __textureID++,
       type: "gl",
       glTexture: tex,
-      width: image.width,
-      height: image.height
+      width: texWidth,
+      height: texHeight,
+      image: null
     };
+  }
+
+  disposeTexture(textureData) {
+    if (!this.gl || !textureData?.glTexture) return;
+    this.gl.deleteTexture(textureData.glTexture);
+    textureData.glTexture = null;
   }
 }
 
@@ -2083,26 +2438,38 @@ const __imp_0 = __require("Core/Config.js"); const Config = __imp_0.default !== 
 const __imp_1 = __require("Util/FontMath.js"); const FontMath = __imp_1.default !== undefined ? __imp_1.default : __imp_1;
 
 class RenderUtils {
-    static getHierarchicalOrder(entities) {
+    static _compareIds(idA, idB) {
+        return idA < idB ? -1 : (idA > idB ? 1 : 0);
+    }
+
+    static getHierarchicalOrder(entities, layer = null) {
         if (!Array.isArray(entities) || entities.length === 0) return [];
+
+        if (layer && !layer._orderDirty && layer._sortedEntities && layer._sortedEntitiesLen === entities.length) {
+            return layer._sortedEntities;
+        }
 
         const entityMap = new Map();
         const childrenMap = new Map();
         const rootEntities = [];
 
-        for (const e of entities) {
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
             if (!e) continue;
             entityMap.set(String(e.id), e);
         }
 
-        for (const e of entities) {
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
             if (!e) continue;
             const parentId = e.parentId ? String(e.parentId) : null;
             if (parentId && entityMap.has(parentId)) {
-                if (!childrenMap.has(parentId)) {
-                    childrenMap.set(parentId, []);
+                let bucket = childrenMap.get(parentId);
+                if (!bucket) {
+                    bucket = [];
+                    childrenMap.set(parentId, bucket);
                 }
-                childrenMap.get(parentId).push(e);
+                bucket.push(e);
             } else {
                 rootEntities.push(e);
             }
@@ -2119,7 +2486,7 @@ class RenderUtils {
 
             const idA = String(a?.id || "");
             const idB = String(b?.id || "");
-            return idA.localeCompare(idB);
+            return idA < idB ? -1 : (idA > idB ? 1 : 0);
         };
 
         rootEntities.sort(compareSiblings);
@@ -2132,41 +2499,45 @@ class RenderUtils {
             if (visited.has(nodeId)) return;
             visited.add(nodeId);
 
-            const children = childrenMap.get(nodeId) || [];
-            children.sort(compareSiblings);
+            const children = childrenMap.get(nodeId);
+            if (children && children.length > 0) {
+                children.sort(compareSiblings);
+                const parentZ = node.zIndex ?? 0;
+                const behindChildren = [];
+                const frontChildren = [];
 
-            const parentZ = node.zIndex ?? 0;
-            const behindChildren = [];
-            const frontChildren = [];
-
-            for (const child of children) {
-                const childZ = child.zIndex ?? 0;
-                if (childZ < parentZ) {
-                    behindChildren.push(child);
-                } else {
-                    frontChildren.push(child);
+                for (let i = 0; i < children.length; i++) {
+                    const child = children[i];
+                    if ((child.zIndex ?? 0) < parentZ) {
+                        behindChildren.push(child);
+                    } else {
+                        frontChildren.push(child);
+                    }
                 }
-            }
 
-            for (const child of behindChildren) {
-                traverse(child);
-            }
-
-            result.push(node);
-
-            for (const child of frontChildren) {
-                traverse(child);
+                for (let i = 0; i < behindChildren.length; i++) traverse(behindChildren[i]);
+                result.push(node);
+                for (let i = 0; i < frontChildren.length; i++) traverse(frontChildren[i]);
+            } else {
+                result.push(node);
             }
         };
 
-        for (const root of rootEntities) {
-            traverse(root);
+        for (let i = 0; i < rootEntities.length; i++) {
+            traverse(rootEntities[i]);
         }
 
-        for (const e of entities) {
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
             if (e && !visited.has(String(e.id))) {
                 result.push(e);
             }
+        }
+
+        if (layer) {
+            layer._sortedEntities = result;
+            layer._sortedEntitiesLen = entities.length;
+            layer._orderDirty = false;
         }
 
         return result;
@@ -2193,27 +2564,170 @@ class RenderUtils {
 
             const idA = String(a?.id || "");
             const idB = String(b?.id || "");
-            return idA.localeCompare(idB);
+            return idA < idB ? -1 : (idA > idB ? 1 : 0);
         });
     }
 
-    static findEntityById(world, id) {
-        if (!id) return null;
-        if (Array.isArray(world?.entities)) {
-            const foundInWorld = world.entities.find(e => String(e.id) === String(id));
-            if (foundInWorld) return foundInWorld;
+    static beginFrameCache(world) {
+        if (!world) return;
+        world._frameId = ((world._frameId || 0) + 1) | 0;
+        if (world._frameId === 0) world._frameId = 1;
+
+        let layerMap = world._frameLayerMap;
+        if (!layerMap) {
+            layerMap = new Map();
+            world._frameLayerMap = layerMap;
+        } else {
+            layerMap.clear();
         }
-        const allLayers = [...(world?.layersWorld || []), ...(world?.layersUI || [])];
-        for (const layer of allLayers) {
-            if (!layer?.entities) continue;
-            const found = layer.entities.find(e => String(e.id) === String(id));
-            if (found) return found;
+
+        const hasPermanentEntityMap = world.entityMap instanceof Map && Array.isArray(world.entities) && world.entityMap.size === world.entities.length;
+        let entityMap = null;
+        if (!hasPermanentEntityMap) {
+            entityMap = world._frameEntityMap;
+            if (!entityMap) {
+                entityMap = new Map();
+                world._frameEntityMap = entityMap;
+            } else {
+                entityMap.clear();
+            }
+
+            const worldEntities = world.entities;
+            if (Array.isArray(worldEntities)) {
+                for (let i = 0; i < worldEntities.length; i++) {
+                    const e = worldEntities[i];
+                    if (e && e.id !== undefined && e.id !== null) {
+                        entityMap.set(String(e.id), e);
+                    }
+                }
+            }
+        }
+
+        const worldLayers = world.layersWorld;
+        if (Array.isArray(worldLayers)) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                const layer = worldLayers[i];
+                if (!layer) continue;
+                if (layer.id !== undefined && layer.id !== null) {
+                    layerMap.set(String(layer.id), layer);
+                }
+                if (entityMap && Array.isArray(layer.entities)) {
+                    const ents = layer.entities;
+                    for (let j = 0; j < ents.length; j++) {
+                        const e = ents[j];
+                        if (e && e.id !== undefined && e.id !== null) {
+                            entityMap.set(String(e.id), e);
+                        }
+                    }
+                }
+            }
+        }
+
+        const uiLayers = world.layersUI;
+        if (Array.isArray(uiLayers)) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                const layer = uiLayers[i];
+                if (!layer) continue;
+                if (layer.id !== undefined && layer.id !== null) {
+                    layerMap.set(String(layer.id), layer);
+                }
+                if (entityMap && Array.isArray(layer.entities)) {
+                    const ents = layer.entities;
+                    for (let j = 0; j < ents.length; j++) {
+                        const e = ents[j];
+                        if (e && e.id !== undefined && e.id !== null) {
+                            entityMap.set(String(e.id), e);
+                        }
+                    }
+                }
+            }
+        }
+
+        world._usePermanentEntityMap = hasPermanentEntityMap;
+        world._frameCacheActive = true;
+    }
+
+    static endFrameCache(world) {
+        if (world) {
+            world._frameCacheActive = false;
+            world._usePermanentEntityMap = false;
+        }
+    }
+
+    static _findLayerById(world, layerId) {
+        if (!world || !layerId) return null;
+        const targetId = String(layerId);
+        if (world._frameCacheActive && world._frameLayerMap) {
+            return world._frameLayerMap.get(targetId) || null;
+        }
+        const worldLayers = world.layersWorld;
+        if (Array.isArray(worldLayers)) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                if (worldLayers[i] && String(worldLayers[i].id) === targetId) return worldLayers[i];
+            }
+        }
+        const uiLayers = world.layersUI;
+        if (Array.isArray(uiLayers)) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                if (uiLayers[i] && String(uiLayers[i].id) === targetId) return uiLayers[i];
+            }
+        }
+        return null;
+    }
+
+    static findEntityById(world, id) {
+        if (!id || !world) return null;
+        const targetId = String(id);
+        if (world._frameCacheActive) {
+            if (world._usePermanentEntityMap && world.entityMap) {
+                return world.entityMap.get(targetId) || null;
+            }
+            if (world._frameEntityMap) {
+                return world._frameEntityMap.get(targetId) || null;
+            }
+        }
+        if (world.entityMap instanceof Map && Array.isArray(world.entities) && world.entityMap.size === world.entities.length && world.entityMap.size > 0) {
+            const mapped = world.entityMap.get(targetId);
+            if (mapped) return mapped;
+        }
+        const worldEntities = world.entities;
+        if (Array.isArray(worldEntities)) {
+            for (let i = 0; i < worldEntities.length; i++) {
+                const e = worldEntities[i];
+                if (e && String(e.id) === targetId) return e;
+            }
+        }
+        const worldLayers = world.layersWorld;
+        if (Array.isArray(worldLayers)) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                const ents = worldLayers[i]?.entities;
+                if (!Array.isArray(ents)) continue;
+                for (let j = 0; j < ents.length; j++) {
+                    if (ents[j] && String(ents[j].id) === targetId) return ents[j];
+                }
+            }
+        }
+        const uiLayers = world.layersUI;
+        if (Array.isArray(uiLayers)) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                const ents = uiLayers[i]?.entities;
+                if (!Array.isArray(ents)) continue;
+                for (let j = 0; j < ents.length; j++) {
+                    if (ents[j] && String(ents[j].id) === targetId) return ents[j];
+                }
+            }
         }
         return null;
     }
 
     static calculateAbsoluteTransform(e, world) {
         if (!e) return { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5, width: 0, height: 0 };
+
+        const frameId = world?._frameCacheActive ? world._frameId : 0;
+        if (frameId && e._absTransformFrameId === frameId && e._absTransformCache) {
+            return e._absTransformCache;
+        }
+
         const comps = e.components;
         const isUI = Boolean(comps?.UITransform);
         const t = comps && (comps.UITransform || comps.Transform);
@@ -2221,122 +2735,100 @@ class RenderUtils {
         const defaultPivotX = isTilemap ? 0 : 0.5;
         const defaultPivotY = isTilemap ? 0 : 0.5;
 
+        let res;
         if (!t) {
-            return {
+            res = {
                 x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1,
                 pivotX: defaultPivotX, pivotY: defaultPivotY, width: 0, height: 0
             };
-        }
+        } else {
+            const localX = t.x || 0;
+            const localY = t.y || 0;
+            const localRot = t.rotation || 0;
+            const localScaleX = t.scaleX ?? 1;
+            const localScaleY = t.scaleY ?? 1;
+            const pivotX = t.pivotX ?? defaultPivotX;
+            const pivotY = t.pivotY ?? defaultPivotY;
+            const width = t.width || 0;
+            const height = t.height || 0;
 
-        const localX = t.x || 0;
-        const localY = t.y || 0;
-        const localRot = t.rotation || 0;
-        const localScaleX = t.scaleX ?? 1;
-        const localScaleY = t.scaleY ?? 1;
-        const pivotX = t.pivotX ?? defaultPivotX;
-        const pivotY = t.pivotY ?? defaultPivotY;
-        const width = t.width || 0;
-        const height = t.height || 0;
+            const uiSettings = world?.settings?.ui || { width: 1920, height: 1080 };
+            const activeUI = (uiSettings.scaleMode === "expand" && world?._uiViewport)
+                ? world._uiViewport
+                : uiSettings;
+            const canvasW = activeUI.width ?? 1920;
+            const canvasH = activeUI.height ?? 1080;
 
-        const uiSettings = world?.settings?.ui || { width: 1920, height: 1080 };
-        const canvasW = uiSettings.width ?? 1920;
-        const canvasH = uiSettings.height ?? 1080;
+            const parentEntity = e.parentId ? this.findEntityById(world, e.parentId) : null;
+            if (!parentEntity) {
+                if (isUI) {
+                    const anchorX = t.anchorX ?? 0.5;
+                    const anchorY = t.anchorY ?? 0.5;
+                    res = {
+                        x: (canvasW * anchorX) + localX,
+                        y: (canvasH * anchorY) + localY,
+                        rotation: localRot,
+                        scaleX: localScaleX,
+                        scaleY: localScaleY,
+                        pivotX, pivotY,
+                        width, height
+                    };
+                } else {
+                    res = {
+                        x: localX,
+                        y: localY,
+                        rotation: localRot,
+                        scaleX: localScaleX,
+                        scaleY: localScaleY,
+                        pivotX, pivotY,
+                        width, height
+                    };
+                }
+            } else {
+                const parentAbs = this.calculateAbsoluteTransform(parentEntity, world);
 
-        if (!e.parentId) {
-            if (isUI) {
-                const anchorX = t.anchorX ?? 0.5;
-                const anchorY = t.anchorY ?? 0.5;
-                return {
-                    x: (canvasW * anchorX) + localX,
-                    y: (canvasH * anchorY) + localY,
-                    rotation: localRot,
-                    scaleX: localScaleX,
-                    scaleY: localScaleY,
+                let anchorOffsetX = 0;
+                let anchorOffsetY = 0;
+
+                if (isUI) {
+                    const anchorX = t.anchorX ?? 0.5;
+                    const anchorY = t.anchorY ?? 0.5;
+                    const parentW = parentAbs.width || 0;
+                    const parentH = parentAbs.height || 0;
+                    const parentPivotX = parentAbs.pivotX ?? 0.5;
+                    const parentPivotY = parentAbs.pivotY ?? 0.5;
+
+                    anchorOffsetX = parentW * (anchorX - parentPivotX) + width * (pivotX - anchorX);
+                    anchorOffsetY = parentH * (anchorY - parentPivotY) + height * (pivotY - anchorY);
+                }
+
+                const localPosWithAnchorX = anchorOffsetX + localX;
+                const localPosWithAnchorY = anchorOffsetY + localY;
+
+                const parentRad = (parentAbs.rotation || 0) * (Math.PI / 180);
+                const cos = Math.cos(parentRad);
+                const sin = Math.sin(parentRad);
+
+                const scaledLocalX = localPosWithAnchorX * (parentAbs.scaleX ?? 1);
+                const scaledLocalY = localPosWithAnchorY * (parentAbs.scaleY ?? 1);
+
+                res = {
+                    x: parentAbs.x + (scaledLocalX * cos - scaledLocalY * sin),
+                    y: parentAbs.y + (scaledLocalX * sin + scaledLocalY * cos),
+                    rotation: (parentAbs.rotation || 0) + localRot,
+                    scaleX: (parentAbs.scaleX ?? 1) * localScaleX,
+                    scaleY: (parentAbs.scaleY ?? 1) * localScaleY,
                     pivotX, pivotY,
                     width, height
                 };
             }
-            return {
-                x: localX,
-                y: localY,
-                rotation: localRot,
-                scaleX: localScaleX,
-                scaleY: localScaleY,
-                pivotX, pivotY,
-                width, height
-            };
         }
 
-        const parentEntity = this.findEntityById(world, e.parentId);
-        if (!parentEntity) {
-            if (isUI) {
-                const anchorX = t.anchorX ?? 0.5;
-                const anchorY = t.anchorY ?? 0.5;
-                return {
-                    x: (canvasW * anchorX) + localX,
-                    y: (canvasH * anchorY) + localY,
-                    rotation: localRot,
-                    scaleX: localScaleX,
-                    scaleY: localScaleY,
-                    pivotX, pivotY,
-                    width, height
-                };
-            }
-            return {
-                x: localX,
-                y: localY,
-                rotation: localRot,
-                scaleX: localScaleX,
-                scaleY: localScaleY,
-                pivotX, pivotY,
-                width, height
-            };
+        if (frameId) {
+            e._absTransformFrameId = frameId;
+            e._absTransformCache = res;
         }
-
-        const parentAbs = this.calculateAbsoluteTransform(parentEntity, world);
-
-        let anchorOffsetX = 0;
-        let anchorOffsetY = 0;
-
-        if (isUI) {
-            const anchorX = t.anchorX ?? 0.5;
-            const anchorY = t.anchorY ?? 0.5;
-            const parentW = parentAbs.width || 0;
-            const parentH = parentAbs.height || 0;
-            const parentPivotX = parentAbs.pivotX ?? 0.5;
-            const parentPivotY = parentAbs.pivotY ?? 0.5;
-
-            const childW = width || 0;
-            const childH = height || 0;
-            const childPivotX = pivotX ?? 0.5;
-            const childPivotY = pivotY ?? 0.5;
-
-            anchorOffsetX = parentW * (anchorX - parentPivotX) + childW * (childPivotX - anchorX);
-            anchorOffsetY = parentH * (anchorY - parentPivotY) + childH * (childPivotY - anchorY);
-        }
-
-        const localPosWithAnchorX = anchorOffsetX + localX;
-        const localPosWithAnchorY = anchorOffsetY + localY;
-
-        const parentRad = (parentAbs.rotation || 0) * (Math.PI / 180);
-        const cos = Math.cos(parentRad);
-        const sin = Math.sin(parentRad);
-
-        const scaledLocalX = localPosWithAnchorX * (parentAbs.scaleX ?? 1);
-        const scaledLocalY = localPosWithAnchorY * (parentAbs.scaleY ?? 1);
-
-        const rotatedX = (scaledLocalX * cos) - (scaledLocalY * sin);
-        const rotatedY = (scaledLocalX * sin) + (scaledLocalY * cos);
-
-        return {
-            x: parentAbs.x + rotatedX,
-            y: parentAbs.y + rotatedY,
-            rotation: (parentAbs.rotation || 0) + localRot,
-            scaleX: (parentAbs.scaleX ?? 1) * localScaleX,
-            scaleY: (parentAbs.scaleY ?? 1) * localScaleY,
-            pivotX, pivotY,
-            width, height
-        };
+        return res;
     }
 
     static calculateAbsolutePosition(e, world) {
@@ -2455,13 +2947,16 @@ class RenderUtils {
 
         let currentType = null;
         for (const item of renderQueue) {
-            if (currentType && currentType !== item.type) {
+            const batchType = item.type === "tilemap" ? "image" : item.type;
+            if (currentType && currentType !== batchType) {
                 renderers[currentType]?.flush();
             }
-            currentType = item.type;
+            currentType = batchType;
 
             if (item.type === "image") {
                 renderers.image?.draw(item.texture, item.frame, item.transformData, item.options, proj);
+            } else if (item.type === "tilemap") {
+                item.tilemapRenderer?.renderEntity(item.entity, world, proj, item.opacity, { deferFlush: true });
             } else if (item.type === "shape") {
                 this.drawShape(renderers.shape, item.shapeOptions, item.transformData, proj, world, item.entityId);
             } else if (item.type === "text") {
@@ -2627,33 +3122,76 @@ class RenderUtils {
 
         if (a <= 0 || !font) return;
 
+        const textVal = tx.value ?? "";
+        const fontSize = Number(tx.fontSize) || 24;
+        const align = tx.align || "left";
+        const alignLine = tx.alignLine || tx.alignV || tx.verticalAlign || "top";
+        const width = rawT?.width || 100;
+        const maxLine = Math.max(1, Number(tx.maxLine) || 1);
+        const autoLine = tx.autoLine !== false;
+        const lineSpacing = Number(tx.lineSpacing) || 1.2;
+        const letterSpacing = Number(tx.letterSpacing) || 0;
+        const overflow = tx.overflow || "wrap";
+        const shadowEnabled = Boolean(tx.shadowEnabled);
+
         const textOptions = {
-            text: tx.value ?? "",
-            fontSize: Number(tx.fontSize) || 24,
+            text: textVal,
+            fontSize,
             color: HexToVec4(tx.color || "#FFFFFF"),
             font, opacity: a, flipX, flipY,
-            align: tx.align || "left",
-            alignLine: tx.alignLine || tx.alignV || tx.verticalAlign || "top",
-            width: rawT?.width || 100,
-            maxLine: Math.max(1, Number(tx.maxLine) || 1),
-            autoLine: tx.autoLine !== false,
-            lineSpacing: Number(tx.lineSpacing) || 1.2,
-            letterSpacing: Number(tx.letterSpacing) || 0,
-            overflow: tx.overflow || "wrap",
+            align,
+            alignLine,
+            width,
+            maxLine,
+            autoLine,
+            lineSpacing,
+            letterSpacing,
+            overflow,
             outlineWidth: tx.outlineWidth || 0,
             outlineColor: HexToVec4(tx.outlineColor || "#000000"),
-            shadowEnabled: tx.shadowEnabled || false,
+            shadowEnabled,
             shadowColor: HexToVec4(tx.shadowColor || "#000000"),
             shadowOpacity: tx.shadowOpacity ?? 0.5,
-            shadowOffset: { x: tx.shadowOffsetX ?? 2, y: tx.shadowOffsetY ?? -2 },
+            shadowOffset: shadowEnabled ? { x: tx.shadowOffsetX ?? 2, y: tx.shadowOffsetY ?? -2 } : null,
             shadowBlur: tx.shadowBlur ?? 0.5
         };
 
         if (rawT) {
-            const measurement = FontMath.measureText(font, textOptions.text, textOptions.fontSize, textOptions);
-            const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(textOptions.fontSize);
-            const hasCustomVAlign = tx.alignLine === 'mid' || tx.alignLine === 'bottom' || tx.alignLine === 'center' || tx.alignLine === 'middle';
-            if (!hasCustomVAlign && tx.autoLine !== false) {
+            const mc = tx._measureCache;
+            let measurement;
+            if (
+                mc &&
+                mc.font === font &&
+                mc.value === textVal &&
+                mc.fontSize === fontSize &&
+                mc.width === width &&
+                mc.align === align &&
+                mc.lineSpacing === lineSpacing &&
+                mc.letterSpacing === letterSpacing &&
+                mc.overflow === overflow &&
+                mc.maxLine === maxLine &&
+                mc.autoLine === autoLine
+            ) {
+                measurement = mc.result;
+            } else {
+                measurement = FontMath.measureText(font, textVal, fontSize, textOptions);
+                tx._measureCache = {
+                    font,
+                    value: textVal,
+                    fontSize,
+                    width,
+                    align,
+                    lineSpacing,
+                    letterSpacing,
+                    overflow,
+                    maxLine,
+                    autoLine,
+                    result: measurement
+                };
+            }
+            const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(fontSize);
+            const hasCustomVAlign = alignLine === 'mid' || alignLine === 'bottom' || alignLine === 'center' || alignLine === 'middle';
+            if (!hasCustomVAlign && autoLine) {
                 if (rawT.height !== newH) {
                     rawT.height = newH;
                     trans.height = rawT.height;
@@ -2751,52 +3289,72 @@ class RenderUtils {
     }
 
     static isEntityEffectivelyActive(entity, world) {
-        if (!entity || entity.active === false) return false;
-        const allEntities = world?.entities || [];
-        let current = entity;
-        while (current.parentId) {
-            current = allEntities.find(e => String(e.id) === String(current.parentId));
-            if (!current) break;
-            if (current.active === false) return false;
+        if (!entity) return false;
+        const frameId = world?._frameCacheActive ? world._frameId : 0;
+        if (frameId && entity._effActiveFrameId === frameId) {
+            return entity._effActiveCache;
         }
-        if (entity.layerId && world) {
-            const allLayers = [...(world.layersWorld || []), ...(world.layersUI || [])];
-            const layer = allLayers.find(l => String(l.id) === String(entity.layerId));
-            if (layer && layer.active === false) return false;
+
+        let result = true;
+        if (entity.active === false) {
+            result = false;
+        } else if (entity.parentId) {
+            const parent = this.findEntityById(world, entity.parentId);
+            if (parent && !this.isEntityEffectivelyActive(parent, world)) {
+                result = false;
+            }
         }
-        return true;
+        if (result && entity.layerId && world) {
+            const layer = this._findLayerById(world, entity.layerId);
+            if (layer && layer.active === false) result = false;
+        }
+
+        if (frameId) {
+            entity._effActiveFrameId = frameId;
+            entity._effActiveCache = result;
+        }
+        return result;
     }
 
     static isEntityEffectivelyVisible(entity, world) {
-        if (!entity || entity.visible === false) return false;
-        const allEntities = world?.entities || [];
-        let current = entity;
-        while (current.parentId) {
-            current = allEntities.find(e => String(e.id) === String(current.parentId));
-            if (!current) break;
-            if (current.visible === false) return false;
+        if (!entity) return false;
+        const frameId = world?._frameCacheActive ? world._frameId : 0;
+        if (frameId && entity._effVisibleFrameId === frameId) {
+            return entity._effVisibleCache;
         }
-        if (entity.layerId && world) {
-            const allLayers = [...(world.layersWorld || []), ...(world.layersUI || [])];
-            const layer = allLayers.find(l => String(l.id) === String(entity.layerId));
-            if (layer && layer.visible === false) return false;
+
+        let result = true;
+        if (entity.visible === false) {
+            result = false;
+        } else if (entity.parentId) {
+            const parent = this.findEntityById(world, entity.parentId);
+            if (parent && !this.isEntityEffectivelyVisible(parent, world)) {
+                result = false;
+            }
         }
-        return true;
+        if (result && entity.layerId && world) {
+            const layer = this._findLayerById(world, entity.layerId);
+            if (layer && layer.visible === false) result = false;
+        }
+
+        if (frameId) {
+            entity._effVisibleFrameId = frameId;
+            entity._effVisibleCache = result;
+        }
+        return result;
     }
 
     static isEntityEffectivelyLocked(entity, world) {
         if (!entity) return false;
         if (Boolean(entity.locked || (entity._editor && entity._editor.locked))) return true;
-        const allEntities = world?.entities || [];
         let current = entity;
         while (current.parentId) {
-            current = allEntities.find(e => String(e.id) === String(current.parentId));
+            current = this.findEntityById(world, current.parentId);
             if (!current) break;
             if (Boolean(current.locked || (current._editor && current._editor.locked))) return true;
         }
         if (entity.layerId && world) {
-            const allLayers = [...(world.layersWorld || []), ...(world.layersUI || [])];
-            const layer = allLayers.find(l => String(l.id) === String(entity.layerId));
+            const layer = this._findLayerById(world, entity.layerId);
             if (layer && Boolean(layer.locked)) return true;
         }
         return false;
@@ -2864,15 +3422,17 @@ class TilemapRenderer {
         };
     }
 
-    renderEntity(entity, world, proj, opacity = 1.0) {
+    renderEntity(entity, world, proj, opacity = 1.0, options = null) {
         const tm = entity?.components?.Tilemap;
         if (!tm) return;
 
         const renderData = this._calculateRenderData(entity, tm, world);
+        const deferFlush = Boolean(options?.deferFlush);
 
-        this._drawTiles(entity, tm, renderData, world, proj, world?._editors, opacity);
+        this._drawTiles(entity, tm, renderData, world, proj, world?._editors, opacity, deferFlush);
 
         if (renderData.isEditing && !world?._editors?.isIsolationMode) {
+            if (deferFlush) this.image?.flush();
             this._drawEditorGizmos(entity, tm, renderData, world, proj, world?._editors);
         }
     }
@@ -3033,7 +3593,28 @@ class TilemapRenderer {
         return range;
     }
 
-    _drawTiles(entity, tm, rData, world, proj, editors, externalOpacity = 1.0) {
+    _getOrBuildChunkCache(tm, chunkKey, bucket, tileW, tileH, tilesetCols) {
+        if (!tm._chunkRenderCache) tm._chunkRenderCache = new Map();
+        const cached = tm._chunkRenderCache.get(chunkKey);
+        if (cached && cached.tileW === tileW && cached.tileH === tileH && cached.tilesetCols === tilesetCols && cached.count === bucket.length) {
+            return cached.data;
+        }
+        const len = bucket.length;
+        const data = new Float32Array(len * 4);
+        for (let i = 0; i < len; i++) {
+            const pt = bucket[i];
+            const actualIndex = pt.tileId - 1;
+            const o = i * 4;
+            data[o] = pt.x;
+            data[o + 1] = pt.y;
+            data[o + 2] = (actualIndex % tilesetCols) * tileW;
+            data[o + 3] = Math.floor(actualIndex / tilesetCols) * tileH;
+        }
+        tm._chunkRenderCache.set(chunkKey, { tileW, tileH, tilesetCols, count: len, data });
+        return data;
+    }
+
+    _drawTiles(entity, tm, rData, world, proj, editors, externalOpacity = 1.0, deferFlush = false) {
         const asset = world?.assets?.textures?.[tm.assetId];
         if (!asset || !tm.data) return;
 
@@ -3066,21 +3647,62 @@ class TilemapRenderer {
         const opt = this._reusableOptions;
         opt.filterMode = filterMode;
 
-        // Iterate placed tiles with fast AABB viewport bounds check (zero heap string allocations)
+        // Iterate only visible 16x16 spatial chunks using cached UV/grid Float32Array
         const minX = range.minX;
         const maxX = range.maxX;
         const minY = range.minY;
         const maxY = range.maxY;
-        const totalPlaced = placedTiles.length;
+        const chunks = tm._chunks;
 
-        for (let i = 0; i < totalPlaced; i++) {
-            const pt = placedTiles[i];
-            if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
+        if (chunks && chunks.size > 0) {
+            const chunkSize = TilemapMath.CHUNK_SIZE || 16;
+            const minCx = Math.floor(minX / chunkSize);
+            const maxCx = Math.floor(maxX / chunkSize);
+            const minCy = Math.floor(minY / chunkSize);
+            const maxCy = Math.floor(maxY / chunkSize);
 
-            this._renderSingleTile(pt.tileId, pt.x, pt.y, rData, scaledTileW, scaledTileH, cosR, sinR, tilesetCols, baseOpacity, dragState, asset, proj, src, opt);
+            for (let cy = minCy; cy <= maxCy; cy++) {
+                for (let cx = minCx; cx <= maxCx; cx++) {
+                    const chunkKey = ((cx + 32768) * 65536) + (cy + 32768);
+                    const bucket = chunks.get(chunkKey);
+                    if (!bucket || bucket.length === 0) continue;
+
+                    const cachedData = this._getOrBuildChunkCache(tm, chunkKey, bucket, rData.tileW, rData.tileH, tilesetCols);
+                    const len = cachedData.length;
+                    for (let i = 0; i < len; i += 4) {
+                        const tx = cachedData[i];
+                        const ty = cachedData[i + 1];
+                        if (tx < minX || tx > maxX || ty < minY || ty > maxY) continue;
+
+                        let currentOpacity = baseOpacity;
+                        if (dragState) {
+                            const isInSource = tx >= dragState.sourceX && tx < dragState.sourceX + dragState.w &&
+                                               ty >= dragState.sourceY && ty < dragState.sourceY + dragState.h;
+                            if (isInSource) currentOpacity *= 0.4;
+                        }
+
+                        src.x = cachedData[i + 2];
+                        src.y = cachedData[i + 3];
+                        opt.opacity = currentOpacity;
+
+                        const vertices = this._setTileQuadVertices(rData, scaledTileW, scaledTileH, cosR, sinR, tx, ty);
+                        this.image.drawQuad(asset, src, vertices, opt, proj);
+                    }
+                }
+            }
+        } else {
+            const totalPlaced = placedTiles.length;
+            for (let i = 0; i < totalPlaced; i++) {
+                const pt = placedTiles[i];
+                if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
+
+                this._renderSingleTile(pt.tileId, pt.x, pt.y, rData, scaledTileW, scaledTileH, cosR, sinR, tilesetCols, baseOpacity, dragState, asset, proj, src, opt);
+            }
         }
 
-        this.image?.flush();
+        if (!deferFlush) {
+            this.image?.flush();
+        }
     }
 
     _renderSingleTile(tileId, x, y, rData, scaledTileW, scaledTileH, cosR, sinR, tilesetCols, baseOpacity, dragState, asset, proj, src, opt) {
@@ -3390,6 +4012,9 @@ class UIRenderer {
         this.renderer = { image, shape, text };
         this.game = game;
         this.renderQueue = [];
+        this.debugQueue = [];
+        this._transPool = [];
+        this._transPoolIdx = 0;
         this.borderColor = HexToVec4("#00aaff");
         this.dashedColor = [0, 0.66, 1, 0.5];
         
@@ -3416,8 +4041,13 @@ class UIRenderer {
         }
 
         this.renderQueue.length = 0;
+        this.debugQueue.length = 0;
+        this._transPoolIdx = 0;
         this._collectUIEntities(world, proj);
         RenderUtils.executeRenderQueue(this.renderQueue, this.renderer, proj, world);
+        if (this.debugQueue.length > 0) {
+            RenderUtils.executeRenderQueue(this.debugQueue, this.renderer, proj, world);
+        }
     }
 
     _collectUIEntities(world, proj) {
@@ -3428,7 +4058,7 @@ class UIRenderer {
             if (!layer || layer.active === false || !layer.visible || !layer.entities) continue;
             
             const layerOpacity = layer.opacity ?? 1.0;
-            const allEntities = RenderUtils.getHierarchicalOrder(layer.entities);
+            const allEntities = RenderUtils.getHierarchicalOrder(layer.entities, layer);
             
             for (const entity of allEntities) {
                 this._processUIEntity(entity, world, proj, layerOpacity); 
@@ -3447,17 +4077,21 @@ class UIRenderer {
 
         const absT = RenderUtils.calculateAbsoluteTransform(e, world);
 
-        const trans = {
-            x: absT.x,
-            y: absT.y,
-            width: absT.width || 0,
-            height: absT.height || 0,
-            rotation: (absT.rotation || 0) * (Math.PI / 180),
-            scaleX: absT.scaleX ?? 1,
-            scaleY: absT.scaleY ?? 1,
-            pivotX: absT.pivotX ?? 0.5,
-            pivotY: absT.pivotY ?? 0.5
-        };
+        let trans = this._transPool[this._transPoolIdx];
+        if (!trans) {
+            trans = { x: 0, y: 0, width: 0, height: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5 };
+            this._transPool[this._transPoolIdx] = trans;
+        }
+        this._transPoolIdx++;
+        trans.x = absT.x;
+        trans.y = absT.y;
+        trans.width = absT.width || 0;
+        trans.height = absT.height || 0;
+        trans.rotation = (absT.rotation || 0) * (Math.PI / 180);
+        trans.scaleX = absT.scaleX ?? 1;
+        trans.scaleY = absT.scaleY ?? 1;
+        trans.pivotX = absT.pivotX ?? 0.5;
+        trans.pivotY = absT.pivotY ?? 0.5;
 
         const currentOpacity = (e.opacity ?? 1) * parentOpacity;
         const flipX = rawT.flipX || false;
@@ -3476,7 +4110,7 @@ class UIRenderer {
             RenderUtils.processText(comps, currentOpacity, flipX, flipY, rawT, world, this.renderQueue, trans);
         }
 
-        RenderUtils.processColliderDebug(comps, absT, trans, this.renderQueue, this.colliderColorSolid, this.colliderColorTrigger, this.colliderColorHitbox, this.colliderColorHurtbox, world?.settings?.colliders);
+        RenderUtils.processColliderDebug(comps, absT, trans, this.debugQueue, this.colliderColorSolid, this.colliderColorTrigger, this.colliderColorHitbox, this.colliderColorHurtbox, world?.settings?.colliders);
     }
 
     _renderWorkspaceGizmos(proj, w, h) {
@@ -3516,15 +4150,35 @@ class WorldRenderer {
         this.renderer = { image, text, shape };
         this.tilemapRenderer = tilemapRenderer;
         this.renderQueue = [];
+        this.debugQueue = [];
+        this._transPool = [];
+        this._transPoolIdx = 0;
         
         this.boundsColor = [0.7, 0, 1, 0.6];
         this.colliderColorSolid = [0, 1, 0, 0.8]; 
         this.colliderColorTrigger = [1, 1, 0, 0.8]; 
         this.colliderColorHitbox = [1, 0.15, 0.15, 0.85];
-        this.colliderColorHurtbox = [0, 0.75, 1, 0.85]; 
+        this.colliderColorHurtbox = [0, 0.75, 1, 0.85];
+        this._viewBounds = null;
     }
 
     render(world, proj, alpha = 1.0, isUIMode = false) {
+        const cam = this.game?.camera;
+        const canvas = this.game?.renderer?.canvas;
+        if (cam && canvas && canvas.width > 0 && canvas.height > 0) {
+            const scale = Math.max(0.0001, cam.scale || 1);
+            const halfW = (canvas.width / scale) * 0.5;
+            const halfH = (canvas.height / scale) * 0.5;
+            this._viewBounds = {
+                left: cam.x - halfW,
+                right: cam.x + halfW,
+                top: cam.y - halfH,
+                bottom: cam.y + halfH
+            };
+        } else {
+            this._viewBounds = null;
+        }
+
         const { activeTabId, tabs, tilemapContext } = world?._editors || {};
         const activeTab = tabs?.find(t => t.id === activeTabId);
         const isIsolationMode = activeTab?.type === "tilemap";
@@ -3546,8 +4200,13 @@ class WorldRenderer {
         }
 
         this.renderQueue.length = 0;
+        this.debugQueue.length = 0;
+        this._transPoolIdx = 0;
         this._collectRenderables(world, activeTabId, isIsolationMode, isUIMode, tilemapContext, proj, alpha);
         RenderUtils.executeRenderQueue(this.renderQueue, this.renderer, proj, world);
+        if (this.debugQueue.length > 0) {
+            RenderUtils.executeRenderQueue(this.debugQueue, this.renderer, proj, world);
+        }
 
         if (isIsolationMode) {
             const activeEntity = RenderUtils.findEntityById(world, activeTabId);
@@ -3573,7 +4232,7 @@ class WorldRenderer {
             if (isUILayer || !isWorldActive) continue;
 
             const layerOpacity = layer.opacity ?? 1.0; 
-            const allEntities = RenderUtils.getHierarchicalOrder(layer.entities);
+            const allEntities = RenderUtils.getHierarchicalOrder(layer.entities, layer);
 
             for (const e of allEntities) {
                 const isEntityUI = e?.type === 'ui' || e?.type === 'ui_entity' || e?.components?.UITransform || isUILayer;
@@ -3607,8 +4266,6 @@ class WorldRenderer {
         const rawT = comps.UITransform || comps.Transform;
         
         if (rawT) {
-            const globalT = RenderUtils.getGlobalTransform(e, world);
-
             if (comps.Tilemap && this.tilemapRenderer) {
                 const tm = comps.Tilemap;
                 const bounds = TilemapMath.getBounds(tm);
@@ -3618,10 +4275,12 @@ class WorldRenderer {
                     rawT.height = bounds.height;
                 }
 
-                RenderUtils.executeRenderQueue(this.renderQueue, this.renderer, proj, world);
-                this.renderQueue.length = 0;
-
-                this.tilemapRenderer.renderEntity(e, world, proj, currentOpacity);
+                this.renderQueue.push({
+                    type: "tilemap",
+                    entity: e,
+                    opacity: currentOpacity,
+                    tilemapRenderer: this.tilemapRenderer
+                });
                 return;
             }
 
@@ -3641,20 +4300,48 @@ class WorldRenderer {
                 renderRotDeg = (prev.rotation || 0) + rotDiff * t;
             }
 
-            const trans = {
-                x: renderX, 
-                y: renderY, 
-                width: absT.width || 0, 
-                height: absT.height || 0,
-                rotation: renderRotDeg * (Math.PI / 180),
-                scaleX: absT.scaleX ?? 1, 
-                scaleY: absT.scaleY ?? 1,
-                pivotX: absT.pivotX ?? 0.5, 
-                pivotY: absT.pivotY ?? 0.5
-            };
+            const hasCustomShape = Boolean(
+                comps.ShapeRenderer &&
+                !comps.ShapeRenderer.lockToTransform &&
+                Array.isArray(comps.ShapeRenderer.elements) &&
+                comps.ShapeRenderer.elements.length > 0
+            );
+            if (this._viewBounds && !hasCustomShape) {
+                const bw = Math.abs((absT.width || 0) * (absT.scaleX ?? 1));
+                const bh = Math.abs((absT.height || 0) * (absT.scaleY ?? 1));
+                if (bw > 0 || bh > 0) {
+                    const radius = Math.hypot(bw, bh) + 64;
+                    const vb = this._viewBounds;
+                    if (
+                        renderX + radius < vb.left ||
+                        renderX - radius > vb.right ||
+                        renderY + radius < vb.top ||
+                        renderY - radius > vb.bottom
+                    ) {
+                        return;
+                    }
+                }
+            }
+
+            let trans = this._transPool[this._transPoolIdx];
+            if (!trans) {
+                trans = { x: 0, y: 0, width: 0, height: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5 };
+                this._transPool[this._transPoolIdx] = trans;
+            }
+            this._transPoolIdx++;
+            trans.x = renderX;
+            trans.y = renderY;
+            trans.width = absT.width || 0;
+            trans.height = absT.height || 0;
+            trans.rotation = renderRotDeg * (Math.PI / 180);
+            trans.scaleX = absT.scaleX ?? 1;
+            trans.scaleY = absT.scaleY ?? 1;
+            trans.pivotX = absT.pivotX ?? 0.5;
+            trans.pivotY = absT.pivotY ?? 0.5;
 
             const flipX = rawT.flipX || false;
             const flipY = rawT.flipY || false;
+            absT.flipX = flipX;
             const entityId = e.id;
 
             if (comps.SpriteRenderer) {
@@ -3665,7 +4352,7 @@ class WorldRenderer {
                 RenderUtils.processShape(comps, currentOpacity, flipX, flipY, entityId, this.renderQueue, trans);
             }
 
-            RenderUtils.processColliderDebug(comps, globalT, trans, this.renderQueue, this.colliderColorSolid, this.colliderColorTrigger, this.colliderColorHitbox, this.colliderColorHurtbox, world?.settings?.colliders);
+            RenderUtils.processColliderDebug(comps, absT, trans, this.debugQueue, this.colliderColorSolid, this.colliderColorTrigger, this.colliderColorHitbox, this.colliderColorHurtbox, world?.settings?.colliders);
 
             if (comps.TextRenderer) {
                 RenderUtils.processText(comps, currentOpacity, flipX, flipY, rawT, world, this.renderQueue, trans);

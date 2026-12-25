@@ -40,6 +40,7 @@ export class LifecycleContextHandler {
       runner._customTickListeners = new Map();
     }
     runner._customTickListeners.set(node.id, callback);
+    runner._markNeedsUpdate?.();
   }
 
   // Manually activates an execution output pin on this node

@@ -14,14 +14,14 @@
         aria-modal="true"
         aria-label="Project Settings"
         data-testid="editor-settings-modal"
-        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2.5 sm:p-4 md:p-6 overscroll-none"
+        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-0 md:p-6 overscroll-none"
         @mousedown="onOutsideMouseDown"
         @mouseup="onOutsideMouseUp"
         @wheel.prevent
         @touchmove.prevent
       >
         <div 
-          class="w-full max-w-[1100px] h-[min(700px,calc(100vh-1.5rem))] sm:h-[min(700px,calc(100vh-2.5rem))] max-h-[calc(100vh-1.5rem)] sm:max-h-[calc(100vh-2.5rem)] bg-background border border-border rounded-xl shadow-2xl flex relative overflow-hidden overscroll-contain" 
+          class="w-full max-w-[1100px] h-[100dvh] md:h-[min(700px,calc(100dvh-2.5rem))] max-h-[100dvh] md:max-h-[calc(100dvh-2.5rem)] bg-background border-0 md:border border-border rounded-none md:rounded-xl shadow-2xl flex flex-col md:flex-row relative overflow-hidden overscroll-contain" 
           @mousedown.stop
           @wheel.stop
           @touchmove.stop

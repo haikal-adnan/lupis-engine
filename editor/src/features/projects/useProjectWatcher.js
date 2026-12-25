@@ -1,5 +1,6 @@
 import { watch } from 'vue';
 import { useProjectStore } from '@projects/projects.js';
+import { markSceneDirty, markScriptDirty, markPrefabDirty, markAllDocumentsDirty } from '@projects/dirtyTracker.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useSceneStore } from '@scenes/scenes.js';
 import { useScriptStore } from '@scripts/scripts.js';
@@ -97,44 +98,46 @@ export function useProjectWatcher() {
   const initWatchers = () => {
     destroyWatchers();
 
-    // 1. Reactive Deep Watcher on all core persisted data objects
-    const stopDeepWatcher = watch(
+    // 1. Targeted non-deep watcher on autosave config & load state
+    const stopAutoSaveWatcher = watch(
       [
-        () => projectStore.project,
-        () => sceneStore.scenes,
-        () => scriptStore.scripts,
-        () => assetStore.assets,
-        () => prefabStore.prefabs,
-        () => folderStore.folders
+        () => projectStore.project?.settings?.autoSave?.enabled,
+        () => projectStore.project?.settings?.autoSave?.interval,
+        () => projectStore.isProjectLoaded
       ],
       () => {
         setupAutoSaveTimer();
-        triggerDirty('deep-watch');
-      },
-      { deep: true, flush: 'sync' }
+      }
     );
-    unsubscribeFunctions.push(stopDeepWatcher);
+    unsubscribeFunctions.push(stopAutoSaveWatcher);
 
-    // 2. Pinia store subscription for direct actions and patch calls
+    // 2. Lightweight Pinia action subscription (avoids deep reactive traversal)
+    const IGNORED_ACTIONS = new Set([
+      'markAsDirty', 'markAsSynced', 'clearProjectData',
+      'loadProject', 'saveProjectToServer', 'syncFromServer', 'triggerAutoSave',
+      'initScenes', 'clearSelection', 'setActiveScene', 'getEntityById',
+      'setActiveScript', 'clearActiveScript', 'selectNode', 'clearNodeSelection', 'syncAllScriptsToOPFS',
+      'selectAsset', 'setActiveFolder', 'syncAssetsToOPFS', 'syncFoldersToOPFS',
+      'initAssets', 'initPrefabs', 'initFolders', 'initScripts'
+    ]);
+
     Object.entries(storesToWatch).forEach(([storeName, store]) => {
-      const unsubscribe = store.$subscribe((mutation) => {
-        if (workspaceStore.isLoading || workspaceStore.isSaving || !projectStore.isProjectLoaded) {
-          return;
-        }
-
-        // If mutation debugger events exist, ignore if all events are in IGNORED_KEYS
-        if (mutation?.events) {
-          const events = Array.isArray(mutation.events) ? mutation.events : [mutation.events];
-          const allIgnored = events.length > 0 && events.every(event => event && IGNORED_KEYS.includes(event.key));
-          if (allIgnored) return;
-        }
-
-        if (storeName === 'project') {
-          setupAutoSaveTimer();
-        }
-
-        triggerDirty(`pinia-${storeName}`);
-      }, { flush: 'sync' });
+      const unsubscribe = store.$onAction(({ name, args, after }) => {
+        if (IGNORED_ACTIONS.has(name)) return;
+        after((result) => {
+          if (result === false) return;
+          if (storeName === 'scene') {
+            markSceneDirty(sceneStore.activeSceneId);
+          } else if (storeName === 'script') {
+            const sid = scriptStore.activeScript?.id || args?.[0];
+            if (sid) markScriptDirty(sid);
+          } else if (storeName === 'prefab') {
+            if (typeof args?.[0] === 'string') markPrefabDirty(args[0]);
+            else markAllDocumentsDirty();
+          }
+          triggerDirty(`pinia-${storeName}:${name}`);
+        });
+      });
 
       unsubscribeFunctions.push(unsubscribe);
     });

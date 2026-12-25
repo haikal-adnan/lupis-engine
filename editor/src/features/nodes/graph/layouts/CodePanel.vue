@@ -1,7 +1,7 @@
 <template>
   <div class="w-full h-full flex flex-col bg-[#1e1e1e] text-gray-300 font-mono text-sm select-none overflow-hidden">
     <!-- Top Editor Bar / Breadcrumb & Status -->
-    <div class="h-9 bg-[#252526] border-b border-[#3c3c3c] flex items-center justify-between px-4 shrink-0 text-xs text-gray-400">
+    <div class="h-9 bg-[#252526] border-b border-[#3c3c3c] flex items-center justify-between px-4 shrink-0 text-xs text-gray-400 overflow-x-auto no-scrollbar whitespace-nowrap gap-2">
       <div class="flex items-center gap-2">
         <span class="text-pink-500 font-semibold">{{ scriptName }}</span>
 

@@ -509,9 +509,9 @@ describe('Shape and Tilemap Math Calculations Unit Tests', () => {
     });
 
     describe('TilemapOperations - History and Data Change Operations', () => {
-        it('deleteArea deletes tiles and passes oldData and description to applyDataChange', () => {
+        it('deleteArea deletes tiles in-place and emits deltas with description', () => {
             const ops = new TilemapOperations();
-            const spyApply = vi.spyOn(ops, 'applyDataChange').mockImplementation(() => {});
+            const spyEmit = vi.spyOn(ops, 'emitDeltaUpdate').mockImplementation(() => {});
 
             const entity = { id: 'ent-1' };
             const tm = { data: { '1,1': 5, '2,1': 6, '10,10': 9 } };
@@ -519,32 +519,33 @@ describe('Shape and Tilemap Math Calculations Unit Tests', () => {
             // Delete 2x1 area from (1, 1)
             ops.deleteArea(entity, tm, 1, 1, 2, 1);
 
-            expect(spyApply).toHaveBeenCalledTimes(1);
-            const [passedEntity, passedTm, newData, oldData, desc] = spyApply.mock.calls[0];
+            expect(spyEmit).toHaveBeenCalledTimes(1);
+            const [passedEntity, passedTm, deltas, desc] = spyEmit.mock.calls[0];
 
-            expect(newData['1,1']).toBeUndefined();
-            expect(newData['2,1']).toBeUndefined();
-            expect(newData['10,10']).toBe(9);
-            expect(oldData).toEqual({ '1,1': 5, '2,1': 6, '10,10': 9 });
+            expect(passedEntity).toBe(entity);
+            expect(passedTm.data['1,1']).toBeUndefined();
+            expect(passedTm.data['2,1']).toBeUndefined();
+            expect(passedTm.data['10,10']).toBe(9);
+            expect(deltas).toEqual([['1,1', 5, 0], ['2,1', 6, 0]]);
             expect(desc).toBe('Delete Marquee Tiles');
         });
 
         it('deleteArea handles 1x1 single tile delete with description Delete Tile', () => {
             const ops = new TilemapOperations();
-            const spyApply = vi.spyOn(ops, 'applyDataChange').mockImplementation(() => {});
+            const spyEmit = vi.spyOn(ops, 'emitDeltaUpdate').mockImplementation(() => {});
 
             const entity = { id: 'ent-1' };
             const tm = { data: { '1,1': 5 } };
 
             ops.deleteArea(entity, tm, 1, 1, 1, 1);
 
-            expect(spyApply).toHaveBeenCalledTimes(1);
-            expect(spyApply.mock.calls[0][4]).toBe('Delete Tile');
+            expect(spyEmit).toHaveBeenCalledTimes(1);
+            expect(spyEmit.mock.calls[0][3]).toBe('Delete Tile');
         });
 
-        it('handleBucket fills contiguous tiles and passes oldData and description Bucket Fill', () => {
+        it('handleBucket fills contiguous tiles in-place and emits deltas with description Bucket Fill', () => {
             const ops = new TilemapOperations();
-            const spyApply = vi.spyOn(ops, 'applyDataChange').mockImplementation(() => {});
+            const spyEmit = vi.spyOn(ops, 'emitDeltaUpdate').mockImplementation(() => {});
 
             const entity = { id: 'ent-1' };
             const tm = {
@@ -562,39 +563,37 @@ describe('Shape and Tilemap Math Calculations Unit Tests', () => {
 
             ops.handleBucket(world, entity, tm, 0, 0, { x: 2, y: 0 });
 
-            expect(spyApply).toHaveBeenCalledTimes(1);
-            const [passedEntity, passedTm, newData, oldData, desc] = spyApply.mock.calls[0];
+            expect(spyEmit).toHaveBeenCalledTimes(1);
+            const [, passedTm, deltas, desc] = spyEmit.mock.calls[0];
 
             expect(desc).toBe('Bucket Fill');
-            expect(oldData).toEqual({ '0,0': 1, '1,0': 1, '0,1': 1 });
-            expect(newData['0,0']).toBe(3); // (0 * 4) + 2 + 1 = 3
+            expect(deltas).toHaveLength(3);
+            expect(passedTm.data['0,0']).toBe(3); // (0 * 4) + 2 + 1 = 3
         });
 
-        it('startStroke and endStroke emit stroke transaction with initial data once completed', () => {
+        it('startStroke and endStroke emit delta transaction once completed', () => {
             const ops = new TilemapOperations();
-            const spyApply = vi.spyOn(ops, 'applyDataChange');
+            const spyEmit = vi.spyOn(ops, 'emitDeltaUpdate').mockImplementation(() => {});
 
             const entity = { id: 'ent-1' };
-            const tm = { data: { '0,0': 1 } };
+            const tm = { assetId: 'asset_1', width: 16, data: { '0,0': 1 } };
+            const world = { assets: { textures: { asset_1: { width: 64 } } } };
 
             ops.startStroke(entity, tm, 'Paint');
-            expect(ops.activeStroke).toEqual({
-                entityId: 'ent-1',
-                initialData: { '0,0': 1 },
-                toolName: 'Paint'
-            });
+            expect(ops.activeStroke.entityId).toBe('ent-1');
+            expect(ops.activeStroke.toolName).toBe('Paint');
+            expect(ops.activeStroke.changes).toBeInstanceOf(Map);
 
-            // Simulate paint modifying tm.data
-            tm.data = { '0,0': 1, '1,0': 2 };
+            ops.paint(world, entity, tm, 1, 0, 'asset_1', { x: 1, y: 0, w: 1, h: 1 }, false);
+            expect(spyEmit).not.toHaveBeenCalled();
 
             ops.endStroke(entity, tm);
 
             expect(ops.activeStroke).toBeNull();
-            expect(spyApply).toHaveBeenCalledWith(
+            expect(spyEmit).toHaveBeenCalledWith(
                 entity,
                 tm,
-                { '0,0': 1, '1,0': 2 },
-                { '0,0': 1 },
+                [['1,0', 0, 2]],
                 'Paint Tiles'
             );
         });

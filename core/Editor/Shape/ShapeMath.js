@@ -4,9 +4,12 @@ export class ShapeMath {
         const canvas = game.renderer.canvas;
         const camera = game.camera;
         const input = game.input;
+        const ptr = typeof input?.getPointer === 'function' ? input.getPointer() : input?.mouse;
+        const px = ptr ? ptr.x : 0;
+        const py = ptr ? ptr.y : 0;
 
-        const worldX = (input.mouse.x - canvas.width/ 2) / camera.scale + camera.x;
-        const worldY = (input.mouse.y - canvas.height / 2) / camera.scale + camera.y;
+        const worldX = (px - canvas.width / 2) / camera.scale + camera.x;
+        const worldY = (py - canvas.height / 2) / camera.scale + camera.y;
 
         const dx = worldX - tf.x;
         const dy = worldY - tf.y;

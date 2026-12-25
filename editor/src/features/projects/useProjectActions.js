@@ -1,9 +1,34 @@
 // Project storage operations, directory scaffolding, and manifest synchronization.
 
 import { APP_STORAGE_DIR } from '@utils/constanta.js';
+import {
+  resetDirtyDocuments,
+  markSceneDirty,
+  markScriptDirty,
+  markPrefabDirty,
+  markAllDocumentsDirty,
+  getDirtyTrackerState,
+  markDocumentsSynced
+} from '@projects/dirtyTracker.js';
+
+export {
+  resetDirtyDocuments,
+  markSceneDirty,
+  markScriptDirty,
+  markPrefabDirty,
+  markAllDocumentsDirty
+};
 
 export function useProjectActions() {
   const getUserProjectsDir = async () => {
+    if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+      const isInsecure = typeof window !== 'undefined' && window.isSecureContext === false;
+      throw new Error(
+        isInsecure
+          ? 'OPFS requires a secure context (HTTPS or localhost).'
+          : 'Your browser does not support OPFS.'
+      );
+    }
     const root = await navigator.storage.getDirectory();
     const appDir = await root.getDirectoryHandle(APP_STORAGE_DIR, { create: true });
     return await appDir.getDirectoryHandle('projects', { create: true });
@@ -211,7 +236,18 @@ export function useProjectActions() {
     await _writeJsonFile(projectDir, 'project.json', updatedProject);
     await _writeJsonFile(workspacesDir, 'assets.json', syncPayload.assets);
 
-    const sceneMetas = syncPayload.scenes.map(s => ({
+    const {
+      isIncremental,
+      dirtyScenes,
+      dirtyScripts,
+      dirtyPrefabs,
+      writtenScenes,
+      writtenScripts,
+      writtenPrefabs
+    } = getDirtyTrackerState(projectId);
+
+    const scenes = syncPayload.scenes || [];
+    const sceneMetas = scenes.map(s => ({
       id: s.id,
       projectId: projectId,
       folderId: s.folderId,
@@ -219,14 +255,17 @@ export function useProjectActions() {
     }));
     await _writeJsonFile(workspacesDir, 'scenes.json', sceneMetas);
 
-    for (const scene of syncPayload.scenes) {
-      const cleanScene = JSON.parse(JSON.stringify(scene));
-      delete cleanScene.projectId;
-      delete cleanScene.folderId;
+    for (const scene of scenes) {
+      if (isIncremental && writtenScenes.has(scene.id) && !dirtyScenes.has(scene.id)) {
+        continue;
+      }
+      const { projectId: _p, folderId: _f, ...cleanScene } = scene;
       await _writeJsonFile(scenesDir, `${scene.id}.json`, cleanScene);
+      writtenScenes.add(scene.id);
     }
 
-    const prefabMetas = syncPayload.prefabs.map(p => ({
+    const prefabs = syncPayload.prefabs || [];
+    const prefabMetas = prefabs.map(p => ({
       id: p.id,
       projectId: projectId,
       folderId: p.folderId,
@@ -235,14 +274,17 @@ export function useProjectActions() {
     }));
     await _writeJsonFile(workspacesDir, 'prefabs.json', prefabMetas);
 
-    for (const prefab of syncPayload.prefabs) {
-      const cleanPrefab = JSON.parse(JSON.stringify(prefab));
-      delete cleanPrefab.projectId;
-      delete cleanPrefab.folderId;
+    for (const prefab of prefabs) {
+      if (isIncremental && writtenPrefabs.has(prefab.id) && !dirtyPrefabs.has(prefab.id)) {
+        continue;
+      }
+      const { projectId: _p, folderId: _f, ...cleanPrefab } = prefab;
       await _writeJsonFile(prefabsDir, `${prefab.id}.json`, cleanPrefab);
+      writtenPrefabs.add(prefab.id);
     }
 
-    const scriptMetas = syncPayload.scripts.map(s => ({
+    const scripts = syncPayload.scripts || [];
+    const scriptMetas = scripts.map(s => ({
       id: s.id,
       projectId: projectId,
       folderId: s.folderId,
@@ -251,14 +293,18 @@ export function useProjectActions() {
     }));
     await _writeJsonFile(workspacesDir, 'scripts.json', scriptMetas);
 
-    for (const script of syncPayload.scripts) {
-      const cleanScript = JSON.parse(JSON.stringify(script));
-      delete cleanScript.projectId;
-      delete cleanScript.folderId;
+    for (const script of scripts) {
+      if (isIncremental && writtenScripts.has(script.id) && !dirtyScripts.has(script.id)) {
+        continue;
+      }
+      const { projectId: _p, folderId: _f, ...cleanScript } = script;
       await _writeJsonFile(scriptsDir, `${script.id}.json`, cleanScript);
+      writtenScripts.add(script.id);
     }
 
     await _writeJsonFile(workspacesDir, 'folders.json', syncPayload.folders);
+
+    markDocumentsSynced(projectId);
 
     return { success: true };
   };

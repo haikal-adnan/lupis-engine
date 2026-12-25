@@ -23,15 +23,22 @@ export default class TilemapTool {
         const activeTool = editors.activeTool || 'select';
         const activeId = editors.activeTabId;
         const entity = TilemapMath.findEntity(this.world, activeId);
+        const touch = this.input?.touch;
+
+        // Abort active stroke if user switches to 2-finger pinch/pan gesture
+        const isMultiTouch = Boolean(touch?.active && touch.touches && touch.touches.length >= 2);
+        const isCameraPinching = this.game?.cameraController?.touchMode === 'pinch';
+        if (isMultiTouch || isCameraPinching) {
+            if (this.operations?.activeStroke && entity?.components?.Tilemap) {
+                this.operations.cancelStroke(entity, entity.components.Tilemap);
+            }
+            return;
+        }
 
         // Right click or Escape to cancel selection / move
         if (this.input?.mouse?.isDown(2) || this.input?.keyboard?.isPressed('Escape')) {
-            if (this.operations?.activeStroke) {
-                const initData = this.operations.activeStroke.initialData;
-                this.operations.activeStroke = null;
-                if (initData && entity?.components?.Tilemap) {
-                    this.operations.applyDataChange(entity, entity.components.Tilemap, initData);
-                }
+            if (this.operations?.activeStroke && entity?.components?.Tilemap) {
+                this.operations.cancelStroke(entity, entity.components.Tilemap);
             }
             this._resetState(editors);
             return;
@@ -68,28 +75,38 @@ export default class TilemapTool {
             this.input?.keyboard?.isDown?.('Meta') || 
             this.input?.keyboard?.ctrl
         );
+        const isMarqueeMode = Boolean(isCtrlDown || editors.tilemapContext?.marqueeMode);
 
-        // --- IF CARRYING DRAG STATE OR SELECT TOOL / CTRL PRESSED ---
-        if (editors.dragState || activeTool === 'select' || (isCtrlDown && activeTool !== 'eraser')) {
-            this.selection.handleSelectionAndMove(this.input, entity, tm, gridPos, editors, isCtrlDown);
+        // --- IF CARRYING DRAG STATE OR SELECT TOOL / MARQUEE MODE ---
+        if (editors.dragState || activeTool === 'select' || (isMarqueeMode && activeTool !== 'eraser')) {
+            this.selection.handleSelectionAndMove(this.input, entity, tm, gridPos, editors, isMarqueeMode);
             return;
         }
 
         // --- ERASER TOOL ---
         if (activeTool === 'eraser') {
-            this.selection.handleEraser(this.input, entity, tm, gridPos, editors);
+            this.selection.handleEraser(this.input, entity, tm, gridPos, editors, isMarqueeMode);
             return;
         }
 
         if (editors.dragState) this._resetState(editors);
 
-        // Clear marquee when painting normally without Ctrl
-        if (this.input?.mouse?.isPressed?.(0) && !isCtrlDown) {
+        const isPrimaryDown = Boolean(
+            this.input?.mouse?.isDown?.(0) ||
+            (touch?.isDown && touch.touches?.length === 1)
+        );
+        const isPrimaryPressed = Boolean(
+            this.input?.mouse?.isPressed?.(0) ||
+            (touch?.isPressed && touch.touches?.length === 1)
+        );
+
+        // Clear marquee when painting normally without Ctrl / marqueeMode
+        if (isPrimaryPressed && !isMarqueeMode) {
             editors.marqueeSelection = null;
         }
 
         // --- BRUSH / BUCKET / EYEDROPPER ---
-        if (this.input?.mouse?.isDown(0)) {
+        if (isPrimaryDown) {
             if (gridPos) {
                 switch (activeTool) {
                     case 'brush':
@@ -122,17 +139,23 @@ export default class TilemapTool {
     }
 
     _handlePan() {
-        if (this.input?.mouse?.isDown(0)) {
+        const touch = this.input?.touch;
+        const isPrimaryDown = Boolean(
+            this.input?.mouse?.isDown?.(0) ||
+            (touch?.isDown && touch.touches?.length === 1)
+        );
+        const ptr = (typeof this.input?.getPointer === 'function' ? this.input.getPointer() : null) || this.input?.mouse;
+        if (isPrimaryDown && ptr) {
             if (!this._isPanning) {
                 this._isPanning = true;
-                this._lastPanPos = { x: this.input.mouse.x, y: this.input.mouse.y };
+                this._lastPanPos = { x: ptr.x, y: ptr.y };
             } else {
-                const dx = this.input.mouse.x - this._lastPanPos.x;
-                const dy = this.input.mouse.y - this._lastPanPos.y;
+                const dx = ptr.x - this._lastPanPos.x;
+                const dy = ptr.y - this._lastPanPos.y;
                 const camScale = Math.max(0.001, this.camera?.scale || 1);
                 this.camera.x -= dx / camScale;
                 this.camera.y -= dy / camScale;
-                this._lastPanPos = { x: this.input.mouse.x, y: this.input.mouse.y };
+                this._lastPanPos = { x: ptr.x, y: ptr.y };
             }
         } else {
             this._isPanning = false;

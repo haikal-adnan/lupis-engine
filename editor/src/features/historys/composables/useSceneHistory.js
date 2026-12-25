@@ -21,9 +21,9 @@ if (typeof window !== 'undefined' && !window.__HISTORY_LISTENERS_SET__) {
     clearTransactionTimer = setTimeout(() => { activeTransaction = null; }, delay);
   };
 
-  window.addEventListener('mousedown', (e) => {
-    const isScrub = e.target.closest('.cursor-ew-resize') || e.target.classList?.contains('cursor-ew-resize');
-    const isColor = e.target.type === 'color' || e.target.closest('input[type="color"]') || e.target.closest('.relative')?.querySelector('input[type="color"]');
+  window.addEventListener('pointerdown', (e) => {
+    const isScrub = e.target.closest?.('.cursor-ew-resize') || e.target.classList?.contains('cursor-ew-resize');
+    const isColor = e.target.type === 'color' || e.target.closest?.('input[type="color"]') || e.target.closest?.('.relative')?.querySelector('input[type="color"]');
     if (isScrub || isColor) startTransaction();
   }, true);
 
@@ -34,7 +34,11 @@ if (typeof window !== 'undefined' && !window.__HISTORY_LISTENERS_SET__) {
     }
   }, true);
 
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('pointerup', () => {
+    if (activeTransaction) endTransactionWithDelay(50);
+  }, true);
+
+  window.addEventListener('pointercancel', () => {
     if (activeTransaction) endTransactionWithDelay(50);
   }, true);
 
@@ -56,10 +60,42 @@ export function useSceneHistory() {
     const scene = sceneStore.getSceneById(targetSceneId);
     if (!scene) return;
 
+    const currentEnt = (sceneStore.activeSceneId === targetSceneId && sceneStore.getEntityById)
+      ? sceneStore.getEntityById(id)
+      : scene.entities.find((e) => String(e.id) === String(id));
+    if (!currentEnt) return;
+
+    if (snapshot.partialComponents) {
+      if (snapshot.visible !== undefined) currentEnt.visible = snapshot.visible;
+      if (snapshot.active !== undefined) currentEnt.active = snapshot.active;
+      if (snapshot._editor !== undefined) {
+        currentEnt._editor = { ...(currentEnt._editor || {}), ...snapshot._editor };
+      }
+      if (snapshot.components && currentEnt.components) {
+        for (const compName of Object.keys(snapshot.components)) {
+          const snapComp = snapshot.components[compName];
+          const targetComp = currentEnt.components[compName];
+          if (!targetComp || !snapComp) continue;
+          if (compName === 'Transform' || compName === 'UITransform') {
+            Object.assign(targetComp, snapComp);
+          } else if (compName === 'ShapeRenderer' && snapComp.elements !== undefined) {
+            targetComp.elements = deepClone(snapComp.elements);
+          } else if (compName === 'TextRenderer' && snapComp.fontSize !== undefined) {
+            targetComp.fontSize = snapComp.fontSize;
+          } else {
+            Object.assign(targetComp, deepClone(snapComp));
+          }
+        }
+      }
+      if (sceneStore.activeSceneId === targetSceneId) {
+        engineBridge.updateEntity(currentEnt);
+      }
+      return;
+    }
+
     const entIndex = scene.entities.findIndex((e) => String(e.id) === String(id));
     if (entIndex === -1) return;
 
-    const currentEnt = scene.entities[entIndex];
     const updatedEntity = {
       ...currentEnt,
       visible: snapshot.visible !== undefined ? snapshot.visible : currentEnt.visible,

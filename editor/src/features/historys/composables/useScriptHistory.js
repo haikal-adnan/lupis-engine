@@ -1,14 +1,68 @@
+import { toRaw } from 'vue';
 import { useHistory } from '@historys/historys.js';
 import { useScriptStore } from '@scripts/scripts.js';
 
 let activeTransaction = null;
 let clearTransactionTimer = null;
 
+const clonePlain = (data) => {
+  if (data === null || data === undefined) return data ?? null;
+  const raw = toRaw(data);
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(raw);
+    } catch {
+      // Fallback for nested reactive proxies
+    }
+  }
+  return JSON.parse(JSON.stringify(raw));
+};
+
+const valuesEqual = (a, b) => {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+};
+
 export function useScriptHistory() {
   const { record, undo, redo, logHistory } = useHistory();
   const scriptStore = useScriptStore();
 
-  const deepClone = (data) => (data ? JSON.parse(JSON.stringify(data)) : null);
+  const deepClone = clonePlain;
+
+  const scheduleSave = () => {
+    if (typeof scriptStore.scheduleSaveActiveScript === 'function') {
+      scriptStore.scheduleSaveActiveScript(250);
+    } else {
+      scriptStore.saveActiveScript();
+    }
+  };
+
+  const buildNodeMap = () => {
+    const map = new Map();
+    const list = scriptStore.activeScript?.nodes || [];
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      if (n?.id) map.set(n.id, n);
+    }
+    return map;
+  };
+
+  const findNode = (id) => {
+    const list = scriptStore.activeScript?.nodes || [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i]?.id === id) return list[i];
+    }
+    return null;
+  };
+
+  const findEdge = (id) => {
+    const list = scriptStore.activeScript?.edges || [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i]?.id === id) return list[i];
+    }
+    return null;
+  };
 
   const restoreSelection = (nodeIds = [], edgeId = null) => {
     if (nodeIds.length > 0) {
@@ -56,20 +110,22 @@ export function useScriptHistory() {
       description: `Move ${movedNodes.length} node(s)`,
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
+        const map = buildNodeMap();
         movedNodes.forEach(({ id, oldPos }) => {
-          const node = scriptStore.activeScript.nodes.find(n => n.id === id);
-          if (node) node.position = deepClone(oldPos);
+          const node = map.get(id);
+          if (node) node.position = { x: oldPos.x, y: oldPos.y };
         });
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection(nodeIds);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
+        const map = buildNodeMap();
         movedNodes.forEach(({ id, newPos }) => {
-          const node = scriptStore.activeScript.nodes.find(n => n.id === id);
-          if (node) node.position = deepClone(newPos);
+          const node = map.get(id);
+          if (node) node.position = { x: newPos.x, y: newPos.y };
         });
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection(nodeIds);
       }
     });
@@ -86,13 +142,13 @@ export function useScriptHistory() {
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes = scriptStore.activeScript.nodes.filter(n => n.id !== clonedNode.id);
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([]);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes.push(deepClone(clonedNode));
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([clonedNode.id]);
       }
     });
@@ -105,6 +161,8 @@ export function useScriptHistory() {
     const clonedNodes = deepClone(deletedNodes);
     const clonedEdges = deepClone(connectedEdges);
     const nodeIds = clonedNodes.map(n => n.id);
+    const nodeIdSet = new Set(nodeIds);
+    const edgeIdSet = new Set(clonedEdges.map(e => e.id));
 
     record({
       type: 'REMOVE_NODES',
@@ -113,22 +171,21 @@ export function useScriptHistory() {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes.push(...deepClone(clonedNodes));
         scriptStore.activeScript.edges.push(...deepClone(clonedEdges));
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection(nodeIds);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        scriptStore.activeScript.nodes = scriptStore.activeScript.nodes.filter(n => !nodeIds.includes(n.id));
-        const edgeIds = clonedEdges.map(e => e.id);
-        scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => !edgeIds.includes(e.id));
-        scriptStore.saveActiveScript();
+        scriptStore.activeScript.nodes = scriptStore.activeScript.nodes.filter(n => !nodeIdSet.has(n.id));
+        scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => !edgeIdSet.has(e.id));
+        scheduleSave();
         restoreSelection([]);
       }
     });
   };
 
   const recordNodeDataChange = (nodeId, propPath, oldValue, newValue) => {
-    if (JSON.stringify(oldValue) === JSON.stringify(newValue)) return;
+    if (valuesEqual(oldValue, newValue)) return;
     const targetScriptId = scriptStore.activeScript?.id;
     if (!targetScriptId) return;
 
@@ -156,16 +213,16 @@ export function useScriptHistory() {
       description: `Change ${propPath} on node ${nodeId}`,
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        const node = scriptStore.activeScript.nodes.find(n => n.id === nodeId);
+        const node = findNode(nodeId);
         if (node) setDeepValue(node, propPath, deepClone(originalOldValue));
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([nodeId]);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        const node = scriptStore.activeScript.nodes.find(n => n.id === nodeId);
+        const node = findNode(nodeId);
         if (node) setDeepValue(node, propPath, deepClone(newValue));
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([nodeId]);
       }
     });
@@ -187,7 +244,7 @@ export function useScriptHistory() {
         if (clonedReplaced) {
           scriptStore.activeScript.edges.push(deepClone(clonedReplaced));
         }
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([], clonedReplaced ? clonedReplaced.id : null);
       },
       redo: () => {
@@ -196,7 +253,7 @@ export function useScriptHistory() {
           scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => e.id !== clonedReplaced.id);
         }
         scriptStore.activeScript.edges.push(deepClone(clonedEdge));
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([], clonedEdge.id);
       }
     });
@@ -214,13 +271,13 @@ export function useScriptHistory() {
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.edges.push(deepClone(clonedEdge));
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([], clonedEdge.id);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => e.id !== clonedEdge.id);
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([]);
       }
     });
@@ -235,16 +292,16 @@ export function useScriptHistory() {
       description: `Change modifier on edge ${edgeId}`,
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        const edge = scriptStore.activeScript.edges.find(e => e.id === edgeId);
+        const edge = findEdge(edgeId);
         if (edge) edge.modifier = deepClone(oldModifier);
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([], edgeId);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        const edge = scriptStore.activeScript.edges.find(e => e.id === edgeId);
+        const edge = findEdge(edgeId);
         if (edge) edge.modifier = deepClone(newModifier);
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([], edgeId);
       }
     });
@@ -263,7 +320,7 @@ export function useScriptHistory() {
       description: `${actionType} port ${clonedPort.id} on node ${nodeId}`,
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        const node = scriptStore.activeScript.nodes.find(n => n.id === nodeId);
+        const node = findNode(nodeId);
         if (!node) return;
 
         if (actionType === 'ADD') {
@@ -272,22 +329,22 @@ export function useScriptHistory() {
           node[key].push(deepClone(clonedPort));
           scriptStore.activeScript.edges.push(...deepClone(clonedEdges));
         }
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([nodeId]);
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
-        const node = scriptStore.activeScript.nodes.find(n => n.id === nodeId);
+        const node = findNode(nodeId);
         if (!node) return;
 
         if (actionType === 'ADD') {
           node[key].push(deepClone(clonedPort));
         } else {
           node[key] = node[key].filter(p => p.id !== clonedPort.id);
-          const edgeIds = clonedEdges.map(e => e.id);
-          scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => !edgeIds.includes(e.id));
+          const edgeIdSet = new Set(clonedEdges.map(e => e.id));
+          scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => !edgeIdSet.has(e.id));
         }
-        scriptStore.saveActiveScript();
+        scheduleSave();
         restoreSelection([nodeId]);
       }
     });
@@ -318,12 +375,12 @@ export function useScriptHistory() {
       undo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.localVariables = deepClone(originalOldCloned);
-        scriptStore.saveActiveScript();
+        scheduleSave();
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.localVariables = deepClone(newCloned);
-        scriptStore.saveActiveScript();
+        scheduleSave();
       }
     });
   };
@@ -344,13 +401,13 @@ export function useScriptHistory() {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes = deepClone(oldNodesCloned);
         scriptStore.activeScript.edges = deepClone(oldEdgesCloned);
-        scriptStore.saveActiveScript();
+        scheduleSave();
       },
       redo: () => {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes = deepClone(newNodesCloned);
         scriptStore.activeScript.edges = deepClone(newEdgesCloned);
-        scriptStore.saveActiveScript();
+        scheduleSave();
       }
     });
   };

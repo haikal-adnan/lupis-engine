@@ -56,15 +56,17 @@ export default class TilemapRenderer {
         };
     }
 
-    renderEntity(entity, world, proj, opacity = 1.0) {
+    renderEntity(entity, world, proj, opacity = 1.0, options = null) {
         const tm = entity?.components?.Tilemap;
         if (!tm) return;
 
         const renderData = this._calculateRenderData(entity, tm, world);
+        const deferFlush = Boolean(options?.deferFlush);
 
-        this._drawTiles(entity, tm, renderData, world, proj, world?._editors, opacity);
+        this._drawTiles(entity, tm, renderData, world, proj, world?._editors, opacity, deferFlush);
 
         if (renderData.isEditing && !world?._editors?.isIsolationMode) {
+            if (deferFlush) this.image?.flush();
             this._drawEditorGizmos(entity, tm, renderData, world, proj, world?._editors);
         }
     }
@@ -225,7 +227,28 @@ export default class TilemapRenderer {
         return range;
     }
 
-    _drawTiles(entity, tm, rData, world, proj, editors, externalOpacity = 1.0) {
+    _getOrBuildChunkCache(tm, chunkKey, bucket, tileW, tileH, tilesetCols) {
+        if (!tm._chunkRenderCache) tm._chunkRenderCache = new Map();
+        const cached = tm._chunkRenderCache.get(chunkKey);
+        if (cached && cached.tileW === tileW && cached.tileH === tileH && cached.tilesetCols === tilesetCols && cached.count === bucket.length) {
+            return cached.data;
+        }
+        const len = bucket.length;
+        const data = new Float32Array(len * 4);
+        for (let i = 0; i < len; i++) {
+            const pt = bucket[i];
+            const actualIndex = pt.tileId - 1;
+            const o = i * 4;
+            data[o] = pt.x;
+            data[o + 1] = pt.y;
+            data[o + 2] = (actualIndex % tilesetCols) * tileW;
+            data[o + 3] = Math.floor(actualIndex / tilesetCols) * tileH;
+        }
+        tm._chunkRenderCache.set(chunkKey, { tileW, tileH, tilesetCols, count: len, data });
+        return data;
+    }
+
+    _drawTiles(entity, tm, rData, world, proj, editors, externalOpacity = 1.0, deferFlush = false) {
         const asset = world?.assets?.textures?.[tm.assetId];
         if (!asset || !tm.data) return;
 
@@ -258,21 +281,62 @@ export default class TilemapRenderer {
         const opt = this._reusableOptions;
         opt.filterMode = filterMode;
 
-        // Iterate placed tiles with fast AABB viewport bounds check (zero heap string allocations)
+        // Iterate only visible 16x16 spatial chunks using cached UV/grid Float32Array
         const minX = range.minX;
         const maxX = range.maxX;
         const minY = range.minY;
         const maxY = range.maxY;
-        const totalPlaced = placedTiles.length;
+        const chunks = tm._chunks;
 
-        for (let i = 0; i < totalPlaced; i++) {
-            const pt = placedTiles[i];
-            if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
+        if (chunks && chunks.size > 0) {
+            const chunkSize = TilemapMath.CHUNK_SIZE || 16;
+            const minCx = Math.floor(minX / chunkSize);
+            const maxCx = Math.floor(maxX / chunkSize);
+            const minCy = Math.floor(minY / chunkSize);
+            const maxCy = Math.floor(maxY / chunkSize);
 
-            this._renderSingleTile(pt.tileId, pt.x, pt.y, rData, scaledTileW, scaledTileH, cosR, sinR, tilesetCols, baseOpacity, dragState, asset, proj, src, opt);
+            for (let cy = minCy; cy <= maxCy; cy++) {
+                for (let cx = minCx; cx <= maxCx; cx++) {
+                    const chunkKey = ((cx + 32768) * 65536) + (cy + 32768);
+                    const bucket = chunks.get(chunkKey);
+                    if (!bucket || bucket.length === 0) continue;
+
+                    const cachedData = this._getOrBuildChunkCache(tm, chunkKey, bucket, rData.tileW, rData.tileH, tilesetCols);
+                    const len = cachedData.length;
+                    for (let i = 0; i < len; i += 4) {
+                        const tx = cachedData[i];
+                        const ty = cachedData[i + 1];
+                        if (tx < minX || tx > maxX || ty < minY || ty > maxY) continue;
+
+                        let currentOpacity = baseOpacity;
+                        if (dragState) {
+                            const isInSource = tx >= dragState.sourceX && tx < dragState.sourceX + dragState.w &&
+                                               ty >= dragState.sourceY && ty < dragState.sourceY + dragState.h;
+                            if (isInSource) currentOpacity *= 0.4;
+                        }
+
+                        src.x = cachedData[i + 2];
+                        src.y = cachedData[i + 3];
+                        opt.opacity = currentOpacity;
+
+                        const vertices = this._setTileQuadVertices(rData, scaledTileW, scaledTileH, cosR, sinR, tx, ty);
+                        this.image.drawQuad(asset, src, vertices, opt, proj);
+                    }
+                }
+            }
+        } else {
+            const totalPlaced = placedTiles.length;
+            for (let i = 0; i < totalPlaced; i++) {
+                const pt = placedTiles[i];
+                if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
+
+                this._renderSingleTile(pt.tileId, pt.x, pt.y, rData, scaledTileW, scaledTileH, cosR, sinR, tilesetCols, baseOpacity, dragState, asset, proj, src, opt);
+            }
         }
 
-        this.image?.flush();
+        if (!deferFlush) {
+            this.image?.flush();
+        }
     }
 
     _renderSingleTile(tileId, x, y, rData, scaledTileW, scaledTileH, cosR, sinR, tilesetCols, baseOpacity, dragState, asset, proj, src, opt) {

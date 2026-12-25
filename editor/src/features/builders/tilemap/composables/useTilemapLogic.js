@@ -57,12 +57,6 @@ export function useTilemapLogic() {
         tilemapHistory.recordTilemapPropChange(entityId, propName, oldVal, val);
 
         updateComponentProp(entityId, compName, propName, val);
-        engineBridge.updateComponentProp({
-          entityId,
-          componentName: compName,
-          path: propName,
-          value: val
-        });
       }
     });
   }
@@ -194,21 +188,46 @@ export function useTilemapLogic() {
     }
   }
 
+  const activePointers = new Map();
+  let pinchState = null;
+
+  const getPinchMetrics = () => {
+    const pts = Array.from(activePointers.values());
+    const p1 = pts[0];
+    const p2 = pts[1];
+    return {
+      midX: (p1.x + p2.x) * 0.5,
+      midY: (p1.y + p2.y) * 0.5,
+      dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1
+    };
+  };
+
   function applyTileDataMutation(newTileData) {
     if (!selectedEntity.value) return;
     const entityId = selectedEntity.value.id;
 
     updateComponentProp(entityId, 'Tilemap', 'data', newTileData);
-    engineBridge.updateComponentProp({
-      entityId,
-      componentName: 'Tilemap',
-      path: 'data',
-      value: newTileData
-    });
   }
 
   function onPointerDown(e) {
     navigation.viewportRef.value?.setPointerCapture?.(e.pointerId);
+
+    if (e.pointerType === 'touch') {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        isSelecting.value = false;
+        navigation.endPan();
+        const m = getPinchMetrics();
+        pinchState = {
+          startDist: m.dist,
+          startScale: navigation.viewScale.value,
+          lastMidX: m.midX,
+          lastMidY: m.midY
+        };
+        return;
+      }
+    }
+
     const isMiddleClick = e.button === 1;
     const isLeftClick = e.button === 0;
 
@@ -233,6 +252,18 @@ export function useTilemapLogic() {
   }
 
   function onPointerMove(e) {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size === 2 && pinchState) {
+      const m = getPinchMetrics();
+      const nextScale = pinchState.startScale * (m.dist / pinchState.startDist);
+      navigation.applyPinch(m.midX, m.midY, pinchState.lastMidX, pinchState.lastMidY, nextScale);
+      pinchState.lastMidX = m.midX;
+      pinchState.lastMidY = m.midY;
+      return;
+    }
+
     if (navigation.isPanning.value) {
       navigation.updatePan(e.clientX, e.clientY);
       return;
@@ -247,6 +278,12 @@ export function useTilemapLogic() {
 
   function onPointerUp(e) {
     navigation.viewportRef.value?.releasePointerCapture?.(e.pointerId);
+    if (activePointers.has(e.pointerId)) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) {
+        pinchState = null;
+      }
+    }
     navigation.endPan();
 
     if (isSelecting.value) {
@@ -260,6 +297,8 @@ export function useTilemapLogic() {
   }
 
   function onPointerLeave() {
+    activePointers.clear();
+    pinchState = null;
     navigation.endPan();
     isSelecting.value = false;
   }
@@ -340,6 +379,8 @@ export function useTilemapLogic() {
     toggleContextVisibility: workspaceStore.toggleContextVisibility,
     toggleGridVisibility: workspaceStore.toggleGridVisibility,
     setGridVisibility: workspaceStore.setGridVisibility,
+    toggleMarqueeMode: workspaceStore.toggleMarqueeMode,
+    setMarqueeMode: workspaceStore.setMarqueeMode,
     ...navigation,
     activePaletteMode,
     effectiveMode,

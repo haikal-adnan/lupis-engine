@@ -4,10 +4,10 @@ import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useProjectStore } from '@projects/projects.js';
 import { useSceneStore } from '@scenes/scenes.js';
 import { startEngine } from "@core/RuntimeEditor.js"; 
-import { useTheme } from '@composables/composables.js';
-import { useSceneHistory, useTilemapHistory } from '@historys/historys.js';
+import { useTheme, useMobileEditor, useClipboard } from '@composables/composables.js';
+import { useSceneHistory } from '@historys/historys.js';
 
-import { engineBridge, useEngineSync, prepareEngineData, flushPendingEngineUpdates } from "@engines/engines.js";
+import { engineBridge, useEngineSync, prepareEngineData, flushPendingEngineUpdates, setEngineInteractionActive } from "@engines/engines.js";
 import { BaseContextMenu } from "@components/components.js";
 import { useCanvasLogic, useCanvasMenu } from '@viewports/viewports.js';
 
@@ -16,11 +16,12 @@ const projectStore = useProjectStore();
 const sceneStore = useSceneStore();
 
 const { recordTransformChange } = useSceneHistory();
-const { startStrokeTransaction, endStrokeTransaction, recordTilemapPropChange } = useTilemapHistory();
 const { initSync } = useEngineSync();
 initSync();
 
 const { isDark } = useTheme();
+const { mobilePrefs, activeMobileTool, isPhoneDevice, showFloatingToolbar, autoContextMenu, setMobileTool } = useMobileEditor();
+const { remove: removeSelectedEntities } = useClipboard();
 const gameCanvas = ref(null);
 const initError = ref(null);
 const isRestarting = ref(false);
@@ -32,40 +33,88 @@ const { contextMenu, openMenu, closeMenu } = useCanvasMenu(canvasLogic);
 const initialEntitySnapshots = new Map();
 let isPointerDown = false;
 let isDraggingEntity = false;
+let canvasClickStart = { x: 0, y: 0, inside: false };
+let autoContextTimer = null;
+
+const TRANSFORM_FIELDS = [
+    'x', 'y', 'width', 'height', 'rotation',
+    'scaleX', 'scaleY', 'pivotX', 'pivotY',
+    'anchorX', 'anchorY', 'flipX', 'flipY',
+    'isRatioLocked', 'overridden'
+];
 
 const deepClone = (data) => data ? JSON.parse(JSON.stringify(data)) : null;
 
+const captureTransformSnapshot = (entity, includeShapeElements = false) => {
+    const components = {};
+    const comps = entity?.components;
+    if (comps) {
+        const compName = comps.UITransform ? 'UITransform' : (comps.Transform ? 'Transform' : null);
+        if (compName) {
+            const src = comps[compName];
+            const copy = {};
+            for (let i = 0; i < TRANSFORM_FIELDS.length; i++) {
+                const k = TRANSFORM_FIELDS[i];
+                if (src[k] !== undefined) copy[k] = src[k];
+            }
+            components[compName] = copy;
+        }
+        if (includeShapeElements && comps.ShapeRenderer?.elements !== undefined) {
+            components.ShapeRenderer = { elements: deepClone(comps.ShapeRenderer.elements) };
+        }
+        if (comps.TextRenderer?.fontSize !== undefined) {
+            components.TextRenderer = { fontSize: comps.TextRenderer.fontSize };
+        }
+    }
+    return {
+        partialComponents: true,
+        components,
+        visible: entity.visible,
+        active: entity.active,
+        _editor: entity._editor ? { locked: Boolean(entity._editor.locked) } : undefined
+    };
+};
+
+const hasTransformSnapshotChanged = (oldSnap, newSnap) => {
+    if (oldSnap.visible !== newSnap.visible || oldSnap.active !== newSnap.active) return true;
+    if (Boolean(oldSnap._editor?.locked) !== Boolean(newSnap._editor?.locked)) return true;
+
+    const oldComps = oldSnap.components;
+    const newComps = newSnap.components;
+
+    const tName = oldComps.UITransform ? 'UITransform' : (oldComps.Transform ? 'Transform' : null);
+    if (tName) {
+        const a = oldComps[tName];
+        const b = newComps[tName];
+        if (!b) return true;
+        for (let i = 0; i < TRANSFORM_FIELDS.length; i++) {
+            const k = TRANSFORM_FIELDS[i];
+            if (a[k] !== b[k]) return true;
+        }
+    }
+
+    if (oldComps.TextRenderer?.fontSize !== newComps.TextRenderer?.fontSize) return true;
+
+    if (oldComps.ShapeRenderer?.elements !== undefined || newComps.ShapeRenderer?.elements !== undefined) {
+        if (JSON.stringify(oldComps.ShapeRenderer?.elements) !== JSON.stringify(newComps.ShapeRenderer?.elements)) {
+            return true;
+        }
+    }
+
+    return false;
+};
+
 const handlePointerDown = (e) => {
     isPointerDown = true;
+    canvasClickStart = {
+        x: e?.clientX ?? 0,
+        y: e?.clientY ?? 0,
+        inside: Boolean(gameCanvas.value && e?.target === gameCanvas.value)
+    };
+    if (canvasClickStart.inside) {
+        setEngineInteractionActive(true, { deferUntilEnd: Boolean(isPhoneDevice.value || showFloatingToolbar.value) });
+    }
     initialEntitySnapshots.clear();
-
-    const activeTab = workspaceStore.activeTab;
-    let targetEntity = null;
-
-    if (activeTab && activeTab.type === 'tilemap' && activeTab.id) {
-        targetEntity = sceneStore.activeEntities.find(ent => String(ent.id) === String(activeTab.id));
-    }
-
-    if (!targetEntity && sceneStore.selectedEntityIds.length > 0) {
-        targetEntity = sceneStore.activeEntities.find(ent => String(ent.id) === String(sceneStore.selectedEntityIds[0]));
-    }
-
-    if (targetEntity && targetEntity.components?.Tilemap) {
-        startStrokeTransaction(targetEntity.id, targetEntity.components.Tilemap.data || []);
-    }
-
-    const selectedIds = sceneStore.selectedEntityIds || [];
-    selectedIds.forEach(id => {
-        const entity = sceneStore.activeEntities.find(e => String(e.id) === String(id));
-        if (entity && entity.components) {
-            initialEntitySnapshots.set(String(id), {
-                components: deepClone(entity.components),
-                visible: entity.visible,
-                active: entity.active,
-                _editor: deepClone(entity._editor || {})
-            });
-        }
-    });
 };
 
 const handleEntityModified = (entities) => {
@@ -73,43 +122,38 @@ const handleEntityModified = (entities) => {
     if (!isPointerDown) return;
 
     isDraggingEntity = true;
+    const includeShapeElements = workspaceStore.activeTab?.type === 'shape_editor';
     const list = Array.isArray(entities) ? entities : [entities];
 
     list.forEach(engEnt => {
         const id = String(engEnt.id);
-        const currentEntity = sceneStore.activeEntities.find(e => String(e.id) === id);
-        if (!currentEntity) return;
+        if (initialEntitySnapshots.has(id)) return;
+        const currentEntity = sceneStore.getEntityById(id);
+        if (!currentEntity || !currentEntity.components) return;
 
-        if (!initialEntitySnapshots.has(id) && currentEntity.components) {
-            initialEntitySnapshots.set(id, {
-                components: deepClone(currentEntity.components),
-                visible: currentEntity.visible,
-                active: currentEntity.active,
-                _editor: deepClone(currentEntity._editor || {})
-            });
-        }
+        initialEntitySnapshots.set(id, captureTransformSnapshot(currentEntity, includeShapeElements));
     });
 };
 
-const handlePointerUp = () => {
+const handlePointerUp = (e) => {
+    const wasDragging = isDraggingEntity;
+    const clickStart = canvasClickStart;
+    canvasClickStart = { x: 0, y: 0, inside: false };
+
+    setEngineInteractionActive(false);
     flushPendingEngineUpdates(sceneStore);
-    endStrokeTransaction('Paint Tilemap on Canvas');
 
     if (initialEntitySnapshots.size > 0) {
+        const includeShapeElements = workspaceStore.activeTab?.type === 'shape_editor';
         const records = [];
 
         initialEntitySnapshots.forEach((oldSnapshot, id) => {
-            const currentEntity = sceneStore.activeEntities.find(e => String(e.id) === String(id));
+            const currentEntity = sceneStore.getEntityById(id);
             if (!currentEntity || !currentEntity.components) return;
 
-            const newSnapshot = {
-                components: deepClone(currentEntity.components),
-                visible: currentEntity.visible,
-                active: currentEntity.active,
-                _editor: deepClone(currentEntity._editor || {})
-            };
+            const newSnapshot = captureTransformSnapshot(currentEntity, includeShapeElements);
 
-            if (JSON.stringify(oldSnapshot) !== JSON.stringify(newSnapshot)) {
+            if (hasTransformSnapshotChanged(oldSnapshot, newSnapshot)) {
                 records.push({ id, oldSnapshot, newSnapshot });
             }
         });
@@ -122,6 +166,31 @@ const handlePointerUp = () => {
     isPointerDown = false;
     isDraggingEntity = false;
     initialEntitySnapshots.clear();
+
+    if (
+        showFloatingToolbar.value &&
+        mobilePrefs.authoringMobileMode !== 'full' &&
+        autoContextMenu.value &&
+        activeMobileTool.value !== 'pan' &&
+        clickStart.inside &&
+        !wasDragging &&
+        e &&
+        !(workspaceStore.activeTab && ['tilemap', 'shape_editor'].includes(workspaceStore.activeTab.type))
+    ) {
+        const dist = Math.hypot((e.clientX ?? clickStart.x) - clickStart.x, (e.clientY ?? clickStart.y) - clickStart.y);
+        if (dist < 8 && gameCanvas.value && workspaceStore.engine) {
+            const clientX = e.clientX;
+            const clientY = e.clientY;
+            if (autoContextTimer) clearTimeout(autoContextTimer);
+            autoContextTimer = setTimeout(() => {
+                autoContextTimer = null;
+                if (!sceneStore.selectedEntityIds?.length || !gameCanvas.value) return;
+                const rect = gameCanvas.value.getBoundingClientRect();
+                const { x: worldX, y: worldY } = getWorldPosition(clientX - rect.left, clientY - rect.top);
+                openMenu(clientX, clientY, worldX, worldY, true);
+            }, 0);
+        }
+    }
 };
 
 const handleWindowBlur = () => {
@@ -176,6 +245,7 @@ const initializeCanvas = async () => {
             
             workspaceStore.engine.bus.on("entity:modified", handleEntityModified);
             engineBridge.updateTheme(isDark.value);
+            syncMobileEditorToEngine();
         }
 
     } catch (err) {
@@ -249,6 +319,7 @@ const getWorldPosition = (pointerX, pointerY) => {
 };
 
 const handleContextMenu = (e) => {
+    if (mobilePrefs.authoringMobileMode === 'full') return;
     const engine = workspaceStore.engine;
     if (!engine) return;
 
@@ -271,10 +342,120 @@ const handleContextMenu = (e) => {
     openMenu(screenX, screenY, worldX, worldY, isEntitySelected);
 };
 
+const syncMobileEditorToEngine = () => {
+    const g = workspaceStore.engine?.game;
+    if (!g) return;
+    if (g.cameraController) {
+        g.cameraController.panToolActive = activeMobileTool.value === 'pan';
+    }
+    if (g.transform) {
+        const nextMode = !showFloatingToolbar.value
+            ? 'all'
+            : (activeMobileTool.value === 'move'
+                ? 'move'
+                : (activeMobileTool.value === 'resize' ? 'resize' : 'all'));
+        if (g.transform.mode !== nextMode) {
+            g.transform.mode = nextMode;
+            g.transform.resetDrag?.();
+        }
+        if (nextMode === 'move' && g.transform.geometry) {
+            g.transform.geometry.handles = [];
+            g.transform.geometry.groupBounds = null;
+        } else {
+            g.transform.computeHandles?.();
+        }
+    }
+    g.largeTouchHandles = Boolean(mobilePrefs.largeTouchHandles && (isPhoneDevice.value || showFloatingToolbar.value));
+    g.isMobileEditor = Boolean(isPhoneDevice.value || showFloatingToolbar.value);
+    if (g.renderer) {
+        g.renderer._resizeDirty = true;
+    }
+    g.markEditorDirty?.();
+};
+
+watch(
+    [activeMobileTool, () => mobilePrefs.largeTouchHandles, isPhoneDevice, showFloatingToolbar, () => workspaceStore.engine],
+    syncMobileEditorToEngine,
+    { immediate: true }
+);
+
+const handleViewportFit = () => {
+    const g = workspaceStore.engine?.game;
+    if (g?.cameraController && typeof g.cameraController.fitView === 'function') {
+        g.cameraController.fitView(g.world);
+    }
+};
+
+const handleMobileAddEntity = () => {
+    if (!gameCanvas.value || !workspaceStore.engine) return;
+    if (workspaceStore.activeTab && ['tilemap', 'shape_editor'].includes(workspaceStore.activeTab.type)) return;
+    const rect = gameCanvas.value.getBoundingClientRect();
+    const centerX = rect.left + rect.width * 0.5;
+    const centerY = rect.top + rect.height * 0.5;
+    const { x: worldX, y: worldY } = getWorldPosition(rect.width * 0.5, rect.height * 0.5);
+    openMenu(centerX, centerY, worldX, worldY, false);
+};
+
+const handleMobileDeleteEntity = () => {
+    if (workspaceStore.activeTab && ['tilemap', 'shape_editor'].includes(workspaceStore.activeTab.type)) return;
+    if (sceneStore.selectedEntityIds?.length > 0 && typeof removeSelectedEntities === 'function') {
+        removeSelectedEntities();
+    }
+};
+
+// Long-press touch gesture to open context menu without right-click
+let longPressTimer = null;
+let longPressStartX = 0;
+let longPressStartY = 0;
+
+const clearLongPress = () => {
+    if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+    }
+};
+
+const handleCanvasTouchStart = (e) => {
+    clearLongPress();
+    if (mobilePrefs.authoringMobileMode === 'full') return;
+    if (!e.touches || e.touches.length !== 1) return;
+    if (activeMobileTool.value === 'pan') return;
+    const t = e.touches[0];
+    longPressStartX = t.clientX;
+    longPressStartY = t.clientY;
+    longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        if (workspaceStore.activeTab && ['tilemap', 'shape_editor'].includes(workspaceStore.activeTab.type)) return;
+        if (!workspaceStore.engine || !gameCanvas.value) return;
+        const rect = gameCanvas.value.getBoundingClientRect();
+        const { x: worldX, y: worldY } = getWorldPosition(t.clientX - rect.left, t.clientY - rect.top);
+        const isEntitySelected = Boolean(sceneStore.selectedEntityIds?.length > 0);
+        openMenu(t.clientX, t.clientY, worldX, worldY, isEntitySelected);
+    }, 500);
+};
+
+const handleCanvasTouchMove = (e) => {
+    if (!longPressTimer || !e.touches || e.touches.length !== 1) {
+        clearLongPress();
+        return;
+    }
+    const t = e.touches[0];
+    if (Math.hypot(t.clientX - longPressStartX, t.clientY - longPressStartY) > 10) {
+        clearLongPress();
+    }
+};
+
 onMounted(async () => {
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('lupis:viewport-fit', handleViewportFit);
+    window.addEventListener('lupis:mobile-add-entity', handleMobileAddEntity);
+    window.addEventListener('lupis:mobile-delete-entity', handleMobileDeleteEntity);
+
+    if (mobilePrefs.oneFingerPan && isPhoneDevice.value) {
+        setMobileTool('pan');
+    }
 
     if (!workspaceStore.isLoading) {
         await initializeCanvas();
@@ -292,9 +473,18 @@ watch(
 );
 
 onUnmounted(() => {
+    setEngineInteractionActive(false);
+    clearLongPress();
+    if (autoContextTimer) {
+        clearTimeout(autoContextTimer);
+        autoContextTimer = null;
+    }
     window.removeEventListener('pointerdown', handlePointerDown);
     window.removeEventListener('pointerup', handlePointerUp);
     window.removeEventListener('blur', handleWindowBlur);
+    window.removeEventListener('lupis:viewport-fit', handleViewportFit);
+    window.removeEventListener('lupis:mobile-add-entity', handleMobileAddEntity);
+    window.removeEventListener('lupis:mobile-delete-entity', handleMobileDeleteEntity);
 
     const engine = workspaceStore.engine;
 
@@ -314,6 +504,10 @@ onUnmounted(() => {
   <div 
     class="w-full h-full relative overflow-hidden flex flex-col bg-editor-canvas select-none"
     @contextmenu.prevent="handleContextMenu"
+    @touchstart.passive="handleCanvasTouchStart"
+    @touchmove.passive="handleCanvasTouchMove"
+    @touchend.passive="clearLongPress"
+    @touchcancel.passive="clearLongPress"
     @click="closeMenu"
   >
     <!-- Overlay Error & Tombol Restart Engine -->

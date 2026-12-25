@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { isReactive } from 'vue';
 import { useProjectStore } from '@projects/useProjectStore.js';
 import { useWorkspaceStore } from '@workspaces/useWorkspaceStore.js';
 import { useProjectWatcher } from '@projects/useProjectWatcher.js';
@@ -168,6 +169,54 @@ describe('Dirty System Reliability & Invariant Consistency', () => {
 
       expect(projectStore.isDirty).toBe(true);
       expect(projectStore.syncStatus).toBe('dirty');
+    });
+
+    it('marks Tilemap.data as raw on initScenes and mutates Transform in-place without dirtying on identical values', () => {
+      sceneStore.initScenes([
+        {
+          id: 'scene_raw',
+          scriptId: 'Raw_Scene',
+          entities: [
+            {
+              id: 'ent_tile',
+              scriptId: 'Map',
+              components: {
+                Transform: { x: 10, y: 20, width: 32, height: 32 },
+                Tilemap: { data: { '0,0': 1, '1,0': 2 } }
+              }
+            }
+          ],
+          layersWorld: [],
+          layersUI: [],
+          settings: {}
+        }
+      ], 'scene_raw');
+
+      const ent = sceneStore.activeScene.entities[0];
+      expect(isReactive(ent.components.Tilemap.data)).toBe(false);
+
+      projectStore.markAsSynced();
+      const transformRef = ent.components.Transform;
+
+      // Identical values should not mark dirty or replace reference
+      sceneStore.syncTransformFromEngine('ent_tile', { x: 10, y: 20 });
+      expect(ent.components.Transform).toBe(transformRef);
+      expect(projectStore.isDirty).toBe(false);
+
+      // Changed values mutate in-place and mark dirty
+      sceneStore.syncTransformFromEngine('ent_tile', { x: 50, y: 60 });
+      expect(ent.components.Transform).toBe(transformRef);
+      expect(ent.components.Transform.x).toBe(50);
+      expect(ent.components.Transform.y).toBe(60);
+      expect(projectStore.isDirty).toBe(true);
+    });
+
+    it('returns entity via getEntityById without marking project dirty', () => {
+      projectStore.markAsSynced();
+      const found = sceneStore.getEntityById('ent_1');
+      expect(found).toBeTruthy();
+      expect(found.id).toBe('ent_1');
+      expect(projectStore.isDirty).toBe(false);
     });
   });
 

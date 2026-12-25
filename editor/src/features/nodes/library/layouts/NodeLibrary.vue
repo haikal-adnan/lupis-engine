@@ -47,19 +47,29 @@
               v-for="node in recentNodes" :key="'rec-'+node.type"
               data-testid="node-library-sidebar-recent-item"
               :data-node-type="node.type"
-              draggable="true"
+              :draggable="!isTouchDevice"
               @dragstart="onDragNode($event, node)"
-              @dblclick="handleAddNodeToCanvas(node)"
+              @click="isTouchDevice && handleAddNodeToCanvas(node)"
+              @dblclick="!isTouchDevice && handleAddNodeToCanvas(node)"
               class="
                 group relative flex items-center gap-2 p-2 rounded border outline-none
-                transition-all duration-200 select-none cursor-grab active:cursor-grabbing
+                transition-colors select-none cursor-grab active:cursor-grabbing
                 bg-card border-border text-muted-foreground text-xs
                 hover:border-blue-500 hover:text-foreground
               "
-              title="Double-click to add, Drag to drop on canvas"
+              title="Double-click or tap + to add, Drag to drop on canvas"
             >
               <div class="w-2 h-2 rounded-full shadow-sm border border-black/10 shrink-0" :style="{ backgroundColor: node.defaultData?.settings?.headerColor || '#ccc' }"></div>
               <span class="truncate flex-1 font-medium group-hover:text-blue-600 dark:group-hover:text-blue-400">{{ node.label }}</span>
+              <button
+                type="button"
+                aria-label="Add node"
+                data-testid="node-library-sidebar-recent-add-btn"
+                class="w-6 h-6 rounded flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                @click.stop="handleAddNodeToCanvas(node)"
+              >
+                <Plus class="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
           <div v-else class="text-xs text-muted-foreground/60 italic px-2 py-1">
@@ -91,22 +101,34 @@
             :key="'search-' + node.groupLabel + '-' + node.type"
             data-testid="node-library-sidebar-search-item"
             :data-node-type="node.type"
-            draggable="true"
+            :draggable="!isTouchDevice"
             @dragstart="onDragNode($event, node)"
-            @dblclick="handleAddNodeToCanvas(node)"
+            @click="isTouchDevice && handleAddNodeToCanvas(node)"
+            @dblclick="!isTouchDevice && handleAddNodeToCanvas(node)"
             class="
-              group relative flex flex-col gap-1 p-2 rounded border outline-none
-              transition-all duration-200 select-none cursor-grab active:cursor-grabbing
+              group relative flex items-center justify-between gap-2 p-2 rounded border outline-none
+              transition-colors select-none cursor-grab active:cursor-grabbing
               bg-card border-border text-muted-foreground text-xs
               hover:border-blue-500 hover:text-foreground
             "
-            title="Double-click to add, Drag to drop on canvas"
+            title="Double-click or tap + to add, Drag to drop on canvas"
           >
-            <div class="flex items-center gap-2">
-              <div class="w-2 h-2 rounded-full shadow-sm border border-black/10 shrink-0" :style="{ backgroundColor: node.defaultData?.settings?.headerColor || '#ccc' }"></div>
-              <span class="truncate flex-1 font-medium group-hover:text-blue-600 dark:group-hover:text-blue-400">{{ node.label }}</span>
+            <div class="flex flex-col gap-0.5 min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <div class="w-2 h-2 rounded-full shadow-sm border border-black/10 shrink-0" :style="{ backgroundColor: node.defaultData?.settings?.headerColor || '#ccc' }"></div>
+                <span class="truncate flex-1 font-medium group-hover:text-blue-600 dark:group-hover:text-blue-400">{{ node.label }}</span>
+              </div>
+              <span class="text-[9px] ml-4 truncate opacity-70 group-hover:opacity-100">{{ node.groupLabel }}</span>
             </div>
-            <span class="text-[9px] ml-4 truncate opacity-70 group-hover:opacity-100 transition-opacity">{{ node.groupLabel }}</span>
+            <button
+              type="button"
+              aria-label="Add node"
+              data-testid="node-library-sidebar-search-add-btn"
+              class="w-6 h-6 rounded flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              @click.stop="handleAddNodeToCanvas(node)"
+            >
+              <Plus class="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <div v-if="sidebarSearchResults.length === 0" data-testid="node-library-sidebar-no-results" class="text-xs text-muted-foreground/60 italic text-center py-6 border border-dashed border-border/50 rounded-lg">
@@ -128,13 +150,13 @@
 
 <script setup>
 import { ref, computed, unref } from 'vue';
-import { Component, Clock, X, Search, Cpu } from 'lucide-vue-next';
+import { Component, Clock, X, Search, Plus } from 'lucide-vue-next';
 
 import { BaseButton, PropertySection } from '@components/components.js';
 import { NodeBlueprintModal } from '@nodes/nodes.js'; 
 import { useNodeBlueprint, useNodePreferences, useGraphEditor, createCustomNodeInstance } from '@nodes/nodes.js';
 import { useScriptHistory } from '@historys/historys.js';
-import { usePopAlert } from '@composables/composables.js';
+import { usePopAlert, useMobileEditor } from '@composables/composables.js';
 import { GenerateUUID } from '@utils/utils.js';
 
 const isModalOpen = ref(false);
@@ -145,6 +167,8 @@ const { recentNodes, addToRecent } = useNodePreferences();
 const { getCenterPos, store } = useGraphEditor();
 const scriptHistory = useScriptHistory();
 const { showPop } = usePopAlert();
+const { isPhoneDevice } = useMobileEditor();
+const isTouchDevice = computed(() => Boolean(isPhoneDevice.value));
 
 const sidebarSearchResults = computed(() => {
   if (!sidebarSearchQuery.value) return [];
@@ -177,7 +201,7 @@ const handleAddNodeToCanvas = (template) => {
   const newNodePayload = {
     id: GenerateUUID(),
     type: template.type,
-    dynamicData: template.dynamicData ? JSON.parse(JSON.stringify(template.dynamicData)) : null,
+    dynamicData: template.dynamicData ? (typeof structuredClone === 'function' ? structuredClone(template.dynamicData) : JSON.parse(JSON.stringify(template.dynamicData))) : null,
     name: template.label,
     position: { x: centerPos.x - 100, y: centerPos.y - 50 },
     ...defaultData,

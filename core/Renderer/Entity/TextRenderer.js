@@ -138,9 +138,12 @@ export default class TextRenderer {
         this.cache = cache;
         this.s = getShared(this.gl);
 
-        this.maxGlyphs = 20000;
+        this.maxGlyphs = 2048;
+        this.maxGlyphsLimit = 16384;
+        this.verticesPerGlyph = 4;
+        this.indicesPerGlyph = 6;
         this.floatsPerVertex = 8; 
-        this.floatsPerGlyph = this.floatsPerVertex * 6; 
+        this.floatsPerGlyph = this.verticesPerGlyph * this.floatsPerVertex; 
 
         this.bufferData = new Float32Array(this.maxGlyphs * this.floatsPerGlyph);
         this.bufferIndex = 0;
@@ -154,9 +157,25 @@ export default class TextRenderer {
         this._lastOutlineColor = [0,0,0,1];
 
         this.vbo = this.gl.createBuffer();
+        this.ibo = this.gl.createBuffer();
         this.vao = this.ctx.createVAO();
 
         this._initVAO();
+    }
+
+    _buildQuadIndices(quadCount) {
+        const indices = new Uint16Array(quadCount * this.indicesPerGlyph);
+        for (let q = 0; q < quadCount; q++) {
+            const vi = q * 4;
+            const ii = q * 6;
+            indices[ii]     = vi;
+            indices[ii + 1] = vi + 1;
+            indices[ii + 2] = vi + 2;
+            indices[ii + 3] = vi + 1;
+            indices[ii + 4] = vi + 3;
+            indices[ii + 5] = vi + 2;
+        }
+        return indices;
     }
 
     _initVAO() {
@@ -165,11 +184,37 @@ export default class TextRenderer {
         this.cache.bindVAO(this.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         gl.bufferData(gl.ARRAY_BUFFER, this.bufferData, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this._buildQuadIndices(this.maxGlyphs), gl.STATIC_DRAW);
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0); 
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 8); 
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 16); 
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         this.cache.bindVAO(null);
+    }
+
+    _ensureGlyphCapacity(currentIndex) {
+        if (currentIndex + this.floatsPerGlyph <= this.bufferData.length) return currentIndex;
+        if (this.maxGlyphs < this.maxGlyphsLimit) {
+            const nextMax = Math.min(this.maxGlyphsLimit, this.maxGlyphs * 2);
+            const nextBuffer = new Float32Array(nextMax * this.floatsPerGlyph);
+            nextBuffer.set(this.bufferData.subarray(0, currentIndex));
+            this.bufferData = nextBuffer;
+            this.maxGlyphs = nextMax;
+
+            const gl = this.gl;
+            this.cache.bindVAO(this.vao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, this.bufferData.byteLength, gl.DYNAMIC_DRAW);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this._buildQuadIndices(this.maxGlyphs), gl.STATIC_DRAW);
+            gl.bindBuffer(gl.ARRAY_BUFFER, null);
+            this.cache.bindVAO(null);
+            return currentIndex;
+        }
+        this.bufferIndex = currentIndex;
+        this.flush();
+        return 0;
     }
 
     drawText(font, str, x, y, w, h, size, color, projection, rot = 0, sx = 1, sy = 1, px = 0, py = 0, alpha = 1, flipX = false, flipY = false, options = {}) {
@@ -221,8 +266,7 @@ export default class TextRenderer {
         }
 
         const renderStringVertices = (textColor, textAlpha, shadowOx = 0, shadowOy = 0) => {
-            const d = this.bufferData;
-            const maxBufferLen = d.length;
+            let d = this.bufferData;
             let i = this.bufferIndex;
             const scale = size / font.info.size;
             const lSpacing = (options.letterSpacing || 0) * scale;
@@ -283,11 +327,10 @@ export default class TextRenderer {
                     const gdat = font.chars[ch.charCodeAt(0)];
                     if (!gdat) continue;
 
-                    // Ensure capacity for 6 vertices (48 floats)
-                    if (i + 48 >= maxBufferLen) {
-                        this.bufferIndex = i;
-                        this.flush();
-                        i = 0;
+                    // Ensure capacity for 4 vertices (32 floats)
+                    if (i + 32 > d.length) {
+                        i = this._ensureGlyphCapacity(i);
+                        d = this.bufferData;
                     }
 
                     const x0 = cx + gdat.ox * scale + alignOffsetX - measurement.xMin;
@@ -315,22 +358,17 @@ export default class TextRenderer {
                     const u0 = gdat.x * invTexW, v0 = gdat.y * invTexH;
                     const u1 = (gdat.x + gdat.w) * invTexW, v1 = (gdat.y + gdat.h) * invTexH;
 
-                    // Triangle 1: TL, TR, BL
+                    // Indexed quad: TL, TR, BL, BR
                     d[i++] = tlX; d[i++] = tlY; d[i++] = u0; d[i++] = v0; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
                     d[i++] = trX; d[i++] = trY; d[i++] = u1; d[i++] = v0; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
                     d[i++] = blX; d[i++] = blY; d[i++] = u0; d[i++] = v1; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
-
-                    // Triangle 2: TR, BR, BL
-                    d[i++] = trX; d[i++] = trY; d[i++] = u1; d[i++] = v0; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
                     d[i++] = brX; d[i++] = brY; d[i++] = u1; d[i++] = v1; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
-                    d[i++] = blX; d[i++] = blY; d[i++] = u0; d[i++] = v1; d[i++] = r; d[i++] = g; d[i++] = b; d[i++] = a;
 
                     cx += (gdat.adv * scale) + lSpacing;
                 }
                 cy += measurement.lineH;
             }
             this.bufferIndex = i;
-            if (i >= maxBufferLen - (this.maxGlyphs * this.floatsPerGlyph / 2)) this.flush();
         };
 
         if (options.shadowEnabled && options.shadowColor) {
@@ -377,7 +415,13 @@ export default class TextRenderer {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.bufferData.subarray(0, this.bufferIndex));
         
-        gl.drawArrays(gl.TRIANGLES, 0, this.bufferIndex / this.floatsPerVertex);
+        const glyphCount = this.bufferIndex / this.floatsPerGlyph;
+        if (typeof gl.drawElements === "function" && this.ibo) {
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+            gl.drawElements(gl.TRIANGLES, glyphCount * this.indicesPerGlyph, gl.UNSIGNED_SHORT, 0);
+        } else {
+            gl.drawArrays(gl.TRIANGLES, 0, this.bufferIndex / this.floatsPerVertex);
+        }
         
         this.bufferIndex = 0;
     }

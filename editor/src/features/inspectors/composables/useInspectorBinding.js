@@ -230,13 +230,6 @@ export function useInspectorBinding(
               if (pName !== 'x' && pName !== 'y') entityActions.updateComponentProp(id, compName, 'overridden', true);
             }
 
-            engineBridge.updateComponentProp?.({
-              entityId: id,
-              componentName: compName,
-              path: pName,
-              value: pValue
-            });
-
             recordComponentChange(id, compName, pName, oldVal, pValue);
           }
         };

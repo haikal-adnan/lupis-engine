@@ -42,7 +42,7 @@
 
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { usePrompt, useClipboard } from '@composables/composables.js'
+import { usePrompt, useClipboard, useMobileEditor } from '@composables/composables.js'
 import { bus } from '@core/Util/EventBus.js'
 
 import { 
@@ -71,6 +71,7 @@ const { prompt } = usePrompt()
 const { treeData, moveEntity } = useHierarchyLogic()
 const { searchQuery, filteredData } = useHierarchyFilter(treeData)
 const { copy, cut, paste, duplicate, remove } = useClipboard()
+const { showFloatingToolbar, autoContextMenu } = useMobileEditor()
 
 const { createPrefab, linkPrefabToEntities } = usePrefabActions()
 
@@ -102,7 +103,7 @@ const handlers = {
   },
   createEntity: (...args) => entityActions.createEntity(...args),
   renameEntity: async (entityId) => {
-    const entity = sceneStore.activeEntities.find(e => e.id === entityId)
+    const entity = sceneStore.getEntityById(entityId)
     if (!entity) return
     const title = 'Rename Entity'
     const newName = await prompt({ title, defaultValue: entity.scriptId, confirmText: 'Rename' })
@@ -110,7 +111,7 @@ const handlers = {
   },
   
   useAsPrefab: async (entityId) => {
-    const entity = sceneStore.activeScene.entities.find(e => e.id === entityId)
+    const entity = sceneStore.getEntityById(entityId)
     if (!entity) return
     
     const prefabName = await prompt({ 
@@ -149,7 +150,13 @@ const handleSelect = (payload) => {
     sceneStore.selectedEntityIds = [nodeId]; 
     
     engineBridge.clearSelection(); 
-    engineBridge.selectEntity([nodeId]); 
+    engineBridge.selectEntity([nodeId]);
+    if (showFloatingToolbar.value && autoContextMenu.value && event) {
+      const layerNode = sceneStore.activeLayers.find(l => l.id === nodeId);
+      if (layerNode) {
+        setTimeout(() => openMenu(event, { ...layerNode, type: 'layer' }), 0);
+      }
+    }
     return;
   }
 
@@ -172,6 +179,13 @@ const handleSelect = (payload) => {
 
   sceneStore.selectedEntityIds = newSelection;
   engineBridge.selectEntity(newSelection);
+
+  if (showFloatingToolbar.value && autoContextMenu.value && event && !event.ctrlKey && !event.metaKey) {
+    const entityNode = sceneStore.getEntityById(nodeId);
+    if (entityNode) {
+      setTimeout(() => openMenu(event, entityNode), 0);
+    }
+  }
 }
 
 const onExternalSelect = (entities) => {
@@ -190,7 +204,7 @@ const onExternalSelect = (entities) => {
 const onExternalDeselect = () => {
   if (sceneStore.selectedEntityIds.length === 0) return;
   const currentId = sceneStore.selectedEntityIds[0];
-  const entity = sceneStore.activeEntities.find(e => e.id === currentId);
+  const entity = sceneStore.getEntityById(currentId);
   if (entity) {
     const isInactive = (entity.active === false) || (entity.visible === false);
     if (isInactive) return; 

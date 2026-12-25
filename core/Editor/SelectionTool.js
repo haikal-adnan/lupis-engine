@@ -232,6 +232,16 @@ export default class SelectionTool {
             return;
         }
 
+        if (this.game?.cameraController?.panToolActive || (typeof this.input?.isPinching === 'function' && this.input.isPinching())) {
+            if (this.isPointerDown) {
+                this.isPointerDown = false;
+                this.marqueeActive = false;
+                this.hoverMarqueeList = [];
+            }
+            this.canvas.style.cursor = "grab";
+            return;
+        }
+
         this._updateSelectionFilter();
         if (this.transform) this.transform.update();
 
@@ -289,7 +299,8 @@ export default class SelectionTool {
 
         if (hit && this._isClickable(hit)) {
             const isSelected = this.selectedList.includes(hit);
-            this.canvas.style.cursor = isSelected ? "move" : "pointer";
+            const canMove = this.transform?.mode !== 'resize';
+            this.canvas.style.cursor = isSelected ? (canMove ? "move" : "default") : "pointer";
             this.hovered = hit;
         } else {
             this.hovered = null;
@@ -343,7 +354,7 @@ export default class SelectionTool {
                 }
             }
 
-            if (this.transform) {
+            if (this.transform && this.transform.mode !== 'resize') {
                 this.transform.beginMove(px, py, isTouch);
             }
             return;

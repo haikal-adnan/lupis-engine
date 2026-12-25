@@ -146,7 +146,8 @@ export function generateStandaloneIndexHtml(
   gameTitle = 'Lupis Engine Game',
   mode = 'release',
   canvasWidth = 1920,
-  canvasHeight = 1080
+  canvasHeight = 1080,
+  displayConfig = {}
 ) {
   const safeTitle = String(gameTitle || 'Lupis Engine Game')
     .replace(/&/g, '&amp;')
@@ -159,18 +160,26 @@ export function generateStandaloneIndexHtml(
 
   const safeWidth = Number(canvasWidth) || 1920;
   const safeHeight = Number(canvasHeight) || 1080;
+  const safeScaleMode = displayConfig?.scaleMode === 'expand' ? 'expand' : 'fit';
+  const safeOrientation = (displayConfig?.orientation === 'landscape' || displayConfig?.orientation === 'portrait')
+    ? displayConfig.orientation
+    : 'auto';
+  const safeShowFullscreenButton = displayConfig?.showFullscreenButton !== false;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>${safeTitle}</title>${modeBadge}
   <script>
     globalThis.__LUPIS_CANVAS_CONFIG__ = {
       width: ${safeWidth},
-      height: ${safeHeight}
+      height: ${safeHeight},
+      scaleMode: ${JSON.stringify(safeScaleMode)},
+      orientation: ${JSON.stringify(safeOrientation)},
+      showFullscreenButton: ${safeShowFullscreenButton}
     };
   </script>
   <style>
@@ -178,6 +187,7 @@ export function generateStandaloneIndexHtml(
     html, body {
       width: 100%;
       height: 100%;
+      height: 100dvh;
       overflow: hidden;
       background: #000000;
       display: flex;
@@ -186,6 +196,7 @@ export function generateStandaloneIndexHtml(
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
     #canvas_container {
       position: relative;
@@ -204,6 +215,37 @@ export function generateStandaloneIndexHtml(
       max-width: 100%;
       max-height: 100%;
     }
+    #fullscreen_btn {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top, 0px));
+      right: calc(12px + env(safe-area-inset-right, 0px));
+      z-index: 40;
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(13, 15, 18, 0.72);
+      color: #f8fafc;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    #fullscreen_btn svg { width: 18px; height: 18px; display: block; }
+    #rotate_overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: #0d0f12;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 14px;
+      padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
+    }
     #loading {
       position: absolute;
       inset: 0;
@@ -215,7 +257,7 @@ export function generateStandaloneIndexHtml(
       background: #0d0f12;
       z-index: 50;
       transition: opacity 0.3s ease;
-      padding: 20px;
+      padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
       text-align: center;
     }
     .spinner {
@@ -266,6 +308,9 @@ export function generateStandaloneIndexHtml(
   <div id="canvas_container">
     <canvas id="lp_canvas_preview" tabindex="0"></canvas>
   </div>
+
+  <button id="fullscreen_btn" type="button" aria-label="Enter Fullscreen"></button>
+  <div id="rotate_overlay" class="hidden"></div>
 
   <script src="./js/lupis.core.js" defer></script>
   <script src="./js/lupis.renderer.js" defer></script>
@@ -427,6 +472,9 @@ export async function buildClientWebPackage({
   let gameTitle = projectName || 'Lupis Engine Game';
   let canvasWidth = 1920;
   let canvasHeight = 1080;
+  let scaleMode = 'fit';
+  let orientation = 'auto';
+  let showFullscreenButton = true;
   let projectJsonObj = null;
 
   try {
@@ -444,6 +492,15 @@ export async function buildClientWebPackage({
     if (uiSettings?.height && !isNaN(Number(uiSettings.height)) && Number(uiSettings.height) > 0) {
       canvasHeight = Number(uiSettings.height);
     }
+    if (uiSettings?.scaleMode === 'expand' || uiSettings?.scaleMode === 'fit') {
+      scaleMode = uiSettings.scaleMode;
+    }
+    if (uiSettings?.orientation === 'landscape' || uiSettings?.orientation === 'portrait' || uiSettings?.orientation === 'auto') {
+      orientation = uiSettings.orientation;
+    }
+    if (uiSettings?.showFullscreenButton !== undefined) {
+      showFullscreenButton = uiSettings.showFullscreenButton !== false;
+    }
   } catch (err) {
     console.warn('[WebExporter] Failed to read project.json:', err);
   }
@@ -460,7 +517,11 @@ export async function buildClientWebPackage({
   }
 
   // Add index.html and build-info.json
-  const indexHtml = generateStandaloneIndexHtml(gameTitle, normalizedMode, canvasWidth, canvasHeight);
+  const indexHtml = generateStandaloneIndexHtml(gameTitle, normalizedMode, canvasWidth, canvasHeight, {
+    scaleMode,
+    orientation,
+    showFullscreenButton
+  });
   mainZip.file('index.html', indexHtml);
   mainZip.file(
     'build-info.json',
@@ -468,6 +529,9 @@ export async function buildClientWebPackage({
       gameTitle,
       canvasWidth,
       canvasHeight,
+      scaleMode,
+      orientation,
+      showFullscreenButton,
       mode: normalizedMode,
       builtAt: new Date().toISOString()
     }, null, 2)

@@ -281,8 +281,13 @@ export function useExportApp() {
       exportProgress.value = 10;
       exportStatus.value = 'Reading project files from storage...';
 
-      if (!navigator.storage || !navigator.storage.getDirectory) {
-        throw new Error('Your browser does not support OPFS.');
+      if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+        const isInsecure = typeof window !== 'undefined' && window.isSecureContext === false;
+        throw new Error(
+          isInsecure
+            ? 'OPFS requires a secure context (HTTPS or localhost).'
+            : 'Your browser does not support OPFS.'
+        );
       }
 
       const root = await navigator.storage.getDirectory();

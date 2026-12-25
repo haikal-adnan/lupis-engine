@@ -3,8 +3,12 @@ import { prepareEngineData } from "@engines/engines.js";
 import { useProjectStore } from '@projects/projects.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useConsoleStore } from '@consoles/consoles.js';
+import { useMobileEditor } from '@composables/useMobileEditor.js';
 
 const BROADCAST_CHANNEL_NAME = "lupis_engine_preview_channel";
+
+const isInPagePreviewOpen = ref(false);
+const inPagePreviewUrl = ref("");
 
 export function usePreview() {
   const isPreviewing = ref(false);
@@ -116,8 +120,41 @@ export function usePreview() {
     }
   };
 
+  const setEditorLoopPaused = (paused) => {
+    try {
+      const loop = workspaceStore.engine?.game?.loop;
+      if (loop && typeof loop.setExternalPause === "function") {
+        loop.setExternalPause(paused);
+      }
+    } catch {}
+  };
+
+  const closeInPagePreview = () => {
+    isInPagePreviewOpen.value = false;
+    inPagePreviewUrl.value = "";
+    isPreviewing.value = false;
+    setEditorLoopPaused(false);
+  };
+
   const openOrUpdatePreview = async () => {
     initChannel();
+    const { mobilePrefs, isMobileDevice } = useMobileEditor();
+    const currentProjectId = workspaceStore.activeProjectId ?? projectStore.project?.id;
+    const previewUrl = getPreviewUrl(currentProjectId);
+
+    if (mobilePrefs.inPagePreview) {
+      if (isInPagePreviewOpen.value) {
+        await sendDataToPreview();
+      } else {
+        inPagePreviewUrl.value = previewUrl;
+        isInPagePreviewOpen.value = true;
+        isPreviewing.value = true;
+        if (isMobileDevice?.value || mobilePrefs.inPagePreview) {
+          setEditorLoopPaused(true);
+        }
+      }
+      return;
+    }
 
     if (previewWindow.value && !previewWindow.value.closed) {
       await sendDataToPreview();
@@ -127,16 +164,24 @@ export function usePreview() {
       const width = uiSettings.width || 1280;   
       const height = uiSettings.height || 720; 
 
-      const currentProjectId = workspaceStore.activeProjectId ?? projectStore.project?.id;
       const windowName = getWindowName(currentProjectId);
-      const previewUrl = getPreviewUrl(currentProjectId);
 
-      previewWindow.value = window.open(
+      const opened = window.open(
         previewUrl, 
         windowName,
         `width=${width},height=${height},resizable=yes`
       );
-      
+
+      if (!opened) {
+        // Fallback to in-page preview if mobile browser blocks popup
+        inPagePreviewUrl.value = previewUrl;
+        isInPagePreviewOpen.value = true;
+        isPreviewing.value = true;
+        setEditorLoopPaused(true);
+        return;
+      }
+
+      previewWindow.value = opened;
       isPreviewing.value = true;
       startWindowMonitoring();
     }
@@ -200,6 +245,9 @@ export function usePreview() {
 
   return {
     isPreviewing,
+    isInPagePreviewOpen,
+    inPagePreviewUrl,
+    closeInPagePreview,
     openOrUpdatePreview,
     sendDataToPreview,
     initChannel,

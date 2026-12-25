@@ -63,11 +63,11 @@ export default class GLImageResource {
       const img = await this._loadImage(srcForImage);
       const textureData = this._uploadToGPU(img);
       textureData.src = srcForImage;
-      textureData.image = img;
+      textureData.image = null;
       
       if (asset.meta?.dimensions) {
-        if (!asset.meta.dimensions.w) asset.meta.dimensions.w = img.width;
-        if (!asset.meta.dimensions.h) asset.meta.dimensions.h = img.height;
+        if (!asset.meta.dimensions.w) asset.meta.dimensions.w = textureData.width;
+        if (!asset.meta.dimensions.h) asset.meta.dimensions.h = textureData.height;
       }
 
       return textureData;
@@ -78,7 +78,16 @@ export default class GLImageResource {
     }
   }
 
-  _loadImage(url) {
+  async _loadImage(url) {
+    if (typeof createImageBitmap === 'function' && typeof fetch === 'function' && (url.startsWith('blob:') || url.startsWith('data:'))) {
+      try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        return await createImageBitmap(blob);
+      } catch {
+        // Fallback to HTMLImageElement
+      }
+    }
     return new Promise((resolve, reject) => {
       const img = new Image();
       if (!url.startsWith('blob:') && !url.startsWith('data:')) {
@@ -117,11 +126,39 @@ export default class GLImageResource {
 
   _uploadToGPU(image) {
     const gl = this.gl;
+    let source = image;
+    let texWidth = image.width;
+    let texHeight = image.height;
+    let isBitmap = typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap;
+
+    const maxTexSize = typeof gl.getParameter === "function" && gl.MAX_TEXTURE_SIZE
+      ? gl.getParameter(gl.MAX_TEXTURE_SIZE)
+      : 0;
+
+    if (maxTexSize > 0 && (texWidth > maxTexSize || texHeight > maxTexSize)) {
+      const scale = Math.min(maxTexSize / texWidth, maxTexSize / texHeight);
+      const nextW = Math.max(1, Math.floor(texWidth * scale));
+      const nextH = Math.max(1, Math.floor(texHeight * scale));
+      if (typeof document !== "undefined") {
+        const off = document.createElement("canvas");
+        off.width = nextW;
+        off.height = nextH;
+        const ctx = off.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(image, 0, 0, nextW, nextH);
+          source = off;
+          texWidth = nextW;
+          texHeight = nextH;
+        }
+      }
+      console.warn(`[GLImageResource] Texture exceeded MAX_TEXTURE_SIZE (${maxTexSize}); scaled to ${texWidth}x${texHeight}.`);
+    }
+
     const tex = gl.createTexture();
 
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -130,12 +167,27 @@ export default class GLImageResource {
 
     gl.bindTexture(gl.TEXTURE_2D, null);
 
+    // Release decoded pixel buffer from JS RAM after uploading to GPU VRAM
+    if (isBitmap && typeof image.close === "function") {
+      image.close();
+    } else if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement) {
+      image.onload = null;
+      image.onerror = null;
+    }
+
     return {
       id: __textureID++,
       type: "gl",
       glTexture: tex,
-      width: image.width,
-      height: image.height
+      width: texWidth,
+      height: texHeight,
+      image: null
     };
+  }
+
+  disposeTexture(textureData) {
+    if (!this.gl || !textureData?.glTexture) return;
+    this.gl.deleteTexture(textureData.glTexture);
+    textureData.glTexture = null;
   }
 }

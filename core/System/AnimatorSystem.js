@@ -1,8 +1,10 @@
 import Config from "../Core/Config.js";
+import RenderUtils from "../Renderer/Scene/RenderUtils.js";
 
 export default class AnimatorSystem {
     constructor(game) {
         this.game = game;
+        this._processedEntities = new Set();
     }
 
     update(dt) {
@@ -10,35 +12,53 @@ export default class AnimatorSystem {
 
         const world = this.game.world;
         const isPaused = this.game.isPaused;
+        const processed = this._processedEntities;
+        processed.clear();
 
-        // Only process UI layers during pause
-        const layers = isPaused 
-            ? (world.layersUI || [])
-            : [...(world.layersWorld || []), ...(world.layersUI || [])];
+        if (!isPaused) {
+            const worldLayers = world.layersWorld || [];
+            for (let li = 0; li < worldLayers.length; li++) {
+                const layer = worldLayers[li];
+                if (!layer || layer.active === false || layer.visible === false || !layer.entities) continue;
+                const ents = layer.entities;
+                for (let ei = 0; ei < ents.length; ei++) {
+                    const entity = ents[ei];
+                    if (!entity || processed.has(entity)) continue;
+                    processed.add(entity);
+                    this._processAnimator(entity, dt, world);
+                }
+            }
+        }
 
-        const processedEntities = new Set();
-
-        for (const layer of layers) {
-            if (layer.active === false || layer.visible === false || !layer.entities) continue;
-            
-            for (const entity of layer.entities) {
-                if (!entity || processedEntities.has(entity)) continue;
-                processedEntities.add(entity);
-                this._processAnimator(entity, dt);
+        const uiLayers = world.layersUI || [];
+        for (let li = 0; li < uiLayers.length; li++) {
+            const layer = uiLayers[li];
+            if (!layer || layer.active === false || layer.visible === false || !layer.entities) continue;
+            const ents = layer.entities;
+            for (let ei = 0; ei < ents.length; ei++) {
+                const entity = ents[ei];
+                if (!entity || processed.has(entity)) continue;
+                processed.add(entity);
+                this._processAnimator(entity, dt, world);
             }
         }
     }
 
-    _processAnimator(entity, dt) {
+    _processAnimator(entity, dt, world = this.game?.world) {
         if (entity.active === false || entity.visible === false) return;
-        
         const animator = entity.components?.SpriteAnimator;
-        
         if (!animator || !animator.active || !animator.isPlaying || !animator.currentClip || !Array.isArray(animator.clips)) {
             if (animator) animator._runtimeData = null; 
             return;
         }
-        const clip = animator.clips.find(c => c.id === animator.currentClip && c.type === 'clip');
+        if (world && !RenderUtils.isEntityEffectivelyActive(entity, world)) return;
+
+        let clip = animator._cachedClip;
+        if (!clip || clip.id !== animator.currentClip || animator._cachedClipsLen !== animator.clips.length) {
+            clip = animator.clips.find(c => c.id === animator.currentClip && c.type === 'clip') || null;
+            animator._cachedClip = clip;
+            animator._cachedClipsLen = animator.clips.length;
+        }
         
         if (!clip || !clip.frames || clip.frames.length === 0 || !clip.assetId) {
             animator._runtimeData = null; 

@@ -28,6 +28,7 @@ export default class TransformTool {
         this.draggingResize = false;
         this.draggingRotate = false;
         this.resizeType = null;
+        this.mode = 'all'; // 'all' | 'move' | 'resize'
 
         this.startWorld = { x: 0, y: 0 };
         this.rotateCenter = { x: 0, y: 0 };
@@ -67,20 +68,41 @@ export default class TransformTool {
     }
 
     _findLayerOfEntity(targetEntity) {
-        const allLayers = [...(this.world?.layersWorld || []), ...(this.world?.layersUI || [])];
-        for (const layer of allLayers) {
-            if (layer?.entities && layer.entities.some(e => String(e.id) === String(targetEntity.id))) {
-                return layer;
+        const targetId = String(targetEntity.id);
+        const worldLayers = this.world?.layersWorld;
+        if (worldLayers) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                const layer = worldLayers[i];
+                const entities = layer?.entities;
+                if (!entities) continue;
+                for (let j = 0; j < entities.length; j++) {
+                    if (String(entities[j].id) === targetId) return layer;
+                }
+            }
+        }
+        const uiLayers = this.world?.layersUI;
+        if (uiLayers) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                const layer = uiLayers[i];
+                const entities = layer?.entities;
+                if (!entities) continue;
+                for (let j = 0; j < entities.length; j++) {
+                    if (String(entities[j].id) === targetId) return layer;
+                }
             }
         }
         return null;
     }
 
     _isEntityInUILayer(targetEntity) {
-        const uiLayers = this.world?.layersUI || [];
-        for (const layer of uiLayers) {
-            if (layer?.entities && layer.entities.some(e => String(e.id) === String(targetEntity.id))) {
-                return true;
+        const targetId = String(targetEntity.id);
+        const uiLayers = this.world?.layersUI;
+        if (!uiLayers) return false;
+        for (let i = 0; i < uiLayers.length; i++) {
+            const entities = uiLayers[i]?.entities;
+            if (!entities) continue;
+            for (let j = 0; j < entities.length; j++) {
+                if (String(entities[j].id) === targetId) return true;
             }
         }
         return false;
@@ -102,11 +124,17 @@ export default class TransformTool {
     }
 
     computeHandles() {
+        if (this.mode === 'move') {
+            this.geometry.handles = [];
+            this.geometry.groupBounds = null;
+            return;
+        }
         const interactables = (this.selection?.selectedList || []).filter(e => this._isInteractive(e));
         this.geometry.computeHandles(interactables);
     }
 
     getHoverHandle(px, py) {
+        if (this.mode === 'move') return null;
         const w = this.toWorld(px, py);
         return this.geometry.getHoverHandle(w.x, w.y);
     }
@@ -115,11 +143,42 @@ export default class TransformTool {
         return this.geometry.getCursor(handle);
     }
 
+    _cloneComponentsForTransform(components) {
+        if (!components) return {};
+        const cloned = {};
+        for (const key of Object.keys(components)) {
+            const comp = components[key];
+            if (key === "Tilemap" && comp && typeof comp === "object") {
+                const copy = {};
+                for (const tk of Object.keys(comp)) {
+                    if (tk === "data" || tk === "_placedTiles" || tk === "_chunks") {
+                        copy[tk] = comp[tk];
+                    } else {
+                        copy[tk] = comp[tk] && typeof comp[tk] === "object"
+                            ? JSON.parse(JSON.stringify(comp[tk]))
+                            : comp[tk];
+                    }
+                }
+                cloned[key] = copy;
+            } else {
+                cloned[key] = comp && typeof comp === "object" ? JSON.parse(JSON.stringify(comp)) : comp;
+            }
+        }
+        return cloned;
+    }
+
+    _serializeTransformState(list) {
+        return JSON.stringify(list, (key, value) => {
+            if (key === "data" || key === "_placedTiles" || key === "_chunks") return undefined;
+            return value;
+        });
+    }
+
     _createSnapshot() {
         const validList = (this.selection?.selectedList || []).filter(e => this._isInteractive(e));
         return validList.map(e => ({
             id: e.id,
-            components: JSON.parse(JSON.stringify(e.components || {})),
+            components: this._cloneComponentsForTransform(e.components),
             active: e.active,
             visible: e.visible,
             _editor: e._editor ? JSON.parse(JSON.stringify(e._editor)) : {}
@@ -131,7 +190,7 @@ export default class TransformTool {
         list.forEach(s => {
             const ent = this.mediator.engine.findEntityInWorld(s.id);
             if (ent) {
-                ent.components = JSON.parse(JSON.stringify(s.components || {}));
+                ent.components = this._cloneComponentsForTransform(s.components);
                 ent.active = s.active;
                 ent.visible = s.visible;
                 if (s._editor) ent._editor = JSON.parse(JSON.stringify(s._editor));
@@ -146,6 +205,7 @@ export default class TransformTool {
     }
 
     beginMove(px, py) {
+        if (this.mode === 'resize') return;
         const validEntities = (this.selection?.selectedList || []).filter(e => this._isInteractive(e));
         if (!validEntities.length) return;
 
@@ -170,6 +230,7 @@ export default class TransformTool {
     }
 
     beginResize(handle, px, py) {
+        if (this.mode === 'move') return;
         const validEntities = (this.selection?.selectedList || []).filter(e => this._isInteractive(e));
         if (!validEntities.length) return;
 
@@ -254,7 +315,7 @@ export default class TransformTool {
 
         if (wasInteracting) {
             const finalState = this._createSnapshot();
-            if (JSON.stringify(finalState) !== JSON.stringify(this.initialState)) {
+            if (this._serializeTransformState(finalState) !== this._serializeTransformState(this.initialState)) {
                 const command = {
                     name: "Transform Entity",
                     undo: () => this._applyState(this.initialState),
@@ -268,6 +329,10 @@ export default class TransformTool {
 
     update() {
         if (!this.active) return;
+        if (this.game?.cameraController?.panToolActive || (typeof this.input?.isPinching === 'function' && this.input.isPinching())) {
+            this.resetDrag();
+            return;
+        }
         const list = this.selection?.selectedList || [];
         if (!list.length) return;
 

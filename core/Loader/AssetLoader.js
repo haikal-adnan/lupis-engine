@@ -120,4 +120,44 @@ export default class AssetLoader {
       world.audios[asset.id] = audioData.buffer;
     }
   }
+
+  releaseAsset(world, assetId) {
+    if (!world || !assetId) return;
+    const tex = world.textures?.[assetId];
+    if (tex) {
+      this.imageResource?.disposeTexture?.(tex);
+      delete world.textures[assetId];
+    }
+    if (world.audios && assetId in world.audios) {
+      delete world.audios[assetId];
+    }
+  }
+
+  releaseUnusedAssets(world, keepIds = []) {
+    if (!world) return;
+    const keepSet = keepIds instanceof Set ? keepIds : new Set(keepIds);
+    const disposedTextures = new Set();
+
+    if (world.textures) {
+      for (const key of Object.keys(world.textures)) {
+        if (keepSet.has(key)) continue;
+        const tex = world.textures[key];
+        if (tex && !keepSet.has(tex.id)) {
+          if (!disposedTextures.has(tex)) {
+            this.imageResource?.disposeTexture?.(tex);
+            disposedTextures.add(tex);
+          }
+          delete world.textures[key];
+        }
+      }
+    }
+
+    if (world.audios) {
+      for (const key of Object.keys(world.audios)) {
+        if (!keepSet.has(key)) {
+          delete world.audios[key];
+        }
+      }
+    }
+  }
 }

@@ -1,11 +1,11 @@
 <template>
   <div 
-    class="px-2 py-2 border-b border-border bg-background space-y-2"
+    class="relative px-2 py-1.5 border-b border-border bg-background"
     data-testid="hierarchy-toolbar"
     :data-active-scene-id="sceneStore.activeSceneId"
   >
-    <!-- Scene Selector & Actions Section -->
-    <div class="flex items-center gap-1.5" data-section="scene-selector-section">
+    <!-- Single-row Scene Selector, Search Toggle & Scene Options -->
+    <div class="flex items-center gap-1" data-section="scene-selector-section">
       <div class="flex-1 min-w-0">
         <BaseSelect 
           :modelValue="sceneStore.activeSceneId" 
@@ -17,6 +17,19 @@
           data-testid="hierarchy-scene-select"
         />
       </div>
+
+      <button
+        type="button"
+        class="h-7 w-7 shrink-0 flex items-center justify-center rounded-md border border-transparent hover:bg-muted transition-colors cursor-pointer"
+        :class="(isSearchOpen || modelValue) ? 'bg-muted text-foreground' : 'text-muted-foreground'"
+        title="Search"
+        aria-label="Toggle Search"
+        :aria-expanded="isSearchOpen"
+        data-testid="hierarchy-search-toggle-button"
+        @click="toggleSearch"
+      >
+        <Search class="w-3.5 h-3.5" />
+      </button>
 
       <BaseDropdown align="right">
         <template #trigger="{ isOpen }">
@@ -102,25 +115,32 @@
       </BaseDropdown>
     </div>
 
-    <!-- Search Section -->
-    <div class="flex items-center gap-1.5" data-section="search-and-controls">
+    <!-- Expandable Search Popup Overlay -->
+    <div
+      v-if="isSearchOpen"
+      class="absolute inset-x-0 top-full z-30 px-2 py-1.5 bg-background border-b border-border shadow-md"
+      data-section="search-and-controls"
+      data-testid="hierarchy-search-popup"
+    >
       <div class="relative flex-1">
         <Search class="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
         <input 
+          ref="searchInputRef"
           type="text" 
           :value="modelValue"
           @input="$emit('update:modelValue',$event.target.value)"
+          @keydown.esc="closeSearch"
           placeholder="Search..." 
-          class="w-full h-7 pl-7 pr-2 text-xs bg-background border border-input rounded-md focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary placeholder:text-muted-foreground/50"
+          class="w-full h-7 pl-7 pr-7 text-xs bg-background border border-input rounded-md focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary placeholder:text-muted-foreground/50"
           data-testid="hierarchy-search-input"
           aria-label="Search Hierarchy"
         />
         <button 
-          v-if="modelValue"
-          @click="$emit('update:modelValue', '')"
-          class="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 hover:bg-muted rounded-full"
+          type="button"
+          @click="handleClearOrClose"
+          class="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 hover:bg-muted rounded-full cursor-pointer"
           data-testid="hierarchy-search-clear-button"
-          aria-label="Clear Search"
+          :aria-label="modelValue ? 'Clear Search' : 'Close Search'"
         >
           <X class="w-3 h-3 text-muted-foreground" />
         </button>
@@ -146,7 +166,7 @@ import { useSceneStore, useSceneActions } from '@scenes/scenes.js';
 import { useAssetStore } from '@assets/assets.js'
 import { useScriptStore } from '@scripts/scripts.js';
 import { usePrefabStore } from '@prefabs/prefabs.js';
-import { toRaw, computed } from 'vue';
+import { ref, toRaw, computed, nextTick } from 'vue';
 import { engineBridge } from "@engines/engines.js";
 
 import {
@@ -156,11 +176,35 @@ import {
   usePopAlert
 } from '@composables/composables.js'
 
-defineProps({
+const props = defineProps({
   modelValue: String
 });
 
-defineEmits(['update:modelValue', 'add-layer']);
+const emit = defineEmits(['update:modelValue', 'add-layer']);
+
+const isSearchOpen = ref(Boolean(props.modelValue));
+const searchInputRef = ref(null);
+
+const toggleSearch = async () => {
+  isSearchOpen.value = !isSearchOpen.value;
+  if (isSearchOpen.value) {
+    await nextTick();
+    searchInputRef.value?.focus();
+  }
+};
+
+const closeSearch = () => {
+  isSearchOpen.value = false;
+};
+
+const handleClearOrClose = () => {
+  if (props.modelValue) {
+    emit('update:modelValue', '');
+    searchInputRef.value?.focus();
+  } else {
+    isSearchOpen.value = false;
+  }
+};
 
 const projectStore = useProjectStore();
 const sceneStore = useSceneStore();

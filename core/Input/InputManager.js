@@ -7,9 +7,10 @@ export default class InputManager {
     constructor(canvas, eventManager, game = null) {
         this.game = game;
         this.eventManager = eventManager;
+        const onActivity = () => this.game?.markEditorDirty?.();
         this.keyboard = new Keyboard(this.eventManager, this.game);
-        this.mouse    = new Mouse(canvas, this.eventManager);
-        this.touch    = new Touch(canvas);
+        this.mouse    = new Mouse(canvas, this.eventManager, onActivity);
+        this.touch    = new Touch(canvas, this.eventManager, onActivity);
     }
 
     destroy() {
@@ -37,20 +38,49 @@ export default class InputManager {
             }
         }
 
-        if (this.touch.active && this.touch.touches.length === 1) {
+        if (this.touch.active && this.touch.touches.length >= 2) {
             return {
-                x: this.touch.touches[0].x,
-                y: this.touch.touches[0].y,
-                down: true,
+                x: this.touch.x,
+                y: this.touch.y,
+                down: false,
+                pressed: false,
+                released: false,
                 rightDown: false,
                 isTouch: true
             };
         }
+
+        if (this.touch.isDown || this.touch.isPressed || this.touch.isReleased) {
+            return {
+                x: this.touch.x,
+                y: this.touch.y,
+                down: this.touch.isDown,
+                pressed: this.touch.isPressed,
+                released: this.touch.isReleased,
+                rightDown: false,
+                isTouch: true
+            };
+        }
+
+        if (this.touch.hasInteracted && this.touch.lastActiveAt >= this.mouse.lastActiveAt) {
+            return {
+                x: this.touch.x,
+                y: this.touch.y,
+                down: false,
+                pressed: false,
+                released: false,
+                rightDown: false,
+                isTouch: true
+            };
+        }
+
         return {
             x: this.mouse.x,
             y: this.mouse.y,
-            down: this.mouse.isDown(0),      
-            rightDown: this.mouse.isDown(2), 
+            down: this.mouse.isDown(0),
+            pressed: this.mouse.isPressed(0),
+            released: this.mouse.isReleased(0),
+            rightDown: this.mouse.isDown(2),
             isTouch: false
         };
     }

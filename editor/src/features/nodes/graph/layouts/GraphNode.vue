@@ -4,19 +4,21 @@
     data-testid="graph-node"
     :data-node-id="data.id"
     :data-node-type="data.type"
-    class="node-container absolute w-[200px] flex flex-col select-none border-2 rounded-lg transition-[border-color,box-shadow] duration-150 ease-out" 
+    class="node-container absolute w-[200px] flex flex-col select-none border-2 rounded-lg transition-[border-color] duration-150 ease-out" 
     :class="[
       isDragging ? 'transition-none' : '',
       'bg-white dark:bg-[#252526]',
       isSelected 
-        ? 'border-blue-500 z-50 shadow-lg dark:shadow-xl' 
-        : 'border-slate-200 dark:border-[#3f3f46] hover:border-slate-300 dark:hover:border-[#52525b] z-10 ring-0 ring-transparent shadow-lg dark:shadow-xl',
-      isDimmed ? 'opacity-30 grayscale filter' : 'opacity-100'
+        ? 'border-blue-500 z-50 shadow-md' 
+        : 'border-slate-200 dark:border-[#3f3f46] hover:border-slate-300 dark:hover:border-[#52525b] z-10',
+      isDimmed ? 'opacity-30' : 'opacity-100'
     ]"
     :style="{ 
-        transform: `translate(${Math.round(position.x)}px, ${Math.round(position.y)}px) translateZ(0)`
+        transform: `translate(${Math.round(position.x)}px, ${Math.round(position.y)}px)`,
+        willChange: isDragging ? 'transform' : 'auto',
+        contain: 'layout style'
     }"
-    @mousedown="$emit('drag-start',$event)"
+    @pointerdown="$emit('drag-start',$event)"
     @contextmenu.stop.prevent="$emit('node-contextmenu',$event, data)"
     @dblclick.stop="openEditor"
   >
@@ -32,7 +34,31 @@
            {{ data.settings?.headerTitle || 'Node' }}
          </span>
        </div>
-       <Code v-if="data.data?.code" data-testid="graph-node-code-icon" class="w-3.5 h-3.5 text-white/70 hover:text-white shrink-0 cursor-pointer" @click.stop="openEditor" />
+       <div class="flex items-center gap-1 shrink-0">
+         <button
+           v-if="data.data?.code"
+           type="button"
+           data-testid="graph-node-code-icon"
+           aria-label="Open code editor"
+           class="text-white/80 hover:text-white cursor-pointer flex items-center justify-center rounded"
+           :class="largeTouch ? 'w-7 h-7 -mr-1' : 'w-5 h-5'"
+           @pointerdown.stop
+           @click.stop="openEditor"
+         >
+           <Code class="w-3.5 h-3.5" />
+         </button>
+         <button
+           v-if="largeTouch"
+           type="button"
+           data-testid="graph-node-menu-btn"
+           aria-label="Node actions"
+           class="w-7 h-7 -mr-1.5 text-white/80 hover:text-white cursor-pointer flex items-center justify-center rounded"
+           @pointerdown.stop
+           @click.stop="$emit('node-contextmenu', $event, data)"
+         >
+           <MoreVertical class="w-3.5 h-3.5" />
+         </button>
+       </div>
     </div>
 
     <div 
@@ -40,7 +66,7 @@
       :style="{ height: minBodyHeight + 'px' }"
     >
       <div class="absolute w-full px-3 py-2 flex flex-col gap-1 z-20" :style="{ top: (maxPorts * 24) + 'px' }">
-         <div v-for="fieldKey in visibleFields" :key="fieldKey" class="n-field-row" @mousedown.stop>
+         <div v-for="fieldKey in visibleFields" :key="fieldKey" class="n-field-row" @pointerdown.stop>
             <span class="n-label capitalize truncate flex-1">{{ fieldKey }}</span>
             <div 
               data-testid="graph-node-field-value"
@@ -84,12 +110,17 @@
             :data-port-id="input.id"
             :data-port-type="input.dataType"
             class="relative -left-1.5 w-3 h-3 rounded-full border-2 transition-colors hover:ring-2 hover:ring-blue-400 cursor-crosshair pointer-events-auto z-30 border-slate-400 dark:border-slate-600"
-            :class="{ 'opacity-40': input.id === 'execIn' && isExecInAutoTrigger }"
+            :class="[
+              { 'opacity-40': input.id === 'execIn' && isExecInAutoTrigger },
+              largeTouch ? 'before:content-[\'\'] before:absolute before:-inset-2.5' : '',
+              isPortPending(input.id, 'input') ? 'ring-2 ring-primary scale-125' : ''
+            ]"
             :style="{ backgroundColor: input.color }" 
-            @mousedown.stop="$emit('connect-start',$event, input.id, 'input')" 
-            @mouseup="$emit('connect-end', input.id)"
-            @mouseenter="showTooltip($event, input.dataType)" 
-            @mouseleave="hideTooltip"
+            @pointerdown.stop="$emit('connect-start',$event, input.id, 'input')" 
+            @pointerup="$emit('connect-end', input.id)"
+            @click.stop="$emit('port-tap', input.id, 'input')"
+            @mouseenter="!isTouchDevice && $emit('port-hover', $event, input.dataType)" 
+            @mouseleave="!isTouchDevice && $emit('port-leave')"
           ></div>
           
           <span class="ml-2 text-[10px] font-medium truncate opacity-90 text-slate-600 dark:text-slate-300">
@@ -114,50 +145,54 @@
             :data-port-id="output.id"
             :data-port-type="output.dataType"
             class="relative -right-1.5 w-3 h-3 rounded-full border-2 transition-colors hover:ring-2 hover:ring-blue-400 cursor-crosshair pointer-events-auto z-30 border-slate-400 dark:border-slate-600"
+            :class="[
+              largeTouch ? 'before:content-[\'\'] before:absolute before:-inset-2.5' : '',
+              isPortPending(output.id, 'output') ? 'ring-2 ring-primary scale-125' : ''
+            ]"
             :style="{ backgroundColor: output.color }" 
-            @mousedown.stop="$emit('connect-start',$event, output.id, 'output')"
-            @mouseenter="showTooltip($event, output.dataType)"
-            @mouseleave="hideTooltip"
+            @pointerdown.stop="$emit('connect-start',$event, output.id, 'output')"
+            @click.stop="$emit('port-tap', output.id, 'output')"
+            @mouseenter="!isTouchDevice && $emit('port-hover', $event, output.dataType)"
+            @mouseleave="!isTouchDevice && $emit('port-leave')"
           ></div>
         </div>
       </div>
     </div>
 
-    <Teleport to="body">
-        <div 
-            v-if="tooltip.visible"
-            data-testid="graph-node-tooltip"
-            class="fixed z-[9999] px-2 py-1 text-[10px] font-mono rounded border pointer-events-none transform -translate-x-1/2 -translate-y-full mt-[-8px] shadow-lg capitalize bg-white/95 text-slate-800 border-slate-200 shadow-xl dark:bg-black/80 dark:text-white dark:border-white/10"
-            :style="{ left: tooltip.x + 'px', top: tooltip.y + 'px' }"
-        >
-            {{ tooltip.text }}
-        </div>
-    </Teleport>
-
   </div>
 </template>
 
 <script setup>
-import { computed, reactive } from 'vue'
-import { Code } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { Code, MoreVertical } from 'lucide-vue-next'
 import { usePrompt } from '@composables/composables.js'
 import { useWorkspaceStore } from '@workspaces/workspaces.js'
-import { useScriptStore } from '@scripts/scripts.js'
-import { useProjectStore } from '@projects/projects.js'
 
 const props = defineProps({ 
   data: Object, 
   position: { type: Object, default: () => ({ x: 0, y: 0 }) },
   isSelected: Boolean, 
   isDimmed: Boolean,
-  isDragging: Boolean
+  isDragging: Boolean,
+  pendingPort: { type: Object, default: null },
+  largeTouch: { type: Boolean, default: false },
+  isExecInConnected: { type: Boolean, default: false },
+  variableNameMap: { type: Object, default: null },
+  isTouchDevice: { type: Boolean, default: false }
 })
 
-defineEmits(['drag-start', 'connect-start', 'connect-end', 'node-contextmenu'])
+const isPortPending = (portId, direction) => {
+  return Boolean(
+    props.pendingPort &&
+    props.pendingPort.nodeId === props.data?.id &&
+    props.pendingPort.portId === portId &&
+    props.pendingPort.direction === direction
+  )
+}
+
+defineEmits(['drag-start', 'connect-start', 'connect-end', 'port-tap', 'port-hover', 'port-leave', 'node-contextmenu'])
 
 const workspaceStore = useWorkspaceStore()
-const scriptStore = useScriptStore()
-const projectStore = useProjectStore()
 const { prompt } = usePrompt()
 
 const openEditor = () => {
@@ -174,18 +209,14 @@ const headerBackground = computed(() => (props.data.settings?.headerColor || '#3
 const visibleFields = computed(() => props.data.settings?.visibleDataFields || [])
 
 const execInMode = computed(() => props.data?.data?.execInMode || 'wire')
-const isExecInConnected = computed(() => scriptStore.isInputConnected(props.data?.id, 'execIn'))
-const isExecInAutoTrigger = computed(() => execInMode.value !== 'wire' && !isExecInConnected.value)
+const isExecInAutoTrigger = computed(() => execInMode.value !== 'wire' && !props.isExecInConnected)
 
 const execInSignalLabel = computed(() => {
   const mode = props.data?.data?.valueModes?.execInSignal || 'input'
   if (mode === 'variable') {
     const varId = props.data?.data?.variableBindings?.execInSignal
     if (!varId) return ''
-    const locals = scriptStore.activeScript?.localVariables || []
-    const globals = projectStore.activeProject?.globalVariables || []
-    const found = [...locals, ...globals].find(v => v.id === varId)
-    return found?.name || 'var'
+    return props.variableNameMap?.get(varId) || 'var'
   }
   return String(props.data?.data?.execInSignal ?? '').trim()
 })
@@ -225,25 +256,5 @@ const editValue = async (key) => {
   if (res !== null) {
     props.data.data[key] = isNaN(Number(res)) ? res : Number(res)
   }
-}
-
-const tooltip = reactive({
-    visible: false,
-    text: '',
-    x: 0,
-    y: 0
-})
-
-const showTooltip = (event, text) => {
-    if (!text) return
-    const rect = event.target.getBoundingClientRect()
-    tooltip.text = text
-    tooltip.x = rect.left + (rect.width / 2)
-    tooltip.y = rect.top
-    tooltip.visible = true
-}
-
-const hideTooltip = () => {
-    tooltip.visible = false
 }
 </script>

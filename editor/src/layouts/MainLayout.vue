@@ -12,6 +12,7 @@ const router = useRouter();
 const { isDark, toggleTheme } = useTheme();
 
 const isMobileMenuOpen = ref(false);
+const isMobileSearchOpen = ref(false);
 const searchQuery = ref('');
 
 const isDocsPage = computed(() => route.name === 'Docs');
@@ -26,22 +27,29 @@ const searchPlaceholder = computed(() => {
 
 const toggleMobileMenu = () => {
   isMobileMenuOpen.value = !isMobileMenuOpen.value;
+  if (isMobileMenuOpen.value) isMobileSearchOpen.value = false;
+};
+
+const toggleMobileSearch = () => {
+  isMobileSearchOpen.value = !isMobileSearchOpen.value;
+  if (isMobileSearchOpen.value) isMobileMenuOpen.value = false;
 };
 
 watch(() => route.fullPath, () => {
   isMobileMenuOpen.value = false;
+  isMobileSearchOpen.value = false;
   searchQuery.value = ''; 
 });
 </script>
 
 <template>
   <div class="min-h-screen bg-background text-foreground font-sans flex flex-col selection:bg-cyan-500/30">
-    <header class="h-16 border-b border-border sticky top-0 bg-background z-50 px-4 lg:px-6">
-      <div class="max-w-[1400px] mx-auto w-full h-full flex items-center justify-between gap-4">
+    <header class="h-14 md:h-16 border-b border-border sticky top-0 bg-background z-50 px-3 sm:px-4 lg:px-6">
+      <div class="max-w-[1400px] mx-auto w-full h-full flex items-center justify-between gap-2 sm:gap-4">
         
-        <div @click="router.push('/dashboard')" class="flex items-center gap-2.5 cursor-pointer min-w-fit shrink-0 group">
-          <img :src="'/assets/logo.svg'" alt="Lupis Engine Logo" class="w-8 h-8 object-contain" />
-          <span class="font-bold tracking-tight text-lg">Lupis Engine</span>
+        <div @click="router.push('/dashboard')" class="flex items-center gap-2 sm:gap-2.5 cursor-pointer min-w-fit shrink-0 group">
+          <img :src="'/assets/logo.svg'" alt="Lupis Engine Logo" class="w-7 h-7 sm:w-8 sm:h-8 object-contain" />
+          <span class="font-bold tracking-tight text-base sm:text-lg">Lupis Engine</span>
           <span v-if="isDocsPage" class="hidden lg:inline-flex text-[10px] text-cyan-500 px-1.5 py-0.5 rounded font-bold border border-cyan-500 ml-1">v{{ ENGINE_VERSION }}</span>
         </div>
 
@@ -91,11 +99,47 @@ watch(() => route.fullPath, () => {
             <Moon v-else class="w-4 h-4 text-slate-700 hover:text-slate-900 dark:text-slate-300 transition-colors" />
           </button>
 
-          <button @click="toggleMobileMenu" class="md:hidden p-2 text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer">
-            <Menu v-if="!isMobileMenuOpen" class="w-6 h-6" />
-            <X v-else class="w-6 h-6" />
+          <button
+            type="button"
+            data-testid="mobile-search-toggle"
+            aria-label="Search"
+            class="md:hidden p-2 rounded-lg text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer"
+            :class="{ 'bg-muted text-foreground': isMobileSearchOpen || searchQuery }"
+            @click="toggleMobileSearch"
+          >
+            <Search class="w-4 h-4" />
+          </button>
+
+          <button @click="toggleMobileMenu" class="md:hidden p-2 text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer" aria-label="Menu">
+            <Menu v-if="!isMobileMenuOpen" class="w-5 h-5" />
+            <X v-else class="w-5 h-5" />
           </button>
         </nav>
+      </div>
+
+      <div
+        v-if="isMobileSearchOpen"
+        class="md:hidden absolute top-14 left-0 w-full bg-background border-b border-border px-3 py-2 z-40"
+        data-testid="mobile-search-bar"
+      >
+        <div class="relative flex items-center w-full border rounded-lg bg-muted/40 focus-within:bg-background focus-within:border-ring border-border h-9">
+          <Search class="w-4 h-4 text-muted-foreground ml-2.5 shrink-0" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            :placeholder="searchPlaceholder"
+            class="w-full h-full bg-transparent border-none outline-none text-sm text-foreground placeholder:text-muted-foreground px-2"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            aria-label="Clear search"
+            class="p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       <transition 
@@ -106,7 +150,7 @@ watch(() => route.fullPath, () => {
         leave-from-class="transform translate-y-0 opacity-100"
         leave-to-class="transform -translate-y-4 opacity-0"
       >
-        <div v-if="isMobileMenuOpen" class="absolute top-16 left-0 w-full bg-background border-b border-border shadow-lg p-4 flex flex-col gap-3 md:hidden z-40">
+        <div v-if="isMobileMenuOpen" class="absolute top-14 left-0 w-full bg-background border-b border-border shadow-lg p-4 flex flex-col gap-3 md:hidden z-40">
           <router-link to="/dashboard" class="flex items-center gap-2 text-base font-medium text-foreground py-2 border-b border-border">
             <LayoutDashboard class="w-5 h-5 text-muted-foreground" /> Dashboard
           </router-link>

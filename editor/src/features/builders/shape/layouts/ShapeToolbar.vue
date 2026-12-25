@@ -19,6 +19,24 @@
           <component :is="tool.icon" class="w-4 h-4" />
         </button>
       </div>
+      <div v-if="isDraftTool" class="grid grid-cols-2 gap-1 mt-1.5">
+        <BaseButton
+          variant="outline"
+          class="h-7 text-[11px]"
+          data-testid="shape-draft-commit-btn"
+          @click="commitDraft"
+        >
+          Commit
+        </BaseButton>
+        <BaseButton
+          variant="outline"
+          class="h-7 text-[11px]"
+          data-testid="shape-draft-cancel-btn"
+          @click="cancelDraft"
+        >
+          Cancel
+        </BaseButton>
+      </div>
     </div>
 
     <div class="pt-3 pb-1 border-t border-border mt-1" v-if="hasShapeRenderer">
@@ -132,8 +150,18 @@ const context = computed({
   set: (val) => { workspaceStore.shapeContext = val; }
 });
 
+const isDraftTool = computed(() => activeTool.value === 'polygon' || activeTool.value === 'segment');
+
 function setTool(toolId) { 
   workspaceStore.setTool(toolId); 
+}
+
+function commitDraft() {
+  workspaceStore.engine?.bus?.emit('editor:shape:commit-draft');
+}
+
+function cancelDraft() {
+  workspaceStore.engine?.bus?.emit('editor:shape:cancel-draft');
 }
 
 function setContextOpacity(val) {

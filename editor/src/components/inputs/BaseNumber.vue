@@ -24,8 +24,9 @@
       <!-- Prefix / Scrub Handle -->
       <div
         v-if="prefix"
+        @pointerdown.prevent="startScrub"
         @mousedown.prevent="startScrub"
-        class="h-full flex items-center justify-center pl-3 pr-2 select-none border-r border-transparent 
+        class="h-full flex items-center justify-center pl-3 pr-2 select-none border-r border-transparent touch-none
               bg-muted/20 transition-colors relative shrink-0"
         :class="[
           disabled ? 'cursor-not-allowed' : 'cursor-ew-resize hover:bg-muted/40 hover:text-primary',
@@ -186,12 +187,15 @@ function updateModel(val) {
 }
 
 function startScrub(event) {
-  if (props.disabled) return 
+  if (props.disabled || isDragging.value) return 
   isDragging.value = true
   startX = event.clientX
   startValue = parseFloat(model.value) || 0
   document.body.style.cursor = 'ew-resize'
   document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', onMouseMove)
+  window.addEventListener('pointerup', stopScrub)
+  window.addEventListener('pointercancel', stopScrub)
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', stopScrub)
 }
@@ -233,9 +237,13 @@ function onMouseMove(event) {
 }
 
 function stopScrub() {
+  if (!isDragging.value) return
   isDragging.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
+  window.removeEventListener('pointermove', onMouseMove)
+  window.removeEventListener('pointerup', stopScrub)
+  window.removeEventListener('pointercancel', stopScrub)
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', stopScrub)
   updateModel(model.value)

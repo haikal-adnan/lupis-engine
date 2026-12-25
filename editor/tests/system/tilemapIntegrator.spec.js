@@ -372,7 +372,13 @@ describe('Tilemap Panel System Integration Test', () => {
       bus.on('editor:tilemap:update-data', (payload) => {
         if (payload?.entityId === entityId && payload?.newData) {
           useEntityActions().syncTilemapDataFromEngine(payload.entityId, payload.newData)
-          if (payload.oldData) {
+          if (Array.isArray(payload.deltas) && payload.deltas.length > 0) {
+            tilemapHistory.recordTilemapDelta(
+              payload.entityId,
+              payload.deltas,
+              payload.description || 'Update Tilemap'
+            )
+          } else if (payload.oldData) {
             tilemapHistory.recordTilemapDataChange(
               payload.entityId,
               payload.oldData,

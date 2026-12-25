@@ -1,5 +1,7 @@
-export function MapToCanvasPixels(e, canvas) {
-    const rect = canvas.getBoundingClientRect();
+export function MapToCanvasPixels(e, canvas, cachedRect = null) {
+    const rect = (cachedRect && cachedRect.width > 0 && cachedRect.height > 0)
+        ? cachedRect
+        : canvas.getBoundingClientRect();
 
     const cx = e.touches ? e.touches[0].clientX : e.clientX;
     const cy = e.touches ? e.touches[0].clientY : e.clientY;

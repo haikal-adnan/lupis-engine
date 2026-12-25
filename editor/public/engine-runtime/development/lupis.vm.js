@@ -259,6 +259,8 @@ class ScriptRunner {
         this._edgeCooldowns = new Map();
         this._nodeStates = new Map();
         this.nodeOutputs = new Map();
+        this._onNeedsUpdateChange = null;
+        this._inTickList = false;
 
         this._buildAdjacencyIndices();
         this._initVariables();
@@ -503,6 +505,21 @@ class ScriptRunner {
         return node.data?.execInSignal ?? '';
     }
 
+    needsUpdate() {
+        return Boolean(
+            (this._customTickListeners && this._customTickListeners.size > 0) ||
+            (this._execInTickListeners && this._execInTickListeners.size > 0) ||
+            (this._edgeDelays && this._edgeDelays.length > 0) ||
+            (this._edgeCooldowns && this._edgeCooldowns.size > 0)
+        );
+    }
+
+    _markNeedsUpdate() {
+        if (!this._inTickList && typeof this._onNeedsUpdateChange === 'function') {
+            this._onNeedsUpdateChange(this);
+        }
+    }
+
     _registerExecInTrigger(node) {
         const hasExecIn = node.inputs?.some(
             p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
@@ -517,6 +534,7 @@ class ScriptRunner {
             this._execInTickListeners.set(node.id, () => {
                 this._executeNodeLogic(node, 'execIn');
             });
+            this._markNeedsUpdate();
             return;
         }
 
@@ -794,6 +812,7 @@ class ScriptRunner {
                     const duration = Math.max(0, Number(modifier.duration) || 0);
                     if (duration > 0) {
                         this._edgeDelays.push({ edgeId, targetNodeId, targetPortId, remaining: duration });
+                        this._markNeedsUpdate();
                         continue;
                     }
                 }
@@ -803,6 +822,7 @@ class ScriptRunner {
                     if ((this._edgeCooldowns.get(edgeId) || 0) > 0) continue;
                     if (duration > 0) {
                         this._edgeCooldowns.set(edgeId, duration);
+                        this._markNeedsUpdate();
                     }
                 }
 
@@ -975,40 +995,78 @@ __exports.default = ScriptRunner;
 // === Module: Script/ScriptSystem.js ===
 __reg.m["Script/ScriptSystem.js"] = function(__require, __exports, __module) {
 const __imp_0 = __require("Script/ScriptRunner.js"); const ScriptRunner = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+const __imp_1 = __require("Renderer/Scene/RenderUtils.js"); const RenderUtils = __imp_1.default !== undefined ? __imp_1.default : __imp_1;
 
 // Coordinates lifecycle, frame updates, and teardown of active script runner instances
 class ScriptSystem {
     constructor(game) {
         this.game = game;
         this.runners = [];
+        this.tickRunners = [];
+        this._registerTickRunner = (runner) => {
+            if (runner && !runner._inTickList) {
+                runner._inTickList = true;
+                this.tickRunners.push(runner);
+            }
+        };
     }
 
     add(scriptData, ownerEntity = null) {
         const runner = new ScriptRunner(this.game, scriptData, ownerEntity);
+        runner._onNeedsUpdateChange = this._registerTickRunner;
         this.runners.push(runner);
         return runner;
     }
 
     startAll() {
         console.log(`[ScriptSystem] Starting ${this.runners.length} scripts...`);
-        this.runners.forEach(runner => runner.start());
+        this.tickRunners.length = 0;
+        for (let i = 0; i < this.runners.length; i++) {
+            const runner = this.runners[i];
+            runner._inTickList = false;
+            runner._onNeedsUpdateChange = this._registerTickRunner;
+            runner.start();
+            if (runner.needsUpdate()) {
+                this._registerTickRunner(runner);
+            }
+        }
     }
 
-    // Updates active runners; UI and runInPause scripts execute during game pause
+    // Updates active runners needing tick/timer evaluation; UI and runInPause scripts execute during pause
     update(dt) {
-        const isPaused = this.game.isPaused;
-        const uiLayerIds = new Set((this.game.world.layersUI || []).map(l => l.id));
+        const tickCount = this.tickRunners.length;
+        if (tickCount === 0) return;
 
-        this.runners.forEach(runner => {
+        const world = this.game.world;
+        const isPaused = this.game.isPaused;
+        let uiLayerIds = world?.uiLayerIds;
+        if (!(uiLayerIds instanceof Set)) {
+            uiLayerIds = new Set((world?.layersUI || []).map(l => l.id));
+        }
+
+        for (let i = this.tickRunners.length - 1; i >= 0; i--) {
+            const runner = this.tickRunners[i];
+            if (!runner || !runner.needsUpdate()) {
+                if (runner) runner._inTickList = false;
+                const last = this.tickRunners.length - 1;
+                if (i !== last) this.tickRunners[i] = this.tickRunners[last];
+                this.tickRunners.length = last;
+                continue;
+            }
+
+            if (runner.owner && !RenderUtils.isEntityEffectivelyActive(runner.owner, world)) {
+                continue;
+            }
+
             const isUIEntity = runner.owner && (
-                uiLayerIds.has(runner.owner.layerId) || 
+                uiLayerIds.has(runner.owner.layerId) ||
                 (typeof runner.owner.hasTag === 'function' ? runner.owner.hasTag('ui') : runner.owner.tag === 'ui')
             );
 
             if (!isPaused || isUIEntity || runner.runInPause) {
                 runner.update(dt);
             }
-        });
+        }
     }
 
     removeEntityScripts(entity) {
@@ -1016,6 +1074,7 @@ class ScriptSystem {
 
         this.runners = this.runners.filter(runner => {
             if (runner.owner === entity || (entity.id && runner.owner?.id === entity.id)) {
+                runner._inTickList = false;
                 if (typeof runner.destroy === 'function') {
                     runner.destroy();
                 }
@@ -1023,15 +1082,27 @@ class ScriptSystem {
             }
             return true;
         });
+
+        for (let i = this.tickRunners.length - 1; i >= 0; i--) {
+            const runner = this.tickRunners[i];
+            if (!runner || runner.owner === entity || (entity.id && runner.owner?.id === entity.id)) {
+                const last = this.tickRunners.length - 1;
+                if (i !== last) this.tickRunners[i] = this.tickRunners[last];
+                this.tickRunners.length = last;
+            }
+        }
     }
     
     clear() {
-        this.runners.forEach(runner => {
+        for (let i = 0; i < this.runners.length; i++) {
+            const runner = this.runners[i];
+            runner._inTickList = false;
             if (typeof runner.destroy === 'function') {
                 runner.destroy();
             }
-        });
+        }
         this.runners = [];
+        this.tickRunners = [];
         console.log("[ScriptSystem] Cleared all script runners.");
     }
 }
@@ -1984,6 +2055,7 @@ class LifecycleContextHandler {
       runner._customTickListeners = new Map();
     }
     runner._customTickListeners.set(node.id, callback);
+    runner._markNeedsUpdate?.();
   }
 
   // Manually activates an execution output pin on this node
@@ -6544,7 +6616,9 @@ function processDialogueRunner(stateOrParams, inputsOrContext, outputsMaybe, con
 
     const pointer = context.input ? context.input.getPointer() : false;
     const isPointerDown = Boolean(pointer && pointer.down);
-    const isNewPointerDown = isPointerDown && !state.vnWasDown;
+    const isNewPointerDown = pointer && pointer.pressed !== undefined
+      ? Boolean(pointer.pressed)
+      : (isPointerDown && !state.vnWasDown);
     state.vnWasDown = isPointerDown;
 
     const kbd = context.input && context.input.keyboard;
@@ -6797,7 +6871,9 @@ function processChoicePresenter(stateOrParams, inputsOrContext, outputsMaybe, co
       return;
     }
 
-    const isClick = isPointerDown && !state.choiceWasDown;
+    const isClick = pointer && pointer.pressed !== undefined
+      ? Boolean(pointer.pressed)
+      : (isPointerDown && !state.choiceWasDown);
     state.choiceWasDown = isPointerDown;
 
     if (!isClick) return;

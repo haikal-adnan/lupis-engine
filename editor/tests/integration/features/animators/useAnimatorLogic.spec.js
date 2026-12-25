@@ -255,15 +255,20 @@ describe('useAnimatorLogic Integration', () => {
       expect(catInTree._uiChildren[0].name).toBe('New Clip')
     })
 
-    it('toggles category open status and records history', () => {
+    it('toggles category open status in-place without recording history or saving clips', () => {
       const logic = useAnimatorLogic()
+      const recordTreeSpy = vi.spyOn(animatorHistory, 'recordClipsTreeChange')
       logic.createCategory()
       const cat = logic.realClipsData.value.find(c => c.type === 'category')
+      recordTreeSpy.mockClear()
+      animatorActions._saveAnimatorClips.mockClear()
 
       logic.toggleCategory(cat.id)
       expect(logic.realClipsData.value.find(c => c.id === cat.id).isOpen).toBe(false)
+      expect(recordTreeSpy).not.toHaveBeenCalled()
+      expect(animatorActions._saveAnimatorClips).not.toHaveBeenCalled()
 
-      logic.undo()
+      logic.toggleCategory(cat.id)
       expect(logic.realClipsData.value.find(c => c.id === cat.id).isOpen).toBe(true)
     })
 

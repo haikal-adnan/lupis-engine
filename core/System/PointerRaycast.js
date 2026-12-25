@@ -7,7 +7,7 @@ export default class PointerRaycast {
         let current = entity;
         while (current && current.parentId) {
             const parentId = current.parentId;
-            current = world.entities ? world.entities.find(e => e.id === parentId || (e.scriptId && e.scriptId === parentId)) : null;
+            current = RenderUtils.findEntityById(world, parentId) || (world.scriptIdMap?.get(parentId) ?? null);
             if (!current) break;
             if (current.active === false || current.visible === false) return false;
         }
@@ -100,9 +100,12 @@ export default class PointerRaycast {
         const canvasH = canvas.height || 1080;
 
         const uiSettings = world.settings?.ui || { width: 1920, height: 1080 };
+        const activeUI = (uiSettings.scaleMode === "expand" && world._uiViewport)
+            ? world._uiViewport
+            : uiSettings;
         const uiPointer = {
-            x: (pointer.x / canvasW) * (uiSettings.width || 1920),
-            y: (pointer.y / canvasH) * (uiSettings.height || 1080)
+            x: (pointer.x / canvasW) * (activeUI.width || 1920),
+            y: (pointer.y / canvasH) * (activeUI.height || 1080)
         };
 
         const halfW = canvasW / 2;
@@ -133,9 +136,10 @@ export default class PointerRaycast {
             
             const isUILayer = (world.layersUI && world.layersUI.includes(layer)) || layer.scriptId === 'ui' || layer.scriptId?.toLowerCase().includes('ui') || layer.id?.toLowerCase().includes('ui');
 
-            const sortedEntities = RenderUtils.getHierarchicalOrder(layer.entities).reverse();
+            const sortedEntities = RenderUtils.getHierarchicalOrder(layer.entities, layer);
 
-            for (const entity of sortedEntities) {
+            for (let ei = sortedEntities.length - 1; ei >= 0; ei--) {
+                const entity = sortedEntities[ei];
                 if (!this._isEntityAndParentsActive(entity, world)) continue;
 
                 const comps = entity.components;
@@ -195,7 +199,7 @@ export default class PointerRaycast {
             if (matchesEntity(topEntity)) return true;
             let currentParentId = topEntity.parentId;
             while (currentParentId) {
-                const p = game.world?.entities?.find(e => e.id === currentParentId || (e.scriptId && e.scriptId === currentParentId));
+                const p = RenderUtils.findEntityById(game.world, currentParentId) || (game.world?.scriptIdMap?.get(currentParentId) ?? null);
                 if (p && (!this._isEntityAndParentsActive(p, game.world))) return false;
                 if (matchesEntity(p)) return true;
                 currentParentId = p ? p.parentId : null;
@@ -210,11 +214,14 @@ export default class PointerRaycast {
             const canvasW = canvas.width || 1920;
             const canvasH = canvas.height || 1080;
             const uiSettings = game.world?.settings?.ui || { width: 1920, height: 1080 };
+            const activeUI = (uiSettings.scaleMode === "expand" && game.world?._uiViewport)
+                ? game.world._uiViewport
+                : uiSettings;
             const camera = game.camera || { x: 0, y: 0, scale: 1 };
 
             const uiPointer = {
-                x: (pointer.x / canvasW) * (uiSettings.width || 1920),
-                y: (pointer.y / canvasH) * (uiSettings.height || 1080)
+                x: (pointer.x / canvasW) * (activeUI.width || 1920),
+                y: (pointer.y / canvasH) * (activeUI.height || 1080)
             };
             const halfW = canvasW / 2;
             const halfH = canvasH / 2;
@@ -232,7 +239,7 @@ export default class PointerRaycast {
         let current = entity;
         while (current.parentId) {
             depth++;
-            current = world.entities.find(e => e.id === current.parentId);
+            current = RenderUtils.findEntityById(world, current.parentId);
             if (!current) break;
         }
         return depth;

@@ -7,6 +7,7 @@ export class TransformRenderer {
     draw(shape, proj, geometry) {
         const list = this.selection?.selectedList;
         if (!list || !list.length) return;
+        if (this.selection?.transform?.mode === 'move') return;
         if (!geometry || !geometry.handles || geometry.handles.length === 0) return;
 
         const scale = this.game?.camera?.scale || 1;

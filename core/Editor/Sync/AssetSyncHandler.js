@@ -10,6 +10,7 @@ export class AssetSyncHandler {
         if (this.ctx.assetLoader) {
             try {
                 await this.ctx.assetLoader.loadAsset(this.ctx.world, [asset], this.ctx.game.baseURL);
+                this.ctx.game?.markEditorDirty?.();
                 this.ctx.bus.emit("engine:asset:loaded", asset.id);
             } catch (error) {
                 console.error(`[AssetSync] Failed to load asset ${asset.scriptId || asset.id}:`, error);
@@ -62,6 +63,8 @@ export class AssetSyncHandler {
             if (this.ctx.world.layersWorld) this.ctx.world.layersWorld.length = 0;
             if (this.ctx.world.layersUI) this.ctx.world.layersUI.length = 0;
             if (this.ctx.world.entities) this.ctx.world.entities.length = 0;
+            if (this.ctx.world.entityMap) this.ctx.world.entityMap.clear();
+            if (this.ctx.world.uiLayerIds) this.ctx.world.uiLayerIds.clear();
 
             if (this.ctx.world.scriptIdMap) this.ctx.world.scriptIdMap.clear();
 

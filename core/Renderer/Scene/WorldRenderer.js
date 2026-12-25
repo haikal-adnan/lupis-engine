@@ -8,15 +8,35 @@ export default class WorldRenderer {
         this.renderer = { image, text, shape };
         this.tilemapRenderer = tilemapRenderer;
         this.renderQueue = [];
+        this.debugQueue = [];
+        this._transPool = [];
+        this._transPoolIdx = 0;
         
         this.boundsColor = [0.7, 0, 1, 0.6];
         this.colliderColorSolid = [0, 1, 0, 0.8]; 
         this.colliderColorTrigger = [1, 1, 0, 0.8]; 
         this.colliderColorHitbox = [1, 0.15, 0.15, 0.85];
-        this.colliderColorHurtbox = [0, 0.75, 1, 0.85]; 
+        this.colliderColorHurtbox = [0, 0.75, 1, 0.85];
+        this._viewBounds = null;
     }
 
     render(world, proj, alpha = 1.0, isUIMode = false) {
+        const cam = this.game?.camera;
+        const canvas = this.game?.renderer?.canvas;
+        if (cam && canvas && canvas.width > 0 && canvas.height > 0) {
+            const scale = Math.max(0.0001, cam.scale || 1);
+            const halfW = (canvas.width / scale) * 0.5;
+            const halfH = (canvas.height / scale) * 0.5;
+            this._viewBounds = {
+                left: cam.x - halfW,
+                right: cam.x + halfW,
+                top: cam.y - halfH,
+                bottom: cam.y + halfH
+            };
+        } else {
+            this._viewBounds = null;
+        }
+
         const { activeTabId, tabs, tilemapContext } = world?._editors || {};
         const activeTab = tabs?.find(t => t.id === activeTabId);
         const isIsolationMode = activeTab?.type === "tilemap";
@@ -38,8 +58,13 @@ export default class WorldRenderer {
         }
 
         this.renderQueue.length = 0;
+        this.debugQueue.length = 0;
+        this._transPoolIdx = 0;
         this._collectRenderables(world, activeTabId, isIsolationMode, isUIMode, tilemapContext, proj, alpha);
         RenderUtils.executeRenderQueue(this.renderQueue, this.renderer, proj, world);
+        if (this.debugQueue.length > 0) {
+            RenderUtils.executeRenderQueue(this.debugQueue, this.renderer, proj, world);
+        }
 
         if (isIsolationMode) {
             const activeEntity = RenderUtils.findEntityById(world, activeTabId);
@@ -65,7 +90,7 @@ export default class WorldRenderer {
             if (isUILayer || !isWorldActive) continue;
 
             const layerOpacity = layer.opacity ?? 1.0; 
-            const allEntities = RenderUtils.getHierarchicalOrder(layer.entities);
+            const allEntities = RenderUtils.getHierarchicalOrder(layer.entities, layer);
 
             for (const e of allEntities) {
                 const isEntityUI = e?.type === 'ui' || e?.type === 'ui_entity' || e?.components?.UITransform || isUILayer;
@@ -99,8 +124,6 @@ export default class WorldRenderer {
         const rawT = comps.UITransform || comps.Transform;
         
         if (rawT) {
-            const globalT = RenderUtils.getGlobalTransform(e, world);
-
             if (comps.Tilemap && this.tilemapRenderer) {
                 const tm = comps.Tilemap;
                 const bounds = TilemapMath.getBounds(tm);
@@ -110,10 +133,12 @@ export default class WorldRenderer {
                     rawT.height = bounds.height;
                 }
 
-                RenderUtils.executeRenderQueue(this.renderQueue, this.renderer, proj, world);
-                this.renderQueue.length = 0;
-
-                this.tilemapRenderer.renderEntity(e, world, proj, currentOpacity);
+                this.renderQueue.push({
+                    type: "tilemap",
+                    entity: e,
+                    opacity: currentOpacity,
+                    tilemapRenderer: this.tilemapRenderer
+                });
                 return;
             }
 
@@ -133,20 +158,48 @@ export default class WorldRenderer {
                 renderRotDeg = (prev.rotation || 0) + rotDiff * t;
             }
 
-            const trans = {
-                x: renderX, 
-                y: renderY, 
-                width: absT.width || 0, 
-                height: absT.height || 0,
-                rotation: renderRotDeg * (Math.PI / 180),
-                scaleX: absT.scaleX ?? 1, 
-                scaleY: absT.scaleY ?? 1,
-                pivotX: absT.pivotX ?? 0.5, 
-                pivotY: absT.pivotY ?? 0.5
-            };
+            const hasCustomShape = Boolean(
+                comps.ShapeRenderer &&
+                !comps.ShapeRenderer.lockToTransform &&
+                Array.isArray(comps.ShapeRenderer.elements) &&
+                comps.ShapeRenderer.elements.length > 0
+            );
+            if (this._viewBounds && !hasCustomShape) {
+                const bw = Math.abs((absT.width || 0) * (absT.scaleX ?? 1));
+                const bh = Math.abs((absT.height || 0) * (absT.scaleY ?? 1));
+                if (bw > 0 || bh > 0) {
+                    const radius = Math.hypot(bw, bh) + 64;
+                    const vb = this._viewBounds;
+                    if (
+                        renderX + radius < vb.left ||
+                        renderX - radius > vb.right ||
+                        renderY + radius < vb.top ||
+                        renderY - radius > vb.bottom
+                    ) {
+                        return;
+                    }
+                }
+            }
+
+            let trans = this._transPool[this._transPoolIdx];
+            if (!trans) {
+                trans = { x: 0, y: 0, width: 0, height: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5 };
+                this._transPool[this._transPoolIdx] = trans;
+            }
+            this._transPoolIdx++;
+            trans.x = renderX;
+            trans.y = renderY;
+            trans.width = absT.width || 0;
+            trans.height = absT.height || 0;
+            trans.rotation = renderRotDeg * (Math.PI / 180);
+            trans.scaleX = absT.scaleX ?? 1;
+            trans.scaleY = absT.scaleY ?? 1;
+            trans.pivotX = absT.pivotX ?? 0.5;
+            trans.pivotY = absT.pivotY ?? 0.5;
 
             const flipX = rawT.flipX || false;
             const flipY = rawT.flipY || false;
+            absT.flipX = flipX;
             const entityId = e.id;
 
             if (comps.SpriteRenderer) {
@@ -157,7 +210,7 @@ export default class WorldRenderer {
                 RenderUtils.processShape(comps, currentOpacity, flipX, flipY, entityId, this.renderQueue, trans);
             }
 
-            RenderUtils.processColliderDebug(comps, globalT, trans, this.renderQueue, this.colliderColorSolid, this.colliderColorTrigger, this.colliderColorHitbox, this.colliderColorHurtbox, world?.settings?.colliders);
+            RenderUtils.processColliderDebug(comps, absT, trans, this.debugQueue, this.colliderColorSolid, this.colliderColorTrigger, this.colliderColorHitbox, this.colliderColorHurtbox, world?.settings?.colliders);
 
             if (comps.TextRenderer) {
                 RenderUtils.processText(comps, currentOpacity, flipX, flipY, rawT, world, this.renderQueue, trans);

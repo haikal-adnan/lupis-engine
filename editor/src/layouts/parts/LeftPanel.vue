@@ -1,6 +1,9 @@
 <script setup>
 import { IconButton } from "@components/components.js";
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
+import { useMobileEditor } from '@composables/composables.js'
+
+const { isMobileLayout } = useMobileEditor()
 
 const props = defineProps({
   collapsed: {
@@ -24,7 +27,7 @@ defineEmits(['toggle'])
   <div class="h-full flex flex-col bg-editor-sidebar overflow-hidden border-r border-border">
     
     <div
-      v-if="!collapsed"
+      v-if="!collapsed && !isMobileLayout"
       class="h-10 shrink-0 flex items-center justify-between px-2 border-b border-border bg-muted/70"
     >
       <h3
@@ -47,7 +50,7 @@ defineEmits(['toggle'])
     </div>
 
     <div
-      v-else
+      v-else-if="collapsed"
       class="h-10 shrink-0 flex items-center justify-center border-b border-border bg-muted/40"
     >
       <IconButton

@@ -289,6 +289,46 @@ class AssetLoader {
       world.audios[asset.id] = audioData.buffer;
     }
   }
+
+  releaseAsset(world, assetId) {
+    if (!world || !assetId) return;
+    const tex = world.textures?.[assetId];
+    if (tex) {
+      this.imageResource?.disposeTexture?.(tex);
+      delete world.textures[assetId];
+    }
+    if (world.audios && assetId in world.audios) {
+      delete world.audios[assetId];
+    }
+  }
+
+  releaseUnusedAssets(world, keepIds = []) {
+    if (!world) return;
+    const keepSet = keepIds instanceof Set ? keepIds : new Set(keepIds);
+    const disposedTextures = new Set();
+
+    if (world.textures) {
+      for (const key of Object.keys(world.textures)) {
+        if (keepSet.has(key)) continue;
+        const tex = world.textures[key];
+        if (tex && !keepSet.has(tex.id)) {
+          if (!disposedTextures.has(tex)) {
+            this.imageResource?.disposeTexture?.(tex);
+            disposedTextures.add(tex);
+          }
+          delete world.textures[key];
+        }
+      }
+    }
+
+    if (world.audios) {
+      for (const key of Object.keys(world.audios)) {
+        if (!keepSet.has(key)) {
+          delete world.audios[key];
+        }
+      }
+    }
+  }
 }
 __exports.default = AssetLoader;
 };
@@ -674,7 +714,9 @@ class SceneLoader {
         if (!Array.isArray(sceneData.entities)) return;
 
         this.world.entities = [];
+        if (this.world.entityMap) this.world.entityMap.clear();
         if (this.world.scriptIdMap) this.world.scriptIdMap.clear();
+        if (typeof this.world.syncUILayerIds === 'function') this.world.syncUILayerIds();
 
         const createdEntities = new Map();
 
@@ -1216,11 +1258,112 @@ __exports.LUPIS_XOR_KEY = LUPIS_XOR_KEY;
       }).catch(() => {});
     }
 
-    function setupCanvasResponsiveness(refWidth, refHeight) {
+    function getViewportSize() {
+      const vv = window.visualViewport;
+      return {
+        winW: Math.floor((vv && vv.width) || window.innerWidth || 0),
+        winH: Math.floor((vv && vv.height) || window.innerHeight || 0)
+      };
+    }
+
+    function isFullscreenSupported() {
+      const docEl = document.documentElement;
+      return Boolean(
+        document.fullscreenEnabled ||
+        document.webkitFullscreenEnabled ||
+        docEl?.requestFullscreen ||
+        docEl?.webkitRequestFullscreen ||
+        docEl?.msRequestFullscreen
+      );
+    }
+
+    function isFullscreenActive() {
+      return Boolean(document.fullscreenElement || document.webkitFullscreenElement || windowState.isFullScreen);
+    }
+
+    function setupFullscreenButton(showButton, orientation) {
+      const btn = document.getElementById("fullscreen_btn");
+      if (!btn) return;
+      const isElectron = typeof window !== "undefined" && Boolean(window.electronAPI);
+      if (isElectron || showButton === false || !isFullscreenSupported()) {
+        btn.style.display = "none";
+        return;
+      }
+
+      const iconEnter = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+      const iconExit = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+
+      const updateIcon = () => {
+        const active = isFullscreenActive();
+        btn.innerHTML = active ? iconExit : iconEnter;
+        btn.setAttribute("aria-label", active ? "Exit Fullscreen" : "Enter Fullscreen");
+      };
+
+      btn.style.display = "flex";
+      updateIcon();
+
+      if (!btn._hasListener) {
+        btn.addEventListener("click", () => {
+          const docEl = document.documentElement;
+          const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          if (!active) {
+            const req = docEl?.requestFullscreen || docEl?.webkitRequestFullscreen || docEl?.msRequestFullscreen;
+            if (req) {
+              const p = req.call(docEl);
+              if (p && typeof p.then === "function") {
+                p.then(() => {
+                  const targetOri = btn._targetOrientation;
+                  if ((targetOri === "landscape" || targetOri === "portrait") && window.screen?.orientation?.lock) {
+                    window.screen.orientation.lock(targetOri).catch(() => {});
+                  }
+                }).catch(() => {});
+              }
+            }
+          } else {
+            if (window.screen?.orientation?.unlock) {
+              try { window.screen.orientation.unlock(); } catch {}
+            }
+            const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+            if (exit) {
+              const p = exit.call(document);
+              if (p && typeof p.catch === "function") p.catch(() => {});
+            }
+          }
+        });
+        document.addEventListener("fullscreenchange", updateIcon);
+        document.addEventListener("webkitfullscreenchange", updateIcon);
+        btn._hasListener = true;
+      }
+      btn._targetOrientation = orientation || "auto";
+    }
+
+    function updateRotateOverlay(orientation, winW, winH) {
+      const overlay = document.getElementById("rotate_overlay");
+      if (!overlay) return;
+      const isElectron = typeof window !== "undefined" && Boolean(window.electronAPI);
+      if (isElectron || !winW || !winH) {
+        overlay.classList.add("hidden");
+        return;
+      }
+      const needLandscape = orientation === "landscape" && winH > winW;
+      const needPortrait = orientation === "portrait" && winW > winH;
+      if (needLandscape) {
+        overlay.textContent = "Rotate device to landscape";
+        overlay.classList.remove("hidden");
+      } else if (needPortrait) {
+        overlay.textContent = "Rotate device to portrait";
+        overlay.classList.remove("hidden");
+      } else {
+        overlay.classList.add("hidden");
+      }
+    }
+
+    function setupCanvasResponsiveness(refWidth, refHeight, displayConfig = {}) {
       const targetW = Number(refWidth) || 1920;
       const targetH = Number(refHeight) || 1080;
-      canvasEl.width = targetW;
-      canvasEl.height = targetH;
+      const scaleMode = displayConfig.scaleMode === "expand" ? "expand" : "fit";
+      const orientation = displayConfig.orientation || "auto";
+      const showFullscreenButton = displayConfig.showFullscreenButton !== false;
       const targetRatio = targetW / targetH;
 
       const isElectron = typeof window !== "undefined" && Boolean(window.electronAPI);
@@ -1229,32 +1372,57 @@ __exports.LUPIS_XOR_KEY = LUPIS_XOR_KEY;
         window.electronAPI.setAspectRatio(targetW, targetH);
       }
 
+      setupFullscreenButton(showFullscreenButton, orientation);
+
       const onResize = () => {
-        const winW = window.innerWidth;
-        const winH = window.innerHeight;
+        const { winW, winH } = getViewportSize();
         if (!winW || !winH) return;
+
+        updateRotateOverlay(orientation, winW, winH);
 
         const isFullscreen = Boolean(
           document.fullscreenElement ||
+          document.webkitFullscreenElement ||
           windowState.isFullScreen ||
           (window.innerWidth >= screen.width && window.innerHeight >= screen.height)
         );
         const isMaximized = Boolean(windowState.isMaximized);
 
-        // Desktop App (Electron):
-        // In normal windowed mode: ALWAYS fill 100% of the window viewport.
-        // Proportional aspect ratio is enforced directly on the Electron window frame,
-        // eliminating any margin, padding, or black gaps outside the canvas.
+        // Desktop App (Electron) normal windowed mode fills 100% of frame
         if (isElectron && !isFullscreen && !isMaximized) {
+          canvasEl.width = targetW;
+          canvasEl.height = targetH;
           canvasEl.style.width = "100%";
           canvasEl.style.height = "100%";
           return;
         }
 
-        // Web Standalone (and maximized/fullscreen Desktop App):
-        // Always preserve aspect ratio with clean letterboxing/pillarboxing (black bars)
-        // so the canvas never becomes stretched or elongated (lonjong).
         const winRatio = winW / winH;
+
+        if (scaleMode === "expand") {
+          let effW = targetW;
+          let effH = targetH;
+          if (winRatio > targetRatio) {
+            effH = targetH;
+            effW = Math.max(1, Math.round(targetH * winRatio));
+          } else {
+            effW = targetW;
+            effH = Math.max(1, Math.round(targetW / winRatio));
+          }
+          if (canvasEl.width !== effW || canvasEl.height !== effH) {
+            canvasEl.width = effW;
+            canvasEl.height = effH;
+          }
+          canvasEl.style.width = Math.round(winW) + "px";
+          canvasEl.style.height = Math.round(winH) + "px";
+          return;
+        }
+
+        // Default 'fit' mode: letterbox/pillarbox preserving exact reference aspect ratio
+        if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
+          canvasEl.width = targetW;
+          canvasEl.height = targetH;
+        }
         let finalW, finalH;
         if (winRatio > targetRatio) {
           finalH = winH;
@@ -1268,9 +1436,17 @@ __exports.LUPIS_XOR_KEY = LUPIS_XOR_KEY;
       };
 
       if (!canvasEl._hasResizeListener) {
-        window.addEventListener("resize", () => {
+        const triggerResize = () => {
           if (canvasEl._currentResizeHandler) canvasEl._currentResizeHandler();
+        };
+        window.addEventListener("resize", triggerResize);
+        window.addEventListener("orientationchange", () => {
+          triggerResize();
+          setTimeout(triggerResize, 120);
         });
+        if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+          window.visualViewport.addEventListener("resize", triggerResize);
+        }
         canvasEl._hasResizeListener = true;
       }
       canvasEl._currentResizeHandler = onResize;
@@ -1283,8 +1459,14 @@ __exports.LUPIS_XOR_KEY = LUPIS_XOR_KEY;
         if (loadingProgressEl) loadingProgressEl.style.width = "0%";
         if (loadingPercentEl) loadingPercentEl.innerText = "0%";
 
-        let initialWidth = (globalThis.__LUPIS_CANVAS_CONFIG__ && globalThis.__LUPIS_CANVAS_CONFIG__.width) || 1920;
-        let initialHeight = (globalThis.__LUPIS_CANVAS_CONFIG__ && globalThis.__LUPIS_CANVAS_CONFIG__.height) || 1080;
+        const cfg = globalThis.__LUPIS_CANVAS_CONFIG__ || {};
+        let initialWidth = Number(cfg.width) || 1920;
+        let initialHeight = Number(cfg.height) || 1080;
+        let displayConfig = {
+          scaleMode: cfg.scaleMode || "fit",
+          orientation: cfg.orientation || "auto",
+          showFullscreenButton: cfg.showFullscreenButton !== false
+        };
 
         if (!globalThis.__LUPIS_CANVAS_CONFIG__) {
           try {
@@ -1295,11 +1477,16 @@ __exports.LUPIS_XOR_KEY = LUPIS_XOR_KEY;
                 initialWidth = Number(info.canvasWidth);
                 initialHeight = Number(info.canvasHeight);
               }
+              if (info?.scaleMode) displayConfig.scaleMode = info.scaleMode;
+              if (info?.orientation) displayConfig.orientation = info.orientation;
+              if (info?.showFullscreenButton !== undefined) {
+                displayConfig.showFullscreenButton = info.showFullscreenButton !== false;
+              }
             }
           } catch {}
         }
 
-        setupCanvasResponsiveness(initialWidth, initialHeight);
+        setupCanvasResponsiveness(initialWidth, initialHeight, displayConfig);
 
         const engineResult = await startEngine(
           canvasEl,
@@ -1319,8 +1506,18 @@ __exports.LUPIS_XOR_KEY = LUPIS_XOR_KEY;
 
         if (engineResult && engineResult.game && engineResult.game.world && engineResult.game.world.settings) {
           const ui = engineResult.game.world.settings.ui;
-          if (ui && ui.width && ui.height && (Number(ui.width) !== canvasEl.width || Number(ui.height) !== canvasEl.height)) {
-            setupCanvasResponsiveness(Number(ui.width), Number(ui.height));
+          if (ui) {
+            setupCanvasResponsiveness(
+              Number(ui.width) || initialWidth,
+              Number(ui.height) || initialHeight,
+              {
+                scaleMode: ui.scaleMode || displayConfig.scaleMode,
+                orientation: ui.orientation || displayConfig.orientation,
+                showFullscreenButton: ui.showFullscreenButton !== undefined
+                  ? ui.showFullscreenButton !== false
+                  : displayConfig.showFullscreenButton
+              }
+            );
           }
         }
 

@@ -5,6 +5,12 @@ import { usePopAlert } from '@composables/composables.js';
 import { useVariableConfig, useNodeLogic, useDynamicPortManager } from '@nodes/nodes.js';
 import { GenerateUUID } from '@utils/utils.js';
 
+const valuesEqual = (a, b) => {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+};
+
 // Manages inspector state, field binding, value mode toggling, and edge pruning
 export function useNodeInspector(props = {}) {
   const scriptStore = useScriptStore();
@@ -33,14 +39,31 @@ export function useNodeInspector(props = {}) {
   const node = computed(() => {
     if (props.node) return props.node;
     if (!scriptStore.activeScript || !scriptStore.selectedNodeId) return null;
+    if (scriptStore.selectedNode?.id === scriptStore.selectedNodeId) return scriptStore.selectedNode;
     return scriptStore.activeScript.nodes.find(n => n.id === scriptStore.selectedNodeId);
   });
 
   const isInputConnected = (inputId) => {
     if (!node.value || !scriptStore.activeScript) return false;
-    return scriptStore.activeScript.edges.some(edge =>
-      edge.target === node.value.id && edge.targetHandle === inputId
-    );
+    return scriptStore.isInputConnected(node.value.id, inputId);
+  };
+
+  const findPort = (key) => {
+    const inputs = node.value?.inputs;
+    if (inputs) {
+      for (let i = 0; i < inputs.length; i++) {
+        const p = inputs[i];
+        if (p.id === key || p.label === key) return p;
+      }
+    }
+    const outputs = node.value?.outputs;
+    if (outputs) {
+      for (let i = 0; i < outputs.length; i++) {
+        const p = outputs[i];
+        if (p.id === key || p.label === key) return p;
+      }
+    }
+    return null;
   };
 
   const isNotSet = (value) => value === undefined || value === null || value === '';
@@ -101,8 +124,7 @@ export function useNodeInspector(props = {}) {
     const modes = node.value?.data?.valueModes || {};
     if (modes[key]) return modes[key];
 
-    const allPorts = [...(node.value?.inputs || []), ...(node.value?.outputs || [])];
-    const matchingPort = allPorts.find(p => p.id === key || p.label === key);
+    const matchingPort = findPort(key);
     if (matchingPort) {
       if (matchingPort.id && modes[matchingPort.id]) return modes[matchingPort.id];
       if (matchingPort.label && modes[matchingPort.label]) return modes[matchingPort.label];
@@ -117,8 +139,7 @@ export function useNodeInspector(props = {}) {
     if (!bindings) return null;
     if (bindings[key] !== undefined && bindings[key] !== null && bindings[key] !== '') return bindings[key];
 
-    const allPorts = [...(node.value?.inputs || []), ...(node.value?.outputs || [])];
-    const matchingPort = allPorts.find(p => p.id === key || p.label === key);
+    const matchingPort = findPort(key);
     if (matchingPort) {
       if (matchingPort.id && bindings[matchingPort.id]) return bindings[matchingPort.id];
       if (matchingPort.label && bindings[matchingPort.label]) return bindings[matchingPort.label];
@@ -130,8 +151,7 @@ export function useNodeInspector(props = {}) {
     const mods = node.value?.data?.variableModifiers;
     if (mods?.[key]) return mods[key];
 
-    const allPorts = [...(node.value?.inputs || []), ...(node.value?.outputs || [])];
-    const matchingPort = allPorts.find(p => p.id === key || p.label === key);
+    const matchingPort = findPort(key);
     if (matchingPort) {
       if (matchingPort.id && mods?.[matchingPort.id]) return mods[matchingPort.id];
       if (matchingPort.label && mods?.[matchingPort.label]) return mods[matchingPort.label];
@@ -143,14 +163,14 @@ export function useNodeInspector(props = {}) {
   function updateNodeDataField(path, newValue) {
     if (!node.value) return;
     const oldValue = path.split('.').reduce((o, i) => o?.[i], node.value);
-    if (JSON.stringify(oldValue) === JSON.stringify(newValue)) return;
+    if (valuesEqual(oldValue, newValue)) return;
 
     scriptHistory.recordNodeDataChange(node.value.id, path, oldValue, newValue);
 
     const keys = path.split('.');
     const lastKey = keys.pop();
     const deepObj = keys.reduceRight((obj, key) => ({ [key]: obj }), { [lastKey]: newValue });
-    scriptStore.updateNodeInActive(node.value.id, deepObj);
+    scriptStore.updateNodeInActive(node.value.id, deepObj, { deferSave: true });
   }
 
   function updateNodeValue(key, value) {
@@ -197,14 +217,14 @@ export function useNodeInspector(props = {}) {
       set: (val) => {
         if (!node.value) return;
         const oldValue = path.split('.').reduce((o, i) => o?.[i], node.value);
-        if (JSON.stringify(oldValue) === JSON.stringify(val)) return;
+        if (valuesEqual(oldValue, val)) return;
 
         scriptHistory.recordNodeDataChange(node.value.id, path, oldValue, val);
 
         const keys = path.split('.');
         const lastKey = keys.pop();
         const deepObj = keys.reduceRight((obj, key) => ({ [key]: obj }), { [lastKey]: val });
-        scriptStore.updateNodeInActive(node.value.id, deepObj);
+        scriptStore.updateNodeInActive(node.value.id, deepObj, { deferSave: true });
       }
     });
   }
@@ -215,12 +235,12 @@ export function useNodeInspector(props = {}) {
     Object.keys(payload).forEach(key => {
       const oldValue = node.value[key];
       const newValue = payload[key];
-      if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) {
+      if (!valuesEqual(oldValue, newValue)) {
         scriptHistory.recordNodeDataChange(node.value.id, key, oldValue, newValue);
       }
     });
 
-    scriptStore.updateNodeInActive(node.value.id, payload);
+    scriptStore.updateNodeInActive(node.value.id, payload, { deferSave: true });
   }
 
   function deleteSelectedNode() {

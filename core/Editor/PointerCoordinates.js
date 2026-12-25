@@ -8,10 +8,36 @@ export default class PointerCoordinates {
         this.mouseX = 0;
         this.mouseY = 0;
 
-        window.addEventListener("mousemove", e => {
-            this.mouseX = e.clientX;
-            this.mouseY = e.clientY;
-        });
+        this._onMove = (e) => {
+            if (e.touches && e.touches.length > 0) {
+                this.mouseX = e.touches[0].clientX;
+                this.mouseY = e.touches[0].clientY;
+            } else {
+                this.mouseX = e.clientX;
+                this.mouseY = e.clientY;
+            }
+        };
+
+        if (typeof window !== "undefined") {
+            if ("PointerEvent" in window) {
+                window.addEventListener("pointermove", this._onMove, { passive: true });
+                window.addEventListener("pointerdown", this._onMove, { passive: true });
+            } else {
+                window.addEventListener("mousemove", this._onMove, { passive: true });
+                window.addEventListener("touchstart", this._onMove, { passive: true });
+                window.addEventListener("touchmove", this._onMove, { passive: true });
+            }
+        }
+    }
+
+    destroy() {
+        if (typeof window !== "undefined") {
+            window.removeEventListener("pointermove", this._onMove);
+            window.removeEventListener("pointerdown", this._onMove);
+            window.removeEventListener("mousemove", this._onMove);
+            window.removeEventListener("touchstart", this._onMove);
+            window.removeEventListener("touchmove", this._onMove);
+        }
     }
 
     update() {

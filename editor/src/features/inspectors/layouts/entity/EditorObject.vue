@@ -593,13 +593,17 @@ const handleDeleteTagFromProject = async (tagToDelete) => {
 const onCopyId = () => { if (selectedEntity.value?.scriptId) handleCopyId(selectedEntity.value.scriptId) }
 const onDelete = () => { if (selectedEntity.value) handleDeleteEntity(selectedEntity.value) }
 
-watch(() => selectedEntity.value, (newEntity) => {
-  if (newEntity) {
-    localScriptId.value = newEntity.scriptId || ''
-    hasIdError.value = false
-    isProcessing.value = false
-  }
-}, { immediate: true, deep: true })
+watch(
+  [() => selectedEntity.value?.id, () => selectedEntity.value?.scriptId],
+  ([id, scriptId]) => {
+    if (id !== undefined && id !== null) {
+      localScriptId.value = scriptId || ''
+      hasIdError.value = false
+      isProcessing.value = false
+    }
+  },
+  { immediate: true }
+)
 
 const commitScriptId = async () => {
   if (!selectedEntity.value || isProcessing.value) return

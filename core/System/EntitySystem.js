@@ -73,16 +73,23 @@ export default class EntitySystem {
             world.scriptIdMap.delete(entity.scriptId);
         }
 
-        // Remove from world.entities
+        // Remove from world.entities and entityMap
         if (Array.isArray(world.entities)) {
             world.entities = world.entities.filter(e => e.id !== entityId);
+        }
+        if (world.entityMap && entityId !== undefined && entityId !== null) {
+            world.entityMap.delete(String(entityId));
         }
 
         // Remove from all layers (both world and UI layers)
         const allLayers = world.allLayers || [];
         for (const layer of allLayers) {
             if (layer && Array.isArray(layer.entities)) {
+                const prevLen = layer.entities.length;
                 layer.entities = layer.entities.filter(e => e.id !== entityId);
+                if (layer.entities.length !== prevLen) {
+                    layer._orderDirty = true;
+                }
             }
         }
 

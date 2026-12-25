@@ -11,7 +11,107 @@ import {
 import { useNodeBlueprint } from '@nodes/nodes.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useProjectStore } from '@projects/projects.js';
+import { markScriptDirty } from '@projects/dirtyTracker.js';
 import { useOPFSActions } from '@opfs/opfs.js';
+
+let saveDebounceTimer = null;
+
+const nodeIndexCache = new WeakMap();
+const edgeIndexCache = new WeakMap();
+const connectedInputsCache = new WeakMap();
+
+const buildNodeIndex = (nodes) => {
+  const map = new Map();
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n?.id) map.set(n.id, n);
+  }
+  const entry = { map, len: nodes.length };
+  nodeIndexCache.set(nodes, entry);
+  return entry;
+};
+
+const getNodeFast = (activeScript, nodeId) => {
+  const nodes = activeScript?.nodes;
+  if (!nodes || !nodeId) return null;
+  let entry = nodeIndexCache.get(nodes);
+  if (!entry || entry.len !== nodes.length) {
+    entry = buildNodeIndex(nodes);
+  }
+  let node = entry.map.get(nodeId);
+  if (!node) {
+    entry = buildNodeIndex(nodes);
+    node = entry.map.get(nodeId) || null;
+  }
+  return node;
+};
+
+const buildEdgeIndex = (edges) => {
+  const map = new Map();
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e?.id) map.set(e.id, e);
+  }
+  const entry = { map, len: edges.length };
+  edgeIndexCache.set(edges, entry);
+  return entry;
+};
+
+const getEdgeFast = (activeScript, edgeId) => {
+  const edges = activeScript?.edges;
+  if (!edges || !edgeId) return null;
+  let entry = edgeIndexCache.get(edges);
+  if (!entry || entry.len !== edges.length) {
+    entry = buildEdgeIndex(edges);
+  }
+  let edge = entry.map.get(edgeId);
+  if (!edge) {
+    entry = buildEdgeIndex(edges);
+    edge = entry.map.get(edgeId) || null;
+  }
+  return edge;
+};
+
+const getConnectedInputSet = (activeScript) => {
+  const edges = activeScript?.edges;
+  if (!edges) return new Set();
+  let entry = connectedInputsCache.get(edges);
+  if (!entry || entry.len !== edges.length) {
+    const set = new Set();
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      if (e?.target && e?.targetHandle) {
+        set.add(`${e.target}:${e.targetHandle}`);
+      }
+    }
+    entry = { set, len: edges.length };
+    connectedInputsCache.set(edges, entry);
+  }
+  return entry.set;
+};
+
+const computeMetaHash = (scripts, projectId) => {
+  let out = `${projectId || ''}|`;
+  for (let i = 0; i < scripts.length; i++) {
+    const s = scripts[i];
+    out += `${s.id}:${s.folderId || ''}:${s.scriptId || ''}:${s.type || ''};`;
+  }
+  return out;
+};
+
+let lastSavedMetaHash = null;
+
+const clonePlain = (obj) => {
+  const raw = toRaw(obj);
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(raw);
+    } catch {
+      // Fallback for non-cloneable reactive proxies nested inside
+    }
+  }
+  return JSON.parse(JSON.stringify(raw));
+};
 
 export const useScriptStore = defineStore('script', {
   state: () => ({
@@ -42,29 +142,36 @@ export const useScriptStore = defineStore('script', {
     selectedNode: (state) => {
       if (!state.activeScript) return null;
       if (state.selectedNodeIds.length === 1) {
-        return state.activeScript.nodes.find(n => n.id === state.selectedNodeIds[0]);
+        return getNodeFast(state.activeScript, state.selectedNodeIds[0]);
       }
       if (state.selectedNodeIds.length === 0 && state.selectedNodeId) {
-        return state.activeScript.nodes.find(n => n.id === state.selectedNodeId);
+        return getNodeFast(state.activeScript, state.selectedNodeId);
       }
       return null;
     },
 
     selectedNodes: (state) => {
       if (!state.activeScript) return [];
-      return state.activeScript.nodes.filter(n => state.selectedNodeIds.includes(n.id));
+      const ids = state.selectedNodeIds;
+      if (!ids || ids.length === 0) return [];
+      const out = [];
+      for (let i = 0; i < ids.length; i++) {
+        const n = getNodeFast(state.activeScript, ids[i]);
+        if (n) out.push(n);
+      }
+      return out;
     },
 
     selectedEdge: (state) => {
       if (!state.activeScript || !state.selectedEdgeId) return null;
-      return state.activeScript.edges.find(e => e.id === state.selectedEdgeId);
+      return getEdgeFast(state.activeScript, state.selectedEdgeId);
     },
 
+    connectedInputPortSet: (state) => getConnectedInputSet(state.activeScript),
+
     isInputConnected: (state) => (nodeId, handleId) => {
-      if (!state.activeScript?.edges) return false;
-      return state.activeScript.edges.some(edge => 
-        edge.target === nodeId && edge.targetHandle === handleId
-      );
+      if (!state.activeScript?.edges || !nodeId || !handleId) return false;
+      return getConnectedInputSet(state.activeScript).has(`${nodeId}:${handleId}`);
     }
   },
 
@@ -105,24 +212,33 @@ export const useScriptStore = defineStore('script', {
         type: s.type
       }));
 
-      await opfs.writeFileToHandle(workspacesDir, 'scripts.json', JSON.stringify(scriptMetas, null, 2));
+      const serialized = JSON.stringify(scriptMetas, null, 2);
+      await opfs.writeFileToHandle(workspacesDir, 'scripts.json', serialized);
+      lastSavedMetaHash = computeMetaHash(this.scripts, projectId);
     },
 
     // Persists individual script graph ({id}.json) to OPFS
     async saveScriptToOPFS(script) {
       const opfs = useOPFSActions();
+      const workspaceStore = useWorkspaceStore();
       const { scriptsDir } = await this._getScriptDirectories();
 
-      const cleanScript = JSON.parse(JSON.stringify(toRaw(script)));
+      const raw = toRaw(script);
+      const cleanScript = { ...raw };
       delete cleanScript.projectId;
       delete cleanScript.folderId;
 
       await opfs.writeFileToHandle(scriptsDir, `${script.id}.json`, JSON.stringify(cleanScript, null, 2));
-      await this.syncScriptsMetaToOPFS();
+
+      const nextHash = computeMetaHash(this.scripts, workspaceStore.activeProjectId);
+      if (nextHash !== lastSavedMetaHash) {
+        await this.syncScriptsMetaToOPFS();
+      }
     },
 
     // Flushes active script buffer and persists all scripts to OPFS
     async syncAllScriptsToOPFS() {
+      this.flushActiveScriptSave();
       if (this.activeScript) {
         this.saveActiveScript();
       }
@@ -132,6 +248,7 @@ export const useScriptStore = defineStore('script', {
     },
 
     initScripts(scriptList) {
+      lastSavedMetaHash = null;
       this.scripts = Array.isArray(scriptList)
         ? scriptList.map(s => scriptSchema(s))
         : [];
@@ -188,7 +305,8 @@ export const useScriptStore = defineStore('script', {
     },
 
     setActiveScript(scriptData) {
-      this.activeScript = JSON.parse(JSON.stringify(toRaw(scriptData)));
+      this.flushActiveScriptSave();
+      this.activeScript = clonePlain(scriptData);
       this.selectedNodeId = null; 
       this.selectedNodeIds = [];
       this.selectedEdgeId = null;
@@ -231,7 +349,7 @@ export const useScriptStore = defineStore('script', {
 
     updateEdgeModifier(edgeId, modifierData) {
       if (!this.activeScript) return;
-      const edge = this.activeScript.edges.find(e => e.id === edgeId);
+      const edge = getEdgeFast(this.activeScript, edgeId);
       if (edge) {
         edge.modifier = modifierData ? { ...modifierData } : {};
         this.saveActiveScript();
@@ -267,7 +385,7 @@ export const useScriptStore = defineStore('script', {
         inputs: defaultData.inputs,
         outputs: defaultData.outputs,
         data: {
-          ...(defaultData.data ? JSON.parse(JSON.stringify(defaultData.data)) : {}),
+          ...(defaultData.data ? clonePlain(defaultData.data) : {}),
           ...extraData
         }
       });
@@ -284,9 +402,9 @@ export const useScriptStore = defineStore('script', {
       this.saveActiveScript(); 
     },
 
-    updateNodeInActive(nodeId, updates) {
+    updateNodeInActive(nodeId, updates, options = {}) {
       if (!this.activeScript) return;
-      const node = this.activeScript.nodes.find(n => n.id === nodeId);
+      const node = getNodeFast(this.activeScript, nodeId);
       if (!node) return;
 
       if (updates.data) {
@@ -299,20 +417,25 @@ export const useScriptStore = defineStore('script', {
       }
 
       Object.assign(node, updates);
-      this.saveActiveScript();
+      if (options.deferSave) {
+        this.scheduleSaveActiveScript();
+      } else {
+        this.saveActiveScript();
+      }
     },
 
     // Deletes nodes and connected edges from the active script
     removeNodeFromActive(nodeId) {
       if (!this.activeScript) return;
       const idsToRemove = Array.isArray(nodeId) ? nodeId : [nodeId];
+      const idSet = new Set(idsToRemove);
 
-      this.activeScript.nodes = this.activeScript.nodes.filter(n => !idsToRemove.includes(n.id));
+      this.activeScript.nodes = this.activeScript.nodes.filter(n => !idSet.has(n.id));
       this.activeScript.edges = this.activeScript.edges.filter(edge => 
-        !idsToRemove.includes(edge.source) && !idsToRemove.includes(edge.target)
+        !idSet.has(edge.source) && !idSet.has(edge.target)
       );
-      this.selectedNodeIds = this.selectedNodeIds.filter(id => !idsToRemove.includes(id));
-      if (idsToRemove.includes(this.selectedNodeId)) {
+      this.selectedNodeIds = this.selectedNodeIds.filter(id => !idSet.has(id));
+      if (idSet.has(this.selectedNodeId)) {
         this.selectedNodeId = null;
       }
       this.saveActiveScript();
@@ -321,7 +444,7 @@ export const useScriptStore = defineStore('script', {
     // Adds a dynamic input or output pin to a node
     addNodePort(nodeId, type, portData) {
       if (!this.activeScript) return;
-      const node = this.activeScript.nodes.find(n => n.id === nodeId);
+      const node = getNodeFast(this.activeScript, nodeId);
       if (!node) return;
 
       const { getNodeBlueprint } = useNodeBlueprint();
@@ -368,7 +491,7 @@ export const useScriptStore = defineStore('script', {
     // Removes a dynamic port and detaches connected edges
     removeNodePort(nodeId, type, portId) {
       if (!this.activeScript) return;
-      const node = this.activeScript.nodes.find(n => n.id === nodeId);
+      const node = getNodeFast(this.activeScript, nodeId);
       if (!node) return;
 
       const { getNodeBlueprint } = useNodeBlueprint();
@@ -453,12 +576,37 @@ export const useScriptStore = defineStore('script', {
       }
     },
 
+    scheduleSaveActiveScript(delayMs = 300) {
+      if (!this.activeScript) return;
+      const projectStore = useProjectStore();
+      markScriptDirty(this.activeScript.id);
+      projectStore.markAsDirty();
+
+      if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = setTimeout(() => {
+        saveDebounceTimer = null;
+        this.saveActiveScript();
+      }, delayMs);
+    },
+
+    flushActiveScriptSave() {
+      if (!saveDebounceTimer) return;
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+      this.saveActiveScript();
+    },
+
     // Flushes active script changes into the script list and marks project dirty
     saveActiveScript() {
+      if (saveDebounceTimer) {
+        clearTimeout(saveDebounceTimer);
+        saveDebounceTimer = null;
+      }
       if (!this.activeScript) return;
       const projectStore = useProjectStore();
       
-      const cleanScript = JSON.parse(JSON.stringify(toRaw(this.activeScript)));
+      const cleanScript = clonePlain(this.activeScript);
+      markScriptDirty(cleanScript.id);
       this.updateScriptInList(cleanScript.id, {
         nodes: cleanScript.nodes,
         edges: cleanScript.edges,

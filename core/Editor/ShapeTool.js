@@ -22,10 +22,60 @@ export default class ShapeTool {
         this._isDragging = false;
         this._dragStartLocal = { x: 0, y: 0 };
         this._dragStartPoints = [];
+        this._activeEntity = null;
+        this._activeShapeComp = null;
+        this._activeTool = 'select';
         
         this._isMarquee = false;
         this._marqueeStart = { x: 0, y: 0 };
         this._marqueeEnd = { x: 0, y: 0 };
+    }
+
+    _getPointer() {
+        if (typeof this.input?.getPointer === 'function') {
+            return this.input.getPointer();
+        }
+        const m = this.input?.mouse;
+        return {
+            x: m?.x || 0,
+            y: m?.y || 0,
+            down: Boolean(m?.isDown?.(0)),
+            rightDown: Boolean(m?.isDown?.(2)),
+            isTouch: false
+        };
+    }
+
+    commitDraft() {
+        const editors = this.world?._editors;
+        if (!editors || !this._activeEntity || !this._activeShapeComp) return;
+        this.draft.commitDraftChain(this._activeEntity, this._activeShapeComp, this._activeTool);
+        this.draft.reset(editors, null, null);
+        this.game?.markEditorDirty?.();
+    }
+
+    cancelDraft() {
+        const editors = this.world?._editors;
+        if (!editors) return;
+        this.draft.reset(editors, this._activeShapeComp, this._activeEntity);
+        this.game?.markEditorDirty?.();
+    }
+
+    _cancelActiveInteraction(editors) {
+        if (this._isDragging) {
+            for (let i = 0; i < this._dragStartPoints.length; i++) {
+                const ogPt = this._dragStartPoints[i];
+                if (ogPt.ref) {
+                    ogPt.ref.x = ogPt.x;
+                    ogPt.ref.y = ogPt.y;
+                }
+            }
+            this._isDragging = false;
+            this._dragStartPoints.length = 0;
+        }
+        if (this._isMarquee) {
+            this._isMarquee = false;
+            editors.shapeMarquee = null;
+        }
     }
 
     update() {
@@ -38,6 +88,9 @@ export default class ShapeTool {
 
         const entity = this._findEntity(activeId);
         const shapeComp = entity?.components?.ShapeRenderer;
+        this._activeEntity = entity;
+        this._activeShapeComp = shapeComp || null;
+        this._activeTool = activeTool;
 
         if (activeTab?.type !== 'shape_editor' || !shapeComp) {
             this.draft.reset(editors, shapeComp, entity);
@@ -45,18 +98,29 @@ export default class ShapeTool {
             return;
         }
 
-        if (this.input.mouse.isDown(2)) {
-            this.draft.reset(editors, shapeComp, entity);
-            this._updateInputStates();
-            return;
-        }
+        const ptr = this._getPointer();
 
-        if (activeTool === 'hand' || this.input.keyboard.isDown('Space')) {
+        if (this.input?.isPinching?.()) {
+            this._cancelActiveInteraction(editors);
             if (this.draft.isDrafting()) {
                 this.draft.reset(editors, shapeComp, entity);
             }
-            this._handlePan();
-            this._updateInputStates();
+            this._prevMouseDown = false;
+            return;
+        }
+
+        if (ptr.rightDown || this.input.mouse?.isDown?.(2)) {
+            this.draft.reset(editors, shapeComp, entity);
+            this._updateInputStates(ptr);
+            return;
+        }
+
+        if (activeTool === 'hand' || this.input.keyboard?.isDown?.('Space') || this.game?.cameraController?.panToolActive) {
+            if (this.draft.isDrafting()) {
+                this.draft.reset(editors, shapeComp, entity);
+            }
+            this._handlePan(ptr);
+            this._updateInputStates(ptr);
             return;
         }
 
@@ -69,44 +133,45 @@ export default class ShapeTool {
         editors.shapeHoveredPoint = hoveredPtId;
         editors.shapeSelectedPoints = editors.shapeSelectedPoints || [];
 
-        const isEnterPressed = this.input.keyboard.isDown('Enter') && !this._prevEnterDown;
-        const isEscPressed = this.input.keyboard.isDown('Escape') && !this._prevEscDown;
-        const isMouseDown = this.input.mouse.isDown(0);
+        const isEnterPressed = this.input.keyboard?.isDown?.('Enter') && !this._prevEnterDown;
+        const isEscPressed = this.input.keyboard?.isDown?.('Escape') && !this._prevEscDown;
+        const isMouseDown = Boolean(ptr.down);
         const isMousePressed = isMouseDown && !this._prevMouseDown;
         const isMouseReleased = !isMouseDown && this._prevMouseDown;
 
         if (isEscPressed) {
             this.draft.reset(editors, shapeComp, entity);
-            this._updateInputStates();
+            this._updateInputStates(ptr);
             return;
         }
 
         if (isEnterPressed) {
             this.draft.commitDraftChain(entity, shapeComp, activeTool);
             this.draft.reset(editors, null, null);
-            this._updateInputStates();
+            this._updateInputStates(ptr);
             return;
         }
 
         if (this._isDragging && isMouseDown) {
             const dx = localPos.x - this._dragStartLocal.x;
             const dy = localPos.y - this._dragStartLocal.y;
-            for (const ogPt of this._dragStartPoints) {
-                const el = shapeComp.elements.find(e => e.id === ogPt.id);
-                if (el) {
-                    el.x = ogPt.x + dx;
-                    el.y = ogPt.y + dy;
+            for (let i = 0; i < this._dragStartPoints.length; i++) {
+                const ogPt = this._dragStartPoints[i];
+                if (ogPt.ref) {
+                    ogPt.ref.x = ogPt.x + dx;
+                    ogPt.ref.y = ogPt.y + dy;
                 }
             }
-            ShapeOperations.notifyUpdate(entity);
-            this._updateInputStates();
+            entity.isDirty = true;
+            this.game?.markEditorDirty?.();
+            this._updateInputStates(ptr);
             return;
         }
 
         if (this._isMarquee && isMouseDown) {
-            this._marqueeEnd = { ...localPos };
+            this._marqueeEnd = { x: localPos.x, y: localPos.y };
             editors.shapeMarquee = { start: this._marqueeStart, end: this._marqueeEnd };
-            this._updateInputStates();
+            this._updateInputStates(ptr);
             return;
         }
 
@@ -114,6 +179,7 @@ export default class ShapeTool {
             if (this._isDragging) {
                 ShapeMath.recalculateEntityBounds(entity, shapeComp, this.draft.isDrafting());
                 ShapeOperations.notifyUpdate(entity);
+                this._dragStartPoints.length = 0;
             }
             this._isDragging = false;
             
@@ -136,7 +202,7 @@ export default class ShapeTool {
         }
 
         this.draft.updateGhostPreview(activeTool, localPos, editors);
-        this._updateInputStates();
+        this._updateInputStates(ptr);
     }
 
     _handleToolClick(entity, shapeComp, activeTool, localPos, hitId, editors) {
@@ -153,10 +219,14 @@ export default class ShapeTool {
                     this._isDragging = true;
                     this._dragStartLocal = { ...localPos };
                     
-                    this._dragStartPoints = editors.shapeSelectedPoints
-                        .map(id => shapeComp.elements.find(el => el.id === id))
-                        .filter(Boolean)
-                        .map(e => ({ id: e.id, x: Number(e.x), y: Number(e.y) }));
+                    this._dragStartPoints = [];
+                    const selectedSet = new Set(editors.shapeSelectedPoints);
+                    for (let i = 0; i < shapeComp.elements.length; i++) {
+                        const el = shapeComp.elements[i];
+                        if (selectedSet.has(el.id)) {
+                            this._dragStartPoints.push({ ref: el, id: el.id, x: Number(el.x), y: Number(el.y) });
+                        }
+                    }
                 }
             } else {
                 this._isMarquee = true;
@@ -222,30 +292,37 @@ export default class ShapeTool {
         }
     }
 
-    _handlePan() {
-        if (this.input.mouse.isDown(0)) {
+    _handlePan(ptr = null) {
+        const p = ptr || this._getPointer();
+        if (p.down) {
             if (!this._isPanning) {
                 this._isPanning = true;
-                this._lastPanPos = { x: this.input.mouse.x, y: this.input.mouse.y };
+                this._lastPanPos = { x: p.x, y: p.y };
             } else {
-                const dx = this.input.mouse.x - this._lastPanPos.x;
-                const dy = this.input.mouse.y - this._lastPanPos.y;
+                const dx = p.x - this._lastPanPos.x;
+                const dy = p.y - this._lastPanPos.y;
                 this.camera.x -= dx / this.camera.scale;
                 this.camera.y -= dy / this.camera.scale;
-                this._lastPanPos = { x: this.input.mouse.x, y: this.input.mouse.y };
+                this._lastPanPos = { x: p.x, y: p.y };
             }
         } else {
             this._isPanning = false;
         }
     }
 
-    _updateInputStates() {
-        this._prevMouseDown = this.input.mouse.isDown(0);
-        this._prevEnterDown = this.input.keyboard.isDown('Enter');
-        this._prevEscDown = this.input.keyboard.isDown('Escape');
+    _updateInputStates(ptr = null) {
+        const p = ptr || this._getPointer();
+        this._prevMouseDown = Boolean(p.down);
+        this._prevEnterDown = Boolean(this.input.keyboard?.isDown?.('Enter'));
+        this._prevEscDown = Boolean(this.input.keyboard?.isDown?.('Escape'));
     }
 
     _findEntity(activeId) {
+        if (!activeId) return null;
+        if (typeof this.world?.getEntityById === 'function') {
+            const indexed = this.world.getEntityById(activeId);
+            if (indexed) return indexed;
+        }
         const allLayers = [...(this.world.layersWorld || []), ...(this.world.layersUI || [])];
         for (const layer of allLayers) {
             if (!layer.entities) continue;

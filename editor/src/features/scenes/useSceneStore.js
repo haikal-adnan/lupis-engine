@@ -1,8 +1,62 @@
 // Scene management, layers, entity hierarchies, components, and viewport selections.
 
 import { defineStore } from 'pinia';
+import { markRaw } from 'vue';
 import { useProjectStore } from '@projects/projects.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
+
+const sceneEntityIndexCache = new WeakMap();
+
+const rebuildEntityIndex = (scene) => {
+  const map = new Map();
+  const entities = scene.entities || [];
+  for (let i = 0; i < entities.length; i++) {
+    const ent = entities[i];
+    if (ent && ent.id !== undefined && ent.id !== null) {
+      map.set(String(ent.id), ent);
+    }
+  }
+  const entry = { map, count: entities.length, entitiesRef: entities };
+  sceneEntityIndexCache.set(scene, entry);
+  return entry;
+};
+
+const findEntityFast = (scene, entityId) => {
+  if (!scene?.entities) return null;
+  const sid = String(entityId);
+  let entry = sceneEntityIndexCache.get(scene);
+  if (!entry || entry.count !== scene.entities.length || entry.entitiesRef !== scene.entities) {
+    entry = rebuildEntityIndex(scene);
+  }
+  let entity = entry.map.get(sid);
+  if (!entity) {
+    entry = rebuildEntityIndex(scene);
+    entity = entry.map.get(sid) || null;
+  }
+  return entity;
+};
+
+const markHeavySceneDataRaw = (scenes) => {
+  if (!Array.isArray(scenes)) return scenes;
+  for (let i = 0; i < scenes.length; i++) {
+    const entities = scenes[i]?.entities;
+    if (!Array.isArray(entities)) continue;
+    for (let j = 0; j < entities.length; j++) {
+      const tilemap = entities[j]?.components?.Tilemap;
+      if (!tilemap) continue;
+      if (tilemap.data && typeof tilemap.data === 'object') {
+        tilemap.data = markRaw(tilemap.data);
+      }
+      if (tilemap._placedTiles && typeof tilemap._placedTiles === 'object') {
+        tilemap._placedTiles = markRaw(tilemap._placedTiles);
+      }
+      if (tilemap._chunks && typeof tilemap._chunks === 'object') {
+        tilemap._chunks = markRaw(tilemap._chunks);
+      }
+    }
+  }
+  return scenes;
+};
 
 export const useSceneStore = defineStore('scene', {
   state: () => ({
@@ -43,7 +97,7 @@ export const useSceneStore = defineStore('scene', {
   actions: {
     // Initializes scenes and activates initial scene from project settings
     initScenes(sceneList, initialSceneId = null) {
-      this.scenes = Array.isArray(sceneList) ? sceneList : [];
+      this.scenes = Array.isArray(sceneList) ? markHeavySceneDataRaw(sceneList) : [];
       if (this.scenes.length > 0) {
         const projectStore = useProjectStore();
         let targetId = initialSceneId;
@@ -93,6 +147,10 @@ export const useSceneStore = defineStore('scene', {
       this.selectedEntityIds = [];
     },
 
+    getEntityById(entityId) {
+      return findEntityFast(this.activeScene, entityId);
+    },
+
     setActiveScene(sceneId) {
       const scene = this.scenes.find(s => s.id === sceneId);
       if (scene) {
@@ -103,9 +161,9 @@ export const useSceneStore = defineStore('scene', {
 
     patchComponent(entityId, componentName, updates) {
       const scene = this.activeScene;
-      if (!scene) return;
+      if (!scene) return false;
       
-      const entity = scene.entities.find(e => String(e.id) === String(entityId));
+      const entity = findEntityFast(scene, entityId);
       if (entity?.components?.[componentName]) {
         Object.assign(entity.components[componentName], updates);
         const workspaceStore = useWorkspaceStore();
@@ -113,16 +171,18 @@ export const useSceneStore = defineStore('scene', {
         if (!workspaceStore.isLoading && !workspaceStore.isSaving && projectStore.isProjectLoaded) {
           projectStore.markAsDirty();
         }
+        return true;
       }
+      return false;
     },
 
     // Synchronizes component updates emitted by the runtime engine
     syncComponentFromEngine(entityId, componentName, data) {
       const scene = this.activeScene;
-      if (!scene) return;
+      if (!scene) return false;
       
-      const entity = scene.entities.find(e => String(e.id) === String(entityId));
-      if (!entity) return;
+      const entity = findEntityFast(scene, entityId);
+      if (!entity) return false;
 
       if (!entity.components[componentName]) {
         entity.components[componentName] = {};
@@ -138,33 +198,36 @@ export const useSceneStore = defineStore('scene', {
       if (!workspaceStore.isLoading && !workspaceStore.isSaving && projectStore.isProjectLoaded) {
         projectStore.markAsDirty();
       }
+      return true;
     },
 
     // Fast transform synchronization for gizmo drags and physics ticks
     syncTransformFromEngine(entityId, transformData) {
       const scene = this.activeScene;
-      if (!scene) return;
+      if (!scene || !transformData) return false;
       
-      const entity = scene.entities.find(e => String(e.id) === String(entityId));
-      if (!entity) return;
+      const entity = findEntityFast(scene, entityId);
+      if (!entity) return false;
 
-      if (entity.components?.Transform) {
-        entity.components.Transform = {
-          ...entity.components.Transform,
-          ...transformData
-        };
-      } else if (entity.components?.UITransform) {
-        entity.components.UITransform = {
-          ...entity.components.UITransform,
-          ...transformData 
-        };
+      const target = entity.components?.Transform || entity.components?.UITransform;
+      if (!target) return false;
+
+      let changed = false;
+      for (const key of Object.keys(transformData)) {
+        if (target[key] !== transformData[key]) {
+          target[key] = transformData[key];
+          changed = true;
+        }
       }
+
+      if (!changed) return false;
 
       const workspaceStore = useWorkspaceStore();
       const projectStore = useProjectStore();
       if (!workspaceStore.isLoading && !workspaceStore.isSaving && projectStore.isProjectLoaded) {
         projectStore.markAsDirty();
       }
+      return true;
     }
   }
 });

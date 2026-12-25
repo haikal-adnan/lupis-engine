@@ -89,6 +89,23 @@ export function useTilemapNavigation() {
     isPanning.value = false;
   };
 
+  const applyPinch = (midClientX, midClientY, lastMidX, lastMidY, nextScale) => {
+    if (!viewportRef.value) return;
+    const rect = viewportRef.value.getBoundingClientRect();
+    const clampedScale = Math.max(0.25, Math.min(10, nextScale));
+    const oldScale = viewScale.value;
+    const localX = midClientX - rect.left;
+    const localY = midClientY - rect.top;
+    const worldX = (localX - viewX.value) / oldScale;
+    const worldY = (localY - viewY.value) / oldScale;
+    const dx = midClientX - lastMidX;
+    const dy = midClientY - lastMidY;
+
+    viewScale.value = clampedScale;
+    viewX.value = (localX - (worldX * clampedScale)) + dx;
+    viewY.value = (localY - (worldY * clampedScale)) + dy;
+  };
+
   const containerStyle = computed(() => ({
     transform: `translate(${Math.floor(viewX.value)}px, ${Math.floor(viewY.value)}px) scale(${viewScale.value})`
   }));
@@ -105,6 +122,7 @@ export function useTilemapNavigation() {
     getGridPos,
     startPan,
     updatePan,
-    endPan
+    endPan,
+    applyPinch
   };
 }

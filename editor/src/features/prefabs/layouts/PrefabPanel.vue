@@ -84,6 +84,18 @@
         </button>
       </div>
 
+      <IconButton
+        data-testid="prefab-more-btn"
+        ghost
+        :disabled="!selectedItem"
+        tooltip="More actions"
+        title="More actions"
+        aria-label="More actions"
+        @click.stop="openSelectedMenu"
+      >
+        <MoreVertical class="w-4 h-4" />
+      </IconButton>
+
       <BaseSearchInput 
         v-model="searchQuery" 
         placeholder="Search prefabs..." 
@@ -161,8 +173,8 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { LayoutGrid, List, Box, ChevronRight } from 'lucide-vue-next';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { LayoutGrid, List, Box, ChevronRight, MoreVertical } from 'lucide-vue-next';
 
 import {
   BaseSearchInput,
@@ -217,6 +229,19 @@ const {
 } = usePrefabMenu(selectedId, activeTab, prefabLogic);
 
 const dragOverBreadcrumb = ref(null);
+
+const selectedItem = computed(() => {
+  if (!selectedId.value) return null;
+  const folder = visibleFolders.value.find(f => f.id === selectedId.value);
+  if (folder) return { ...folder, type: 'folder', isFolder: true };
+  return visiblePrefabs.value.find(p => p.id === selectedId.value) || null;
+});
+
+const openSelectedMenu = (e) => {
+  if (!selectedItem.value) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  handleContextMenu({ clientX: rect.left, clientY: rect.bottom }, selectedItem.value);
+};
 
 const handleBreadcrumbDrop = (e, targetFolderId) => {
   dragOverBreadcrumb.value = null;

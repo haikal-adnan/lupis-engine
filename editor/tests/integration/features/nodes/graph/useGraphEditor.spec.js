@@ -226,7 +226,8 @@ describe('Graph Editor Integration', () => {
         altKey: false
       })
 
-      // Assert
+      // Assert: local camera updates on wheel and commits to Pinia after commitCamera / idle delay
+      graphEditor.commitCamera()
       expect(scriptStore.camera.scale).toBeGreaterThan(1.0)
     })
   })

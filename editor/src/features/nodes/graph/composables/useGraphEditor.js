@@ -1,6 +1,6 @@
 // Canvas viewport interactions, camera pan/zoom, wire connections, and marquee selection.
 
-import { ref, shallowReactive, computed, nextTick } from 'vue'
+import { ref, shallowRef, shallowReactive, computed, watch } from 'vue'
 import { useScriptStore } from '@scripts/scripts.js'
 import { useProjectStore } from '@projects/projects.js'
 import { storeToRefs } from 'pinia'
@@ -50,10 +50,19 @@ const MAX_ZOOM = 5.0
 const ZOOM_SPEED = 0.1
 const SNAP_THRESHOLD = 20
 
-let cachedRect = null
-
 export function useGraphEditor() {
   const panelRef = ref(null)
+  let cachedRect = null
+  let visibleNodesProvider = null
+  let cameraRafId = null
+  let wheelCommitTimer = null
+  let cameraDirty = false
+  let cameraVisualListener = null
+  let lastCullCam = { x: 0, y: 0, scale: 1 }
+
+  const CULL_RECOMPUTE_DIST = 200
+  const CULL_RECOMPUTE_SCALE_RATIO = 0.1
+
   const store = useScriptStore()
   const projectStore = useProjectStore()
   const { showPop } = usePopAlert()
@@ -62,10 +71,184 @@ export function useGraphEditor() {
   const { addNodeToCanvas } = useVariableLogic()
   const { addToRecent } = useNodePreferences()
 
-  const { activeScript, selectedNodeId, selectedNodeIds, selectedEdgeId, camera } = storeToRefs(store)
+  const { activeScript, selectedNodeId, selectedNodeIds, selectedEdgeId, camera: storeCamera } = storeToRefs(store)
+
+  // Local camera state for jitter-free pan/pinch/wheel without writing Pinia or re-rendering Vue every frame
+  const localCamera = {
+    x: storeCamera.value?.x || 0,
+    y: storeCamera.value?.y || 0,
+    scale: storeCamera.value?.scale || 1
+  }
+  lastCullCam = { x: localCamera.x, y: localCamera.y, scale: localCamera.scale }
+  const camera = shallowRef({ x: localCamera.x, y: localCamera.y, scale: localCamera.scale })
+
+  const setCameraVisualListener = (fn) => {
+    cameraVisualListener = typeof fn === 'function' ? fn : null
+  }
+
+  const shouldSyncCullCamera = () => {
+    const scaleRatio = Math.abs(localCamera.scale - lastCullCam.scale) / Math.max(0.05, lastCullCam.scale)
+    if (scaleRatio >= CULL_RECOMPUTE_SCALE_RATIO) return true
+    const dx = Math.abs(localCamera.x - lastCullCam.x)
+    const dy = Math.abs(localCamera.y - lastCullCam.y)
+    return dx >= CULL_RECOMPUTE_DIST || dy >= CULL_RECOMPUTE_DIST
+  }
+
+  const syncReactiveCamera = (force = false) => {
+    if (!force && !shouldSyncCullCamera()) return
+    lastCullCam.x = localCamera.x
+    lastCullCam.y = localCamera.y
+    lastCullCam.scale = localCamera.scale
+    camera.value = { x: localCamera.x, y: localCamera.y, scale: localCamera.scale }
+  }
+
+  const syncCameraFromStore = (cam) => {
+    if (!cam || cameraDirty) return
+    if (localCamera.x === cam.x && localCamera.y === cam.y && localCamera.scale === cam.scale) return
+    localCamera.x = cam.x
+    localCamera.y = cam.y
+    localCamera.scale = cam.scale
+    lastCullCam.x = cam.x
+    lastCullCam.y = cam.y
+    lastCullCam.scale = cam.scale
+    camera.value = { x: cam.x, y: cam.y, scale: cam.scale }
+    if (cameraVisualListener) cameraVisualListener(localCamera)
+  }
+
+  watch(storeCamera, syncCameraFromStore, { flush: 'sync' })
+  watch(() => activeScript.value?.id, () => {
+    if (wheelCommitTimer) {
+      clearTimeout(wheelCommitTimer)
+      wheelCommitTimer = null
+    }
+    if (cameraRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(cameraRafId)
+      cameraRafId = null
+    }
+    cameraDirty = false
+    syncCameraFromStore(storeCamera.value)
+  }, { flush: 'sync' })
+
+  const flushVisualCamera = () => {
+    if (cameraVisualListener) {
+      cameraVisualListener(localCamera)
+      syncReactiveCamera(false)
+    } else {
+      syncReactiveCamera(true)
+    }
+  }
+
+  const scheduleCameraFlush = () => {
+    if (typeof requestAnimationFrame !== 'function') {
+      flushVisualCamera()
+      return
+    }
+    if (cameraRafId !== null) return
+    cameraRafId = requestAnimationFrame(() => {
+      cameraRafId = null
+      flushVisualCamera()
+    })
+  }
+
+  const setLocalCamera = (updates) => {
+    if (updates.x !== undefined) localCamera.x = updates.x
+    if (updates.y !== undefined) localCamera.y = updates.y
+    if (updates.scale !== undefined) localCamera.scale = updates.scale
+    cameraDirty = true
+    scheduleCameraFlush()
+  }
+
+  const commitCamera = () => {
+    if (wheelCommitTimer) {
+      clearTimeout(wheelCommitTimer)
+      wheelCommitTimer = null
+    }
+    if (cameraRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(cameraRafId)
+      cameraRafId = null
+    }
+    if (!cameraDirty) return
+    cameraDirty = false
+    const snapshot = { x: localCamera.x, y: localCamera.y, scale: localCamera.scale }
+    lastCullCam = { x: snapshot.x, y: snapshot.y, scale: snapshot.scale }
+    if (cameraVisualListener) cameraVisualListener(localCamera)
+    camera.value = snapshot
+    store.updateCamera(snapshot)
+  }
+
+  const updateCachedRect = (rect) => {
+    if (rect) cachedRect = rect
+  }
+
+  const getCachedRect = () => {
+    if (!cachedRect && panelRef.value) {
+      cachedRect = panelRef.value.getBoundingClientRect()
+    }
+    return cachedRect
+  }
+
+  const setVisibleNodesProvider = (fn) => {
+    visibleNodesProvider = typeof fn === 'function' ? fn : null
+  }
 
   const nodes = computed(() => activeScript.value?.nodes || [])
   const edges = computed(() => activeScript.value?.edges || [])
+  const nodeMap = computed(() => {
+    const map = new Map()
+    const list = nodes.value
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i]
+      if (n?.id) map.set(n.id, n)
+    }
+    return map
+  })
+
+  const selectedNodeIdSet = computed(() => {
+    const set = new Set()
+    const list = selectedNodeIds.value
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        set.add(list[i])
+      }
+    }
+    return set
+  })
+
+  const connectedInputPortSet = computed(() => {
+    if (store.connectedInputPortSet) return store.connectedInputPortSet
+    const set = new Set()
+    const list = edges.value
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i]
+      if (e?.target && e?.targetHandle) set.add(`${e.target}:${e.targetHandle}`)
+    }
+    return set
+  })
+
+  const variableNameMap = computed(() => {
+    const map = new Map()
+    const locals = activeScript.value?.localVariables
+    if (locals) {
+      for (let i = 0; i < locals.length; i++) {
+        const v = locals[i]
+        if (v?.id) map.set(v.id, v.name || 'var')
+      }
+    }
+    const globals = projectStore.activeProject?.globalVariables
+    if (globals) {
+      for (let i = 0; i < globals.length; i++) {
+        const v = globals[i]
+        if (v?.id && !map.has(v.id)) map.set(v.id, v.name || 'var')
+      }
+    }
+    return map
+  })
+
+  const cleanupGraphEditor = () => {
+    commitCamera()
+    visibleNodesProvider = null
+    cameraVisualListener = null
+  }
 
   const interaction = shallowReactive({
     mode: null, 
@@ -92,19 +275,19 @@ export function useGraphEditor() {
 
   // Calculates viewport center coordinates in graph space
   const getCenterPos = () => {
-    if (!panelRef.value) {
+    const rect = getCachedRect()
+    if (!rect) {
       return {
-        x: snap((400 - camera.value.x) / camera.value.scale),
-        y: snap((300 - camera.value.y) / camera.value.scale)
+        x: snap((400 - localCamera.x) / localCamera.scale),
+        y: snap((300 - localCamera.y) / localCamera.scale)
       }
     }
-    const rect = panelRef.value.getBoundingClientRect()
     const centerX = rect.width / 2
     const centerY = rect.height / 2
 
     return {
-      x: snap((centerX - camera.value.x) / camera.value.scale),
-      y: snap((centerY - camera.value.y) / camera.value.scale)
+      x: snap((centerX - localCamera.x) / localCamera.scale),
+      y: snap((centerY - localCamera.y) / localCamera.scale)
     }
   }
 
@@ -191,11 +374,10 @@ export function useGraphEditor() {
 
   // Converts mouse client coordinates to graph world coordinates
   const getClientPos = (e) => {
-    if (!cachedRect && panelRef.value) cachedRect = panelRef.value.getBoundingClientRect()
-    const r = cachedRect || { left: 0, top: 0 }
+    const r = getCachedRect() || { left: 0, top: 0 }
     return {
-      x: (e.clientX - r.left - camera.value.x) / camera.value.scale,
-      y: (e.clientY - r.top - camera.value.y) / camera.value.scale
+      x: (e.clientX - r.left - localCamera.x) / localCamera.scale,
+      y: (e.clientY - r.top - localCamera.y) / localCamera.scale
     }
   }
 
@@ -221,13 +403,13 @@ export function useGraphEditor() {
 
   // Computes graph space coordinates of a node pin handle
   const getPortPos = (nodeId, portId, type = null) => {
-    let node = nodes.value.find(n => n.id === nodeId)
+    const node = nodeMap.value.get(nodeId)
     if (!node) return { x: 0, y: 0 }
 
     let nodeX = node.position.x
     let nodeY = node.position.y
     
-    if (interaction.mode === 'drag' && selectedNodeIds.value.includes(nodeId)) {
+    if (interaction.mode === 'drag' && selectedNodeIdSet.value.has(nodeId)) {
       nodeX += interaction.dragDelta.x
       nodeY += interaction.dragDelta.y
     }
@@ -261,8 +443,7 @@ export function useGraphEditor() {
     e.preventDefault()
     if (e.stopPropagation) e.stopPropagation()
     
-    cachedRect = panelRef.value?.getBoundingClientRect()
-    const node = nodes.value.find(n => n.id === nodeId)
+    const node = nodeMap.value.get(nodeId)
     if (!node) return
 
     const portList = type === 'output' ? node.outputs : node.inputs
@@ -322,12 +503,11 @@ export function useGraphEditor() {
     if (isModifier) {
       store.toggleNodeSelection(node.id)
     } else {
-      if (!selectedNodeIds.value.includes(node.id)) {
+      if (!selectedNodeIdSet.value.has(node.id)) {
         store.setSelectedNode(node.id)
       }
     }
 
-    cachedRect = panelRef.value?.getBoundingClientRect()
     interaction.mode = 'drag'
     interaction.activeId = node.id
     
@@ -338,21 +518,21 @@ export function useGraphEditor() {
     interaction.dragOffset = { x: node.position.x - world.x, y: node.position.y - world.y }
 
     const initialPositions = {}
-    nodes.value.forEach(n => {
-      if (selectedNodeIds.value.includes(n.id)) {
-        initialPositions[n.id] = { ...n.position }
-      }
+    const selSet = selectedNodeIdSet.value
+    const map = nodeMap.value
+    selSet.forEach((id) => {
+      const n = map.get(id)
+      if (n) initialPositions[id] = { x: n.position.x, y: n.position.y }
     })
     interaction.initialNodePositions = initialPositions
   }
 
   // Handles background mouse down to initiate panning or marquee selection
-  const onCanvasMouseDown = (e) => {
+  const onCanvasMouseDown = (e, options = {}) => {
     if (e.button === 0) {
-      const isCtrlPressed = e.ctrlKey || e.metaKey
-      cachedRect = panelRef.value?.getBoundingClientRect()
+      const useMarquee = Boolean(options.forceMarquee || e.ctrlKey || e.metaKey)
       
-      if (isCtrlPressed) {
+      if (useMarquee) {
         const world = getClientPos(e)
         
         if (!e.shiftKey) {
@@ -369,7 +549,7 @@ export function useGraphEditor() {
 
         interaction.mode = 'pan'
         interaction.startMouse = { x: e.clientX, y: e.clientY }
-        interaction.startCam = { x: camera.value.x, y: camera.value.y }
+        interaction.startCam = { x: localCamera.x, y: localCamera.y }
       }
     }
   }
@@ -416,14 +596,13 @@ export function useGraphEditor() {
         const edge = interaction.potentialEdge
         
         if (edge) {
-          const node = nodes.value.find(n => n.id === edge.source)
+          const node = nodeMap.value.get(edge.source)
           const port = node?.outputs?.find(p => p.id === edge.sourceHandle)
           const dataType = port ? (port.dataType || 'any') : 'any'
 
           scriptHistory.recordRemoveEdge(edge)
           store.removeEdgeFromActive(edge.id)
 
-          cachedRect = panelRef.value?.getBoundingClientRect()
           interaction.mode = 'connect'
           interaction.activeId = edge.source
           interaction.activeHandle = edge.sourceHandle
@@ -441,7 +620,7 @@ export function useGraphEditor() {
     }
 
     if (interaction.mode === 'pan') {
-      store.updateCamera({
+      setLocalCamera({
         x: interaction.startCam.x + (e.clientX - interaction.startMouse.x),
         y: interaction.startCam.y + (e.clientY - interaction.startMouse.y)
       })
@@ -458,12 +637,23 @@ export function useGraphEditor() {
       let snapPos = mousePos
 
       const targetType = interaction.activeType === 'output' ? 'input' : 'output'
+      const candidateNodes = visibleNodesProvider ? visibleNodesProvider() : nodes.value
+      const pad = SNAP_THRESHOLD + 8
 
-      for (const node of nodes.value) {
-        if (node.id === interaction.activeId) continue 
+      for (let i = 0; i < candidateNodes.length; i++) {
+        const node = candidateNodes[i]
+        if (node.id === interaction.activeId) continue
+        // Fast bounding-box pre-reject around pointer position
+        const nx = node.position?.x || 0
+        const ny = node.position?.y || 0
+        if (mousePos.x < nx - pad || mousePos.x > nx + NODE_WIDTH + pad) continue
+        const nh = getNodeHeight(node)
+        if (mousePos.y < ny - pad || mousePos.y > ny + nh + pad) continue
+
         const targetPorts = targetType === 'input' ? (node.inputs || []) : (node.outputs || [])
 
-        for (const port of targetPorts) {
+        for (let j = 0; j < targetPorts.length; j++) {
+          const port = targetPorts[j]
           if (port.enabled === false) continue
           const portPos = getPortPos(node.id, port.id, targetType)
           const dist = Math.hypot(portPos.x - mousePos.x, portPos.y - mousePos.y)
@@ -502,10 +692,10 @@ export function useGraphEditor() {
             const newPos = { x: initPos.x + dx, y: initPos.y + dy }
             movedNodes.push({ id, oldPos: { ...initPos }, newPos })
 
-            store.updateNodeInActive(id, { position: newPos })
+            store.updateNodeInActive(id, { position: newPos }, { deferSave: true })
           }
         })
-        store.saveActiveScript()
+        store.scheduleSaveActiveScript ? store.scheduleSaveActiveScript(250) : store.saveActiveScript()
 
         scriptHistory.recordMoveNodes(movedNodes)
       }
@@ -560,6 +750,10 @@ export function useGraphEditor() {
       }
     }
 
+    if (interaction.mode === 'pan') {
+      commitCamera()
+    }
+
     interaction.mode = null
     interaction.activeId = null
     interaction.activeHandle = null
@@ -568,72 +762,93 @@ export function useGraphEditor() {
     interaction.candidate = null
     interaction.tempParams = null
     interaction.potentialEdge = null
-    cachedRect = null 
   }
 
-  // Checks if a node is related to current selection for canvas dimming
-  const isRelated = (targetId) => {
-    if (interaction.mode === 'connect' || interaction.mode === 'drag') return true
+  // O(1) lookup set of node and edge IDs connected to the current selection (null = no dimming)
+  const relatedIdSet = computed(() => {
+    if (interaction.mode === 'connect' || interaction.mode === 'drag') return null
 
-    const selectedCount = selectedNodeIds.value.length
-
+    const selSet = selectedNodeIdSet.value
+    const selectedCount = selSet.size
     if (selectedCount >= 2) {
-      return selectedNodeIds.value.includes(targetId)
+      return selSet
     }
 
     const subjectId = selectedCount === 1 ? selectedNodeIds.value[0] : selectedNodeId.value
-    if (!subjectId) return true
-    if (subjectId === targetId) return true
+    if (!subjectId) return null
 
-    const connectedEdge = edges.value.find(e => 
-      (e.source === subjectId && e.target === targetId) || 
-      (e.target === subjectId && e.source === targetId) ||
-      (e.id === targetId && (e.source === subjectId || e.target === subjectId))
-    )
-    return !!connectedEdge
+    const set = new Set([subjectId])
+    const list = edges.value
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i]
+      if (e.source === subjectId) {
+        set.add(e.id)
+        set.add(e.target)
+      } else if (e.target === subjectId) {
+        set.add(e.id)
+        set.add(e.source)
+      }
+    }
+    return set
+  })
+
+  // Checks if a node or edge is related to current selection for canvas dimming
+  const isRelated = (targetId) => {
+    const set = relatedIdSet.value
+    if (!set) return true
+    return set.has(targetId)
   }
 
   // Handles mouse wheel events for zoom and axis scrolling
   const handleWheel = (e) => {
     if (e.ctrlKey) e.preventDefault()
     if (!panelRef.value) return
-    if (!cachedRect) cachedRect = panelRef.value.getBoundingClientRect()
-    const rect = cachedRect
+    const rect = getCachedRect()
+    if (!rect) return
+
+    const scheduleWheelCommit = () => {
+      if (wheelCommitTimer) clearTimeout(wheelCommitTimer)
+      wheelCommitTimer = setTimeout(() => {
+        wheelCommitTimer = null
+        commitCamera()
+      }, 120)
+    }
     
     if (e.shiftKey) { 
-      store.updateCamera({ y: camera.value.y - (e.deltaY / camera.value.scale) }) 
+      setLocalCamera({ y: localCamera.y - (e.deltaY / localCamera.scale) })
+      scheduleWheelCommit()
       return 
     }
     if (e.altKey) { 
-      store.updateCamera({ x: camera.value.x - (e.deltaY / camera.value.scale) }) 
+      setLocalCamera({ x: localCamera.x - (e.deltaY / localCamera.scale) })
+      scheduleWheelCommit()
       return 
     }
 
     const mouseX = e.clientX - rect.left
     const mouseY = e.clientY - rect.top
     const delta = e.deltaY < 0 ? 1 : -1
-    const oldScale = camera.value.scale
+    const oldScale = localCamera.scale
     let newScale = oldScale * (1 + (delta * ZOOM_SPEED))
     newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newScale))
     
     if (newScale === oldScale) return 
     
-    const worldX = (mouseX - camera.value.x) / oldScale
-    const worldY = (mouseY - camera.value.y) / oldScale
+    const worldX = (mouseX - localCamera.x) / oldScale
+    const worldY = (mouseY - localCamera.y) / oldScale
     
-    store.updateCamera({
+    setLocalCamera({
       scale: newScale,
       x: mouseX - (worldX * newScale),
       y: mouseY - (worldY * newScale)
     })
-    
-    nextTick(() => { cachedRect = panelRef.value?.getBoundingClientRect() })
+    scheduleWheelCommit()
   }
 
   const startPan = (e) => {
     interaction.mode = 'pan'
     interaction.startMouse = { x: e.clientX, y: e.clientY }
-    interaction.startCam = { x: camera.value.x, y: camera.value.y }
+    interaction.startCam = { x: localCamera.x, y: localCamera.y }
   }
 
   // Generates SVG cubic bezier path string between two port coordinates
@@ -657,10 +872,7 @@ export function useGraphEditor() {
 
   const resolveVariableName = (varId) => {
     if (!varId) return '?'
-    const locals = activeScript.value?.localVariables || []
-    const globals = projectStore.activeProject?.globalVariables || []
-    const found = [...locals, ...globals].find(v => v.id === varId)
-    return found?.name || 'var'
+    return variableNameMap.value.get(varId) || 'var'
   }
 
   const getModifierBadgeText = (modifier) => {
@@ -723,11 +935,102 @@ export function useGraphEditor() {
     }
   }
 
+  const fitView = () => {
+    if (wheelCommitTimer) {
+      clearTimeout(wheelCommitTimer)
+      wheelCommitTimer = null
+    }
+    if (cameraRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(cameraRafId)
+      cameraRafId = null
+    }
+    cameraDirty = false
+    const list = nodes.value || []
+    if (!list.length) {
+      store.updateCamera({ x: 0, y: 0, scale: 1 })
+      return
+    }
+    const rect = getCachedRect() || { width: 800, height: 600 }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const n of list) {
+      const px = Number(n.position?.x) || 0
+      const py = Number(n.position?.y) || 0
+      minX = Math.min(minX, px)
+      minY = Math.min(minY, py)
+      maxX = Math.max(maxX, px + NODE_WIDTH)
+      maxY = Math.max(maxY, py + 120)
+    }
+    const boundsW = Math.max(100, maxX - minX)
+    const boundsH = Math.max(100, maxY - minY)
+    const scaleX = (rect.width * 0.85) / boundsW
+    const scaleY = (rect.height * 0.85) / boundsH
+    const nextScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min(scaleX, scaleY)))
+    const centerX = (minX + maxX) * 0.5
+    const centerY = (minY + maxY) * 0.5
+    store.updateCamera({
+      scale: nextScale,
+      x: rect.width * 0.5 - centerX * nextScale,
+      y: rect.height * 0.5 - centerY * nextScale
+    })
+  }
+
+  const connectPorts = (aNodeId, aPortId, aDirection, bNodeId, bPortId, bDirection) => {
+    if (!aNodeId || !bNodeId || aNodeId === bNodeId) return false
+    if (aDirection === bDirection) return false
+
+    const sourceNodeId = aDirection === 'output' ? aNodeId : bNodeId
+    const sourcePortId = aDirection === 'output' ? aPortId : bPortId
+    const targetNodeId = aDirection === 'output' ? bNodeId : aNodeId
+    const targetPortId = aDirection === 'output' ? bPortId : aPortId
+
+    const srcNode = nodeMap.value.get(sourceNodeId)
+    const tgtNode = nodeMap.value.get(targetNodeId)
+    const srcPort = srcNode?.outputs?.find(p => p.id === sourcePortId)
+    const tgtPort = tgtNode?.inputs?.find(p => p.id === targetPortId)
+    if (!srcPort || !tgtPort) return false
+
+    if (!isTypeCompatible(srcPort.dataType, tgtPort.dataType)) {
+      showPop({
+        title: 'Incompatible Port',
+        message: `Cannot connect ${srcPort.dataType || 'any'} to ${tgtPort.dataType || 'any'}.`,
+        type: 'warning'
+      })
+      return false
+    }
+
+    let replacedEdge = null
+    const existingEdges = edges.value.filter(e =>
+      e.target === targetNodeId && e.targetHandle === targetPortId
+    )
+    if (existingEdges.length > 0) {
+      replacedEdge = existingEdges[existingEdges.length - 1]
+      existingEdges.forEach(existingEdge => store.removeEdgeFromActive(existingEdge.id))
+    }
+
+    const newEdgePayload = {
+      id: `e_${GenerateUUID()}`,
+      source: sourceNodeId,
+      sourceHandle: sourcePortId,
+      target: targetNodeId,
+      targetHandle: targetPortId
+    }
+    store.addEdgeToActive(newEdgePayload)
+    store.setSelectedEdge(newEdgePayload.id)
+    scriptHistory.recordAddEdge(newEdgePayload, replacedEdge)
+    return true
+  }
+
   return {
     panelRef,
     camera,
     nodes,
     edges,
+    nodeMap,
+    selectedNodeIdSet,
+    connectedInputPortSet,
+    relatedIdSet,
+    variableNameMap,
+    getNodeHeight,
     interaction,
     selectedNodeId,
     selectedNodeIds,
@@ -739,6 +1042,14 @@ export function useGraphEditor() {
     startDragNode,
     startConnect,
     startMoveEdge,
+    setLocalCamera,
+    commitCamera,
+    setCameraVisualListener,
+    localCamera,
+    updateCachedRect,
+    getCachedRect,
+    setVisibleNodesProvider,
+    cleanupGraphEditor,
     getModifierBadgeText,
     getModifierBadgeWidth,
     handleGlobalMouseMove,
@@ -755,6 +1066,8 @@ export function useGraphEditor() {
     getSpawnPos,
     addNodeFromTemplate,
     addNodeAtSpawn,
+    fitView,
+    connectPorts,
     isTypeCompatible,
     validatePayloadShape
   }

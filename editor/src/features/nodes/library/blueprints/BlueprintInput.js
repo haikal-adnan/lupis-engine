@@ -198,10 +198,18 @@ return;`
           code: 
 `context.onTick(() => {
   const pointer = context.input.getPointer();
-  const mouse = context.input.mouse;
-  const isTriggered = (mouse && mouse.isPressed('left')) || (pointer && pointer.down);
+  if (!pointer) {
+    context.state.tapWasDown = false;
+    return;
+  }
 
-  if (isTriggered && pointer) {
+  const isDown = Boolean(pointer.down);
+  const isNewPress = pointer.pressed !== undefined
+    ? Boolean(pointer.pressed)
+    : (isDown && !context.state.tapWasDown);
+  context.state.tapWasDown = isDown;
+
+  if (isNewPress) {
     outputs.x = pointer.x;
     outputs.y = pointer.y;
     outputs.onClick = true;
@@ -235,21 +243,37 @@ return;`
           code: 
 `context.onTick(() => {
   const pointer = context.input.getPointer();
-  if (!pointer) return;
-  const mouse = context.input.mouse;
-  const isDown = (pointer && pointer.down) || (mouse && (mouse.isDown('left') || mouse.isPressed('left')));
+  if (!pointer) {
+    if (context.state.dragState) context.state.dragState.wasDown = false;
+    return;
+  }
+  const isDown = Boolean(pointer.down);
 
   if (!context.state.dragState) {
-    context.state.dragState = { lastX: pointer.x, lastY: pointer.y };
+    context.state.dragState = { lastX: pointer.x, lastY: pointer.y, wasDown: false };
+  }
+  const state = context.state.dragState;
+
+  if (!isDown) {
+    state.wasDown = false;
+    state.lastX = pointer.x;
+    state.lastY = pointer.y;
+    return;
   }
 
-  const deltaX = pointer.x - context.state.dragState.lastX;
-  const deltaY = pointer.y - context.state.dragState.lastY;
+  if (!state.wasDown || pointer.pressed) {
+    state.wasDown = true;
+    state.lastX = pointer.x;
+    state.lastY = pointer.y;
+    return;
+  }
 
-  context.state.dragState.lastX = pointer.x;
-  context.state.dragState.lastY = pointer.y;
+  const deltaX = pointer.x - state.lastX;
+  const deltaY = pointer.y - state.lastY;
+  state.lastX = pointer.x;
+  state.lastY = pointer.y;
 
-  if (isDown && (deltaX !== 0 || deltaY !== 0)) {
+  if (deltaX !== 0 || deltaY !== 0) {
     outputs.x = pointer.x;
     outputs.y = pointer.y;
     outputs.deltaX = deltaX;

@@ -54,7 +54,9 @@ export default class SceneLoader {
         if (!Array.isArray(sceneData.entities)) return;
 
         this.world.entities = [];
+        if (this.world.entityMap) this.world.entityMap.clear();
         if (this.world.scriptIdMap) this.world.scriptIdMap.clear();
+        if (typeof this.world.syncUILayerIds === 'function') this.world.syncUILayerIds();
 
         const createdEntities = new Map();
 

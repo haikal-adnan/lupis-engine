@@ -52,20 +52,29 @@
       </template>
 
       <div 
+        ref="worldListRef"
         class="min-h-[80px] relative pb-4 transition-colors duration-200 w-full min-w-full" 
         @dragover.prevent="allowDrop" 
         @drop.prevent="(e) => handleEmptyDrop(e, 'world')"
         data-testid="hierarchy-world-tree"
       >
-        <SceneNode 
-          v-for="node in sortedWorldTree" 
-          :key="node.id" 
-          :node="node" 
-          :selected-ids="selectedIds"
-          @select="$emit('select',$event)"
-          @contextmenu="$emit('contextmenu',$event)"
-          @node-drop="handleDrop"
-        />
+        <div :style="worldWindow.padStyle">
+          <SceneNode 
+            v-for="row in worldWindow.items" 
+            :key="row.node.id" 
+            :node="row.node"
+            :depth="row.depth"
+            :flat="true"
+            :flat-is-open="row.isOpen"
+            :flat-has-children="row.hasChildren"
+            :selected-ids="selectedIds"
+            :selected-id-set="selectedIdSet"
+            @toggle="toggleNode"
+            @select="$emit('select',$event)"
+            @contextmenu="$emit('contextmenu',$event)"
+            @node-drop="handleDrop"
+          />
+        </div>
         
         <div 
           v-if="data.worldTree.length === 0" 
@@ -140,20 +149,29 @@
       </template>
 
       <div 
+        ref="uiListRef"
         class="min-h-[120px] relative pb-6 w-full min-w-full" 
         @dragover.prevent="allowDrop" 
         @drop.prevent="(e) => handleEmptyDrop(e, 'ui')"
         data-testid="hierarchy-ui-tree"
       >
-        <SceneNode 
-          v-for="node in sortedUiTree" 
-          :key="node.id" 
-          :node="node" 
-          :selected-ids="selectedIds"
-          @select="$emit('select',$event)"
-          @contextmenu="$emit('contextmenu',$event)"
-          @node-drop="handleDrop"
-        />
+        <div :style="uiWindow.padStyle">
+          <SceneNode 
+            v-for="row in uiWindow.items" 
+            :key="row.node.id" 
+            :node="row.node"
+            :depth="row.depth"
+            :flat="true"
+            :flat-is-open="row.isOpen"
+            :flat-has-children="row.hasChildren"
+            :selected-ids="selectedIds"
+            :selected-id-set="selectedIdSet"
+            @toggle="toggleNode"
+            @select="$emit('select',$event)"
+            @contextmenu="$emit('contextmenu',$event)"
+            @node-drop="handleDrop"
+          />
+        </div>
         
         <div 
           v-if="data.uiTree.length === 0" 
@@ -175,13 +193,17 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { LayoutTemplate, AppWindow, Plus, Eye, EyeOff } from 'lucide-vue-next';
 import { PropertySection } from '@components/components.js';
 
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useSceneStore, useLayerActions, SceneNode } from '@scenes/scenes.js';
 import { useProjectStore } from '@projects/projects.js';
+
+const ROW_HEIGHT = 28;
+const OVERSCAN = 12;
+const VIRTUAL_THRESHOLD = 60;
 
 const props = defineProps({
   data: { type: Object, default: () => ({ worldTree: [], uiTree: [] }) },
@@ -194,6 +216,24 @@ const workspaceStore = useWorkspaceStore();
 const sceneStore = useSceneStore();
 const { addLayer } = useLayerActions();
 const projectStore = useProjectStore();
+
+const worldListRef = ref(null);
+const uiListRef = ref(null);
+const scrollTop = ref(0);
+const viewportHeight = ref(0);
+const collapsedIds = ref(new Set());
+
+let scrollEl = null;
+let resizeObserver = null;
+
+const selectedIdSet = computed(() => new Set((props.selectedIds || []).map(String)));
+
+const toggleNode = (id) => {
+  const next = new Set(collapsedIds.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsedIds.value = next;
+};
 
 const isWorldVisible = computed(() => projectStore.project?.settings?.world?.visible !== false && projectStore.project?.settings?.world?.active !== false);
 const isUIVisible = computed(() => projectStore.project?.settings?.ui?.visible !== false && projectStore.project?.settings?.ui?.active !== false);
@@ -218,12 +258,87 @@ const sortNodes = (nodes) => {
 
       const idA = a.id || "";
       const idB = b.id || "";
-      return idA.localeCompare(idB);
+      return idA < idB ? -1 : (idA > idB ? 1 : 0);
   });
+};
+
+const flattenTree = (nodes) => {
+  const out = [];
+  const collapsed = collapsedIds.value;
+  const walk = (list, depth) => {
+    const sorted = sortNodes(list);
+    for (let i = 0; i < sorted.length; i++) {
+      const node = sorted[i];
+      const children = node.children || [];
+      const hasChildren = children.length > 0;
+      const isOpen = !collapsed.has(node.id);
+      out.push({ node, depth, hasChildren, isOpen });
+      if (hasChildren && isOpen) {
+        walk(children, depth + 1);
+      }
+    }
+  };
+  walk(nodes || [], 0);
+  return out;
 };
 
 const sortedWorldTree = computed(() => sortNodes(props.data.worldTree || []));
 const sortedUiTree = computed(() => sortNodes(props.data.uiTree || []));
+const flatWorldRows = computed(() => flattenTree(props.data.worldTree || []));
+const flatUiRows = computed(() => flattenTree(props.data.uiTree || []));
+
+const computeWindow = (rows, containerEl) => {
+  const vh = viewportHeight.value;
+  if (rows.length <= VIRTUAL_THRESHOLD || vh <= 0) {
+    return { items: rows, padStyle: null };
+  }
+  const sectionTop = containerEl ? containerEl.offsetTop : 0;
+  const relTop = Math.max(0, scrollTop.value - sectionTop);
+  const relBottom = Math.max(0, (scrollTop.value + vh) - sectionTop);
+  const startIdx = Math.max(0, Math.floor(relTop / ROW_HEIGHT) - OVERSCAN);
+  const endIdx = Math.min(rows.length, Math.ceil(relBottom / ROW_HEIGHT) + OVERSCAN);
+  return {
+    items: rows.slice(startIdx, endIdx),
+    padStyle: {
+      paddingTop: `${startIdx * ROW_HEIGHT}px`,
+      paddingBottom: `${Math.max(0, rows.length - endIdx) * ROW_HEIGHT}px`
+    }
+  };
+};
+
+const worldWindow = computed(() => computeWindow(flatWorldRows.value, worldListRef.value));
+const uiWindow = computed(() => computeWindow(flatUiRows.value, uiListRef.value));
+
+const handleScroll = () => {
+  if (scrollEl) scrollTop.value = scrollEl.scrollTop || 0;
+};
+
+onMounted(() => {
+  const anchor = worldListRef.value || uiListRef.value;
+  scrollEl = anchor?.closest?.('[data-testid="scroll-viewport"]') || null;
+  if (scrollEl) {
+    scrollTop.value = scrollEl.scrollTop || 0;
+    viewportHeight.value = scrollEl.clientHeight || 0;
+    scrollEl.addEventListener('scroll', handleScroll, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        viewportHeight.value = scrollEl?.clientHeight || 0;
+      });
+      resizeObserver.observe(scrollEl);
+    }
+  }
+});
+
+onBeforeUnmount(() => {
+  if (scrollEl) {
+    scrollEl.removeEventListener('scroll', handleScroll);
+    scrollEl = null;
+  }
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
+});
 
 const openUIEditor = () => {
     const rootUILayer = sortedUiTree.value[0];

@@ -24,6 +24,7 @@ export class LayerSyncHandler {
 
         if (isUI) {
             this.ctx.world.layersUI.push(newLayer);
+            this.ctx.world.syncUILayerIds?.();
         } else {
             this.ctx.world.layersWorld.push(newLayer);
         }
@@ -32,6 +33,7 @@ export class LayerSyncHandler {
     onDeleteLayer(id) {
         this.ctx.world.layersWorld = this.ctx.world.layersWorld.filter(l => l.id !== id);
         this.ctx.world.layersUI = this.ctx.world.layersUI.filter(l => l.id !== id);
+        this.ctx.world.syncUILayerIds?.();
     }
 
     onUpdateLayerScriptId({ id, scriptId }) {

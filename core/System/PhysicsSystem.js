@@ -41,7 +41,9 @@ export default class PhysicsSystem {
         const GLOBAL_DRAG = typeof sceneSettings.drag === 'number' ? sceneSettings.drag : DEFAULT_GLOBAL_DRAG;
 
         const entities = this.game.world.entities;
-        const inactiveLayers = this.game.colliderSystem._getInactiveLayers();
+        const colliderSys = this.game.colliderSystem;
+        const inactiveLayers = colliderSys._refreshInactiveLayers();
+        colliderSys.rebuildSpatialGrid(entities, inactiveLayers);
 
         for (let i = 0; i < entities.length; i++) {
             const entity = entities[i];
@@ -335,9 +337,12 @@ export default class PhysicsSystem {
             const sensorLeft = minX + inset;
             const sensorRight = maxX - inset;
             const candidates = [];
+            const nearbyEntities = colliderSys._spatialGridValid
+                ? colliderSys.querySpatialGrid(sensor.x, sensor.y, sensor.x + sensor.w, sensor.y + sensor.h)
+                : entities;
 
-            for (let i = 0; i < entities.length; i++) {
-                const other = entities[i];
+            for (let i = 0; i < nearbyEntities.length; i++) {
+                const other = nearbyEntities[i];
                 if (other === entity || other.active === false) continue;
                 if (other.layerId && inactiveLayers.has(other.layerId)) continue;
 

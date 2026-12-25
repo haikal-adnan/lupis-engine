@@ -3,26 +3,38 @@ import Config from "../../Core/Config.js";
 import FontMath from "../../Util/FontMath.js";
 
 export default class RenderUtils {
-    static getHierarchicalOrder(entities) {
+    static _compareIds(idA, idB) {
+        return idA < idB ? -1 : (idA > idB ? 1 : 0);
+    }
+
+    static getHierarchicalOrder(entities, layer = null) {
         if (!Array.isArray(entities) || entities.length === 0) return [];
+
+        if (layer && !layer._orderDirty && layer._sortedEntities && layer._sortedEntitiesLen === entities.length) {
+            return layer._sortedEntities;
+        }
 
         const entityMap = new Map();
         const childrenMap = new Map();
         const rootEntities = [];
 
-        for (const e of entities) {
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
             if (!e) continue;
             entityMap.set(String(e.id), e);
         }
 
-        for (const e of entities) {
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
             if (!e) continue;
             const parentId = e.parentId ? String(e.parentId) : null;
             if (parentId && entityMap.has(parentId)) {
-                if (!childrenMap.has(parentId)) {
-                    childrenMap.set(parentId, []);
+                let bucket = childrenMap.get(parentId);
+                if (!bucket) {
+                    bucket = [];
+                    childrenMap.set(parentId, bucket);
                 }
-                childrenMap.get(parentId).push(e);
+                bucket.push(e);
             } else {
                 rootEntities.push(e);
             }
@@ -39,7 +51,7 @@ export default class RenderUtils {
 
             const idA = String(a?.id || "");
             const idB = String(b?.id || "");
-            return idA.localeCompare(idB);
+            return idA < idB ? -1 : (idA > idB ? 1 : 0);
         };
 
         rootEntities.sort(compareSiblings);
@@ -52,41 +64,45 @@ export default class RenderUtils {
             if (visited.has(nodeId)) return;
             visited.add(nodeId);
 
-            const children = childrenMap.get(nodeId) || [];
-            children.sort(compareSiblings);
+            const children = childrenMap.get(nodeId);
+            if (children && children.length > 0) {
+                children.sort(compareSiblings);
+                const parentZ = node.zIndex ?? 0;
+                const behindChildren = [];
+                const frontChildren = [];
 
-            const parentZ = node.zIndex ?? 0;
-            const behindChildren = [];
-            const frontChildren = [];
-
-            for (const child of children) {
-                const childZ = child.zIndex ?? 0;
-                if (childZ < parentZ) {
-                    behindChildren.push(child);
-                } else {
-                    frontChildren.push(child);
+                for (let i = 0; i < children.length; i++) {
+                    const child = children[i];
+                    if ((child.zIndex ?? 0) < parentZ) {
+                        behindChildren.push(child);
+                    } else {
+                        frontChildren.push(child);
+                    }
                 }
-            }
 
-            for (const child of behindChildren) {
-                traverse(child);
-            }
-
-            result.push(node);
-
-            for (const child of frontChildren) {
-                traverse(child);
+                for (let i = 0; i < behindChildren.length; i++) traverse(behindChildren[i]);
+                result.push(node);
+                for (let i = 0; i < frontChildren.length; i++) traverse(frontChildren[i]);
+            } else {
+                result.push(node);
             }
         };
 
-        for (const root of rootEntities) {
-            traverse(root);
+        for (let i = 0; i < rootEntities.length; i++) {
+            traverse(rootEntities[i]);
         }
 
-        for (const e of entities) {
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
             if (e && !visited.has(String(e.id))) {
                 result.push(e);
             }
+        }
+
+        if (layer) {
+            layer._sortedEntities = result;
+            layer._sortedEntitiesLen = entities.length;
+            layer._orderDirty = false;
         }
 
         return result;
@@ -113,27 +129,170 @@ export default class RenderUtils {
 
             const idA = String(a?.id || "");
             const idB = String(b?.id || "");
-            return idA.localeCompare(idB);
+            return idA < idB ? -1 : (idA > idB ? 1 : 0);
         });
     }
 
-    static findEntityById(world, id) {
-        if (!id) return null;
-        if (Array.isArray(world?.entities)) {
-            const foundInWorld = world.entities.find(e => String(e.id) === String(id));
-            if (foundInWorld) return foundInWorld;
+    static beginFrameCache(world) {
+        if (!world) return;
+        world._frameId = ((world._frameId || 0) + 1) | 0;
+        if (world._frameId === 0) world._frameId = 1;
+
+        let layerMap = world._frameLayerMap;
+        if (!layerMap) {
+            layerMap = new Map();
+            world._frameLayerMap = layerMap;
+        } else {
+            layerMap.clear();
         }
-        const allLayers = [...(world?.layersWorld || []), ...(world?.layersUI || [])];
-        for (const layer of allLayers) {
-            if (!layer?.entities) continue;
-            const found = layer.entities.find(e => String(e.id) === String(id));
-            if (found) return found;
+
+        const hasPermanentEntityMap = world.entityMap instanceof Map && Array.isArray(world.entities) && world.entityMap.size === world.entities.length;
+        let entityMap = null;
+        if (!hasPermanentEntityMap) {
+            entityMap = world._frameEntityMap;
+            if (!entityMap) {
+                entityMap = new Map();
+                world._frameEntityMap = entityMap;
+            } else {
+                entityMap.clear();
+            }
+
+            const worldEntities = world.entities;
+            if (Array.isArray(worldEntities)) {
+                for (let i = 0; i < worldEntities.length; i++) {
+                    const e = worldEntities[i];
+                    if (e && e.id !== undefined && e.id !== null) {
+                        entityMap.set(String(e.id), e);
+                    }
+                }
+            }
+        }
+
+        const worldLayers = world.layersWorld;
+        if (Array.isArray(worldLayers)) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                const layer = worldLayers[i];
+                if (!layer) continue;
+                if (layer.id !== undefined && layer.id !== null) {
+                    layerMap.set(String(layer.id), layer);
+                }
+                if (entityMap && Array.isArray(layer.entities)) {
+                    const ents = layer.entities;
+                    for (let j = 0; j < ents.length; j++) {
+                        const e = ents[j];
+                        if (e && e.id !== undefined && e.id !== null) {
+                            entityMap.set(String(e.id), e);
+                        }
+                    }
+                }
+            }
+        }
+
+        const uiLayers = world.layersUI;
+        if (Array.isArray(uiLayers)) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                const layer = uiLayers[i];
+                if (!layer) continue;
+                if (layer.id !== undefined && layer.id !== null) {
+                    layerMap.set(String(layer.id), layer);
+                }
+                if (entityMap && Array.isArray(layer.entities)) {
+                    const ents = layer.entities;
+                    for (let j = 0; j < ents.length; j++) {
+                        const e = ents[j];
+                        if (e && e.id !== undefined && e.id !== null) {
+                            entityMap.set(String(e.id), e);
+                        }
+                    }
+                }
+            }
+        }
+
+        world._usePermanentEntityMap = hasPermanentEntityMap;
+        world._frameCacheActive = true;
+    }
+
+    static endFrameCache(world) {
+        if (world) {
+            world._frameCacheActive = false;
+            world._usePermanentEntityMap = false;
+        }
+    }
+
+    static _findLayerById(world, layerId) {
+        if (!world || !layerId) return null;
+        const targetId = String(layerId);
+        if (world._frameCacheActive && world._frameLayerMap) {
+            return world._frameLayerMap.get(targetId) || null;
+        }
+        const worldLayers = world.layersWorld;
+        if (Array.isArray(worldLayers)) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                if (worldLayers[i] && String(worldLayers[i].id) === targetId) return worldLayers[i];
+            }
+        }
+        const uiLayers = world.layersUI;
+        if (Array.isArray(uiLayers)) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                if (uiLayers[i] && String(uiLayers[i].id) === targetId) return uiLayers[i];
+            }
+        }
+        return null;
+    }
+
+    static findEntityById(world, id) {
+        if (!id || !world) return null;
+        const targetId = String(id);
+        if (world._frameCacheActive) {
+            if (world._usePermanentEntityMap && world.entityMap) {
+                return world.entityMap.get(targetId) || null;
+            }
+            if (world._frameEntityMap) {
+                return world._frameEntityMap.get(targetId) || null;
+            }
+        }
+        if (world.entityMap instanceof Map && Array.isArray(world.entities) && world.entityMap.size === world.entities.length && world.entityMap.size > 0) {
+            const mapped = world.entityMap.get(targetId);
+            if (mapped) return mapped;
+        }
+        const worldEntities = world.entities;
+        if (Array.isArray(worldEntities)) {
+            for (let i = 0; i < worldEntities.length; i++) {
+                const e = worldEntities[i];
+                if (e && String(e.id) === targetId) return e;
+            }
+        }
+        const worldLayers = world.layersWorld;
+        if (Array.isArray(worldLayers)) {
+            for (let i = 0; i < worldLayers.length; i++) {
+                const ents = worldLayers[i]?.entities;
+                if (!Array.isArray(ents)) continue;
+                for (let j = 0; j < ents.length; j++) {
+                    if (ents[j] && String(ents[j].id) === targetId) return ents[j];
+                }
+            }
+        }
+        const uiLayers = world.layersUI;
+        if (Array.isArray(uiLayers)) {
+            for (let i = 0; i < uiLayers.length; i++) {
+                const ents = uiLayers[i]?.entities;
+                if (!Array.isArray(ents)) continue;
+                for (let j = 0; j < ents.length; j++) {
+                    if (ents[j] && String(ents[j].id) === targetId) return ents[j];
+                }
+            }
         }
         return null;
     }
 
     static calculateAbsoluteTransform(e, world) {
         if (!e) return { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5, width: 0, height: 0 };
+
+        const frameId = world?._frameCacheActive ? world._frameId : 0;
+        if (frameId && e._absTransformFrameId === frameId && e._absTransformCache) {
+            return e._absTransformCache;
+        }
+
         const comps = e.components;
         const isUI = Boolean(comps?.UITransform);
         const t = comps && (comps.UITransform || comps.Transform);
@@ -141,122 +300,100 @@ export default class RenderUtils {
         const defaultPivotX = isTilemap ? 0 : 0.5;
         const defaultPivotY = isTilemap ? 0 : 0.5;
 
+        let res;
         if (!t) {
-            return {
+            res = {
                 x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1,
                 pivotX: defaultPivotX, pivotY: defaultPivotY, width: 0, height: 0
             };
-        }
+        } else {
+            const localX = t.x || 0;
+            const localY = t.y || 0;
+            const localRot = t.rotation || 0;
+            const localScaleX = t.scaleX ?? 1;
+            const localScaleY = t.scaleY ?? 1;
+            const pivotX = t.pivotX ?? defaultPivotX;
+            const pivotY = t.pivotY ?? defaultPivotY;
+            const width = t.width || 0;
+            const height = t.height || 0;
 
-        const localX = t.x || 0;
-        const localY = t.y || 0;
-        const localRot = t.rotation || 0;
-        const localScaleX = t.scaleX ?? 1;
-        const localScaleY = t.scaleY ?? 1;
-        const pivotX = t.pivotX ?? defaultPivotX;
-        const pivotY = t.pivotY ?? defaultPivotY;
-        const width = t.width || 0;
-        const height = t.height || 0;
+            const uiSettings = world?.settings?.ui || { width: 1920, height: 1080 };
+            const activeUI = (uiSettings.scaleMode === "expand" && world?._uiViewport)
+                ? world._uiViewport
+                : uiSettings;
+            const canvasW = activeUI.width ?? 1920;
+            const canvasH = activeUI.height ?? 1080;
 
-        const uiSettings = world?.settings?.ui || { width: 1920, height: 1080 };
-        const canvasW = uiSettings.width ?? 1920;
-        const canvasH = uiSettings.height ?? 1080;
+            const parentEntity = e.parentId ? this.findEntityById(world, e.parentId) : null;
+            if (!parentEntity) {
+                if (isUI) {
+                    const anchorX = t.anchorX ?? 0.5;
+                    const anchorY = t.anchorY ?? 0.5;
+                    res = {
+                        x: (canvasW * anchorX) + localX,
+                        y: (canvasH * anchorY) + localY,
+                        rotation: localRot,
+                        scaleX: localScaleX,
+                        scaleY: localScaleY,
+                        pivotX, pivotY,
+                        width, height
+                    };
+                } else {
+                    res = {
+                        x: localX,
+                        y: localY,
+                        rotation: localRot,
+                        scaleX: localScaleX,
+                        scaleY: localScaleY,
+                        pivotX, pivotY,
+                        width, height
+                    };
+                }
+            } else {
+                const parentAbs = this.calculateAbsoluteTransform(parentEntity, world);
 
-        if (!e.parentId) {
-            if (isUI) {
-                const anchorX = t.anchorX ?? 0.5;
-                const anchorY = t.anchorY ?? 0.5;
-                return {
-                    x: (canvasW * anchorX) + localX,
-                    y: (canvasH * anchorY) + localY,
-                    rotation: localRot,
-                    scaleX: localScaleX,
-                    scaleY: localScaleY,
+                let anchorOffsetX = 0;
+                let anchorOffsetY = 0;
+
+                if (isUI) {
+                    const anchorX = t.anchorX ?? 0.5;
+                    const anchorY = t.anchorY ?? 0.5;
+                    const parentW = parentAbs.width || 0;
+                    const parentH = parentAbs.height || 0;
+                    const parentPivotX = parentAbs.pivotX ?? 0.5;
+                    const parentPivotY = parentAbs.pivotY ?? 0.5;
+
+                    anchorOffsetX = parentW * (anchorX - parentPivotX) + width * (pivotX - anchorX);
+                    anchorOffsetY = parentH * (anchorY - parentPivotY) + height * (pivotY - anchorY);
+                }
+
+                const localPosWithAnchorX = anchorOffsetX + localX;
+                const localPosWithAnchorY = anchorOffsetY + localY;
+
+                const parentRad = (parentAbs.rotation || 0) * (Math.PI / 180);
+                const cos = Math.cos(parentRad);
+                const sin = Math.sin(parentRad);
+
+                const scaledLocalX = localPosWithAnchorX * (parentAbs.scaleX ?? 1);
+                const scaledLocalY = localPosWithAnchorY * (parentAbs.scaleY ?? 1);
+
+                res = {
+                    x: parentAbs.x + (scaledLocalX * cos - scaledLocalY * sin),
+                    y: parentAbs.y + (scaledLocalX * sin + scaledLocalY * cos),
+                    rotation: (parentAbs.rotation || 0) + localRot,
+                    scaleX: (parentAbs.scaleX ?? 1) * localScaleX,
+                    scaleY: (parentAbs.scaleY ?? 1) * localScaleY,
                     pivotX, pivotY,
                     width, height
                 };
             }
-            return {
-                x: localX,
-                y: localY,
-                rotation: localRot,
-                scaleX: localScaleX,
-                scaleY: localScaleY,
-                pivotX, pivotY,
-                width, height
-            };
         }
 
-        const parentEntity = this.findEntityById(world, e.parentId);
-        if (!parentEntity) {
-            if (isUI) {
-                const anchorX = t.anchorX ?? 0.5;
-                const anchorY = t.anchorY ?? 0.5;
-                return {
-                    x: (canvasW * anchorX) + localX,
-                    y: (canvasH * anchorY) + localY,
-                    rotation: localRot,
-                    scaleX: localScaleX,
-                    scaleY: localScaleY,
-                    pivotX, pivotY,
-                    width, height
-                };
-            }
-            return {
-                x: localX,
-                y: localY,
-                rotation: localRot,
-                scaleX: localScaleX,
-                scaleY: localScaleY,
-                pivotX, pivotY,
-                width, height
-            };
+        if (frameId) {
+            e._absTransformFrameId = frameId;
+            e._absTransformCache = res;
         }
-
-        const parentAbs = this.calculateAbsoluteTransform(parentEntity, world);
-
-        let anchorOffsetX = 0;
-        let anchorOffsetY = 0;
-
-        if (isUI) {
-            const anchorX = t.anchorX ?? 0.5;
-            const anchorY = t.anchorY ?? 0.5;
-            const parentW = parentAbs.width || 0;
-            const parentH = parentAbs.height || 0;
-            const parentPivotX = parentAbs.pivotX ?? 0.5;
-            const parentPivotY = parentAbs.pivotY ?? 0.5;
-
-            const childW = width || 0;
-            const childH = height || 0;
-            const childPivotX = pivotX ?? 0.5;
-            const childPivotY = pivotY ?? 0.5;
-
-            anchorOffsetX = parentW * (anchorX - parentPivotX) + childW * (childPivotX - anchorX);
-            anchorOffsetY = parentH * (anchorY - parentPivotY) + childH * (childPivotY - anchorY);
-        }
-
-        const localPosWithAnchorX = anchorOffsetX + localX;
-        const localPosWithAnchorY = anchorOffsetY + localY;
-
-        const parentRad = (parentAbs.rotation || 0) * (Math.PI / 180);
-        const cos = Math.cos(parentRad);
-        const sin = Math.sin(parentRad);
-
-        const scaledLocalX = localPosWithAnchorX * (parentAbs.scaleX ?? 1);
-        const scaledLocalY = localPosWithAnchorY * (parentAbs.scaleY ?? 1);
-
-        const rotatedX = (scaledLocalX * cos) - (scaledLocalY * sin);
-        const rotatedY = (scaledLocalX * sin) + (scaledLocalY * cos);
-
-        return {
-            x: parentAbs.x + rotatedX,
-            y: parentAbs.y + rotatedY,
-            rotation: (parentAbs.rotation || 0) + localRot,
-            scaleX: (parentAbs.scaleX ?? 1) * localScaleX,
-            scaleY: (parentAbs.scaleY ?? 1) * localScaleY,
-            pivotX, pivotY,
-            width, height
-        };
+        return res;
     }
 
     static calculateAbsolutePosition(e, world) {
@@ -375,13 +512,16 @@ export default class RenderUtils {
 
         let currentType = null;
         for (const item of renderQueue) {
-            if (currentType && currentType !== item.type) {
+            const batchType = item.type === "tilemap" ? "image" : item.type;
+            if (currentType && currentType !== batchType) {
                 renderers[currentType]?.flush();
             }
-            currentType = item.type;
+            currentType = batchType;
 
             if (item.type === "image") {
                 renderers.image?.draw(item.texture, item.frame, item.transformData, item.options, proj);
+            } else if (item.type === "tilemap") {
+                item.tilemapRenderer?.renderEntity(item.entity, world, proj, item.opacity, { deferFlush: true });
             } else if (item.type === "shape") {
                 this.drawShape(renderers.shape, item.shapeOptions, item.transformData, proj, world, item.entityId);
             } else if (item.type === "text") {
@@ -547,33 +687,76 @@ export default class RenderUtils {
 
         if (a <= 0 || !font) return;
 
+        const textVal = tx.value ?? "";
+        const fontSize = Number(tx.fontSize) || 24;
+        const align = tx.align || "left";
+        const alignLine = tx.alignLine || tx.alignV || tx.verticalAlign || "top";
+        const width = rawT?.width || 100;
+        const maxLine = Math.max(1, Number(tx.maxLine) || 1);
+        const autoLine = tx.autoLine !== false;
+        const lineSpacing = Number(tx.lineSpacing) || 1.2;
+        const letterSpacing = Number(tx.letterSpacing) || 0;
+        const overflow = tx.overflow || "wrap";
+        const shadowEnabled = Boolean(tx.shadowEnabled);
+
         const textOptions = {
-            text: tx.value ?? "",
-            fontSize: Number(tx.fontSize) || 24,
+            text: textVal,
+            fontSize,
             color: HexToVec4(tx.color || "#FFFFFF"),
             font, opacity: a, flipX, flipY,
-            align: tx.align || "left",
-            alignLine: tx.alignLine || tx.alignV || tx.verticalAlign || "top",
-            width: rawT?.width || 100,
-            maxLine: Math.max(1, Number(tx.maxLine) || 1),
-            autoLine: tx.autoLine !== false,
-            lineSpacing: Number(tx.lineSpacing) || 1.2,
-            letterSpacing: Number(tx.letterSpacing) || 0,
-            overflow: tx.overflow || "wrap",
+            align,
+            alignLine,
+            width,
+            maxLine,
+            autoLine,
+            lineSpacing,
+            letterSpacing,
+            overflow,
             outlineWidth: tx.outlineWidth || 0,
             outlineColor: HexToVec4(tx.outlineColor || "#000000"),
-            shadowEnabled: tx.shadowEnabled || false,
+            shadowEnabled,
             shadowColor: HexToVec4(tx.shadowColor || "#000000"),
             shadowOpacity: tx.shadowOpacity ?? 0.5,
-            shadowOffset: { x: tx.shadowOffsetX ?? 2, y: tx.shadowOffsetY ?? -2 },
+            shadowOffset: shadowEnabled ? { x: tx.shadowOffsetX ?? 2, y: tx.shadowOffsetY ?? -2 } : null,
             shadowBlur: tx.shadowBlur ?? 0.5
         };
 
         if (rawT) {
-            const measurement = FontMath.measureText(font, textOptions.text, textOptions.fontSize, textOptions);
-            const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(textOptions.fontSize);
-            const hasCustomVAlign = tx.alignLine === 'mid' || tx.alignLine === 'bottom' || tx.alignLine === 'center' || tx.alignLine === 'middle';
-            if (!hasCustomVAlign && tx.autoLine !== false) {
+            const mc = tx._measureCache;
+            let measurement;
+            if (
+                mc &&
+                mc.font === font &&
+                mc.value === textVal &&
+                mc.fontSize === fontSize &&
+                mc.width === width &&
+                mc.align === align &&
+                mc.lineSpacing === lineSpacing &&
+                mc.letterSpacing === letterSpacing &&
+                mc.overflow === overflow &&
+                mc.maxLine === maxLine &&
+                mc.autoLine === autoLine
+            ) {
+                measurement = mc.result;
+            } else {
+                measurement = FontMath.measureText(font, textVal, fontSize, textOptions);
+                tx._measureCache = {
+                    font,
+                    value: textVal,
+                    fontSize,
+                    width,
+                    align,
+                    lineSpacing,
+                    letterSpacing,
+                    overflow,
+                    maxLine,
+                    autoLine,
+                    result: measurement
+                };
+            }
+            const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(fontSize);
+            const hasCustomVAlign = alignLine === 'mid' || alignLine === 'bottom' || alignLine === 'center' || alignLine === 'middle';
+            if (!hasCustomVAlign && autoLine) {
                 if (rawT.height !== newH) {
                     rawT.height = newH;
                     trans.height = rawT.height;
@@ -671,52 +854,72 @@ export default class RenderUtils {
     }
 
     static isEntityEffectivelyActive(entity, world) {
-        if (!entity || entity.active === false) return false;
-        const allEntities = world?.entities || [];
-        let current = entity;
-        while (current.parentId) {
-            current = allEntities.find(e => String(e.id) === String(current.parentId));
-            if (!current) break;
-            if (current.active === false) return false;
+        if (!entity) return false;
+        const frameId = world?._frameCacheActive ? world._frameId : 0;
+        if (frameId && entity._effActiveFrameId === frameId) {
+            return entity._effActiveCache;
         }
-        if (entity.layerId && world) {
-            const allLayers = [...(world.layersWorld || []), ...(world.layersUI || [])];
-            const layer = allLayers.find(l => String(l.id) === String(entity.layerId));
-            if (layer && layer.active === false) return false;
+
+        let result = true;
+        if (entity.active === false) {
+            result = false;
+        } else if (entity.parentId) {
+            const parent = this.findEntityById(world, entity.parentId);
+            if (parent && !this.isEntityEffectivelyActive(parent, world)) {
+                result = false;
+            }
         }
-        return true;
+        if (result && entity.layerId && world) {
+            const layer = this._findLayerById(world, entity.layerId);
+            if (layer && layer.active === false) result = false;
+        }
+
+        if (frameId) {
+            entity._effActiveFrameId = frameId;
+            entity._effActiveCache = result;
+        }
+        return result;
     }
 
     static isEntityEffectivelyVisible(entity, world) {
-        if (!entity || entity.visible === false) return false;
-        const allEntities = world?.entities || [];
-        let current = entity;
-        while (current.parentId) {
-            current = allEntities.find(e => String(e.id) === String(current.parentId));
-            if (!current) break;
-            if (current.visible === false) return false;
+        if (!entity) return false;
+        const frameId = world?._frameCacheActive ? world._frameId : 0;
+        if (frameId && entity._effVisibleFrameId === frameId) {
+            return entity._effVisibleCache;
         }
-        if (entity.layerId && world) {
-            const allLayers = [...(world.layersWorld || []), ...(world.layersUI || [])];
-            const layer = allLayers.find(l => String(l.id) === String(entity.layerId));
-            if (layer && layer.visible === false) return false;
+
+        let result = true;
+        if (entity.visible === false) {
+            result = false;
+        } else if (entity.parentId) {
+            const parent = this.findEntityById(world, entity.parentId);
+            if (parent && !this.isEntityEffectivelyVisible(parent, world)) {
+                result = false;
+            }
         }
-        return true;
+        if (result && entity.layerId && world) {
+            const layer = this._findLayerById(world, entity.layerId);
+            if (layer && layer.visible === false) result = false;
+        }
+
+        if (frameId) {
+            entity._effVisibleFrameId = frameId;
+            entity._effVisibleCache = result;
+        }
+        return result;
     }
 
     static isEntityEffectivelyLocked(entity, world) {
         if (!entity) return false;
         if (Boolean(entity.locked || (entity._editor && entity._editor.locked))) return true;
-        const allEntities = world?.entities || [];
         let current = entity;
         while (current.parentId) {
-            current = allEntities.find(e => String(e.id) === String(current.parentId));
+            current = this.findEntityById(world, current.parentId);
             if (!current) break;
             if (Boolean(current.locked || (current._editor && current._editor.locked))) return true;
         }
         if (entity.layerId && world) {
-            const allLayers = [...(world.layersWorld || []), ...(world.layersUI || [])];
-            const layer = allLayers.find(l => String(l.id) === String(entity.layerId));
+            const layer = this._findLayerById(world, entity.layerId);
             if (layer && Boolean(layer.locked)) return true;
         }
         return false;

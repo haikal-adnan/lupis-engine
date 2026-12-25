@@ -26,24 +26,11 @@ export default class TilemapSystem {
     }
 
     getTile(tm, x, y) {
-        if (!tm || !tm.data) return 0;
-        const key = `${Math.floor(x)},${Math.floor(y)}`;
-        return tm.data[key] || 0;
+        return TilemapMath.getTileFast(tm, x, y);
     }
 
     setTile(tm, x, y, tileId) {
-        if (!tm) return;
-        if (!tm.data) tm.data = {};
-        const key = `${Math.floor(x)},${Math.floor(y)}`;
-        const id = Number(tileId) || 0;
-
-        if (id <= 0) {
-            delete tm.data[key];
-        } else {
-            tm.data[key] = id;
-        }
-
-        TilemapMath.invalidateBounds(tm);
+        TilemapMath.updateCell(tm, x, y, tileId);
     }
 
     hasTile(tm, x, y) {

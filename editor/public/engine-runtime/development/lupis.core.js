@@ -201,6 +201,15 @@ class Game {
         this.isRunning = false;
         this.hasStarted = false;
         this.loop = null;
+        this._editorActiveUntil = 0;
+    }
+
+    markEditorDirty(durationMs = 500) {
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        this._editorActiveUntil = Math.max(this._editorActiveUntil || 0, now + durationMs);
+        if (Config.ENGINE_MODE === "editor" && this.isRunning && this.loop && typeof this.loop.wake === "function") {
+            this.loop.wake();
+        }
     }
 
     setCanvas(canvasElement) {
@@ -217,6 +226,7 @@ class Game {
 
     start() {
         this.hasStarted = true;
+        this.markEditorDirty(1000);
         if (this.loop) {
             this.loop.start();
         }
@@ -287,14 +297,27 @@ class Game {
         }
     }
 
+    isFullscreenSupported() {
+        if (typeof window !== 'undefined' && window.electronAPI) return true;
+        if (typeof document === 'undefined') return false;
+        const docEl = document.documentElement;
+        return Boolean(
+            document.fullscreenEnabled ||
+            document.webkitFullscreenEnabled ||
+            docEl?.requestFullscreen ||
+            docEl?.webkitRequestFullscreen ||
+            docEl?.msRequestFullscreen
+        );
+    }
+
     changeScreen(mode) {
         const isFullscreen = mode === 'fullscreen' || mode === 'Full Screen' || mode === 'full screen';
         const targetMode = isFullscreen ? 'fullscreen' : 'window';
-        this.events.emit('screen:change', { mode: targetMode });
 
         if (typeof window !== 'undefined') {
             // 1. Electron standalone build environment
             if (window.electronAPI) {
+                this.events.emit('screen:change', { mode: targetMode });
                 if (typeof window.electronAPI.changeScreen === 'function') {
                     window.electronAPI.changeScreen(targetMode);
                     return;
@@ -306,22 +329,38 @@ class Game {
             }
 
             // 2. Preview mode / browser web environment
+            this.events.emit('screen:change', { mode: targetMode });
+
+            if (!this.isFullscreenSupported()) {
+                console.warn('[Game] Fullscreen API is not supported on this browser.');
+                return;
+            }
+
             try {
                 if (typeof document !== 'undefined') {
                     const docEl = document.documentElement;
+                    const desiredOrientation = this.world?.settings?.ui?.orientation;
+
                     if (isFullscreen) {
                         if (!document.fullscreenElement && !document.webkitFullscreenElement) {
                             const req = docEl?.requestFullscreen || docEl?.webkitRequestFullscreen || docEl?.msRequestFullscreen;
                             if (req) {
                                 const p = req.call(docEl);
-                                if (p && typeof p.catch === 'function') {
-                                    p.catch((err) => {
+                                if (p && typeof p.then === 'function') {
+                                    p.then(() => {
+                                        if ((desiredOrientation === 'landscape' || desiredOrientation === 'portrait') && window.screen?.orientation?.lock) {
+                                            window.screen.orientation.lock(desiredOrientation).catch(() => {});
+                                        }
+                                    }).catch((err) => {
                                         console.warn('[Game] Fullscreen request rejected:', err);
                                     });
                                 }
                             }
                         }
                     } else {
+                        if (window.screen?.orientation?.unlock) {
+                            try { window.screen.orientation.unlock(); } catch {}
+                        }
                         if (document.fullscreenElement || document.webkitFullscreenElement) {
                             const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
                             if (exit) {
@@ -338,6 +377,8 @@ class Game {
             } catch (e) {
                 console.warn('[Game] Screen change error:', e);
             }
+        } else {
+            this.events.emit('screen:change', { mode: targetMode });
         }
     }
 
@@ -347,6 +388,10 @@ class Game {
         if (this.input && typeof this.input.destroy === 'function') {
             this.input.destroy();
             this.input = null;
+        }
+
+        if (this.audioSystem && typeof this.audioSystem.destroy === 'function') {
+            this.audioSystem.destroy();
         }
 
         if (this.renderer && typeof this.renderer.destroy === 'function') {
@@ -369,6 +414,9 @@ class Game {
             }
             if (this.input.mouse && typeof this.input.mouse.endFrame === 'function') {
                 this.input.mouse.endFrame();
+            }
+            if (this.input.touch && typeof this.input.touch.endFrame === 'function') {
+                this.input.touch.endFrame();
             }
         }
     }
@@ -433,9 +481,12 @@ __reg.m["Core/World.js"] = function(__require, __exports, __module) {
 class World {
     constructor() {
         this.entities = []; 
+        this.entityMap = new Map();
         
         this.layersWorld = []; 
-        this.layersUI = []; 
+        this.layersUI = [];
+        this.uiLayerIds = new Set();
+        this._frameId = 0;
         
         this.assets = { 
             textures: {}, 
@@ -478,9 +529,60 @@ class World {
         return [...this.layersWorld, ...this.layersUI];
     }
 
+    getEntityById(id) {
+        if (id === undefined || id === null) return null;
+        const key = String(id);
+        const found = this.entityMap.get(key);
+        if (found) return found;
+        if (this.entityMap.size !== this.entities.length) {
+            this.rebuildEntityMap();
+            return this.entityMap.get(key) || null;
+        }
+        return null;
+    }
+
+    rebuildEntityMap() {
+        this.entityMap.clear();
+        for (let i = 0; i < this.entities.length; i++) {
+            const e = this.entities[i];
+            if (e && e.id !== undefined && e.id !== null) {
+                this.entityMap.set(String(e.id), e);
+            }
+        }
+    }
+
+    syncUILayerIds() {
+        this.uiLayerIds.clear();
+        for (let i = 0; i < this.layersUI.length; i++) {
+            const l = this.layersUI[i];
+            if (l && l.id !== undefined && l.id !== null) {
+                this.uiLayerIds.add(l.id);
+            }
+        }
+    }
+
+    invalidateLayerOrder(layerId) {
+        if (!layerId) return;
+        for (let i = 0; i < this.layersWorld.length; i++) {
+            if (this.layersWorld[i]?.id === layerId) {
+                this.layersWorld[i]._orderDirty = true;
+                return;
+            }
+        }
+        for (let i = 0; i < this.layersUI.length; i++) {
+            if (this.layersUI[i]?.id === layerId) {
+                this.layersUI[i]._orderDirty = true;
+                return;
+            }
+        }
+    }
+
     addEntity(entity) {
-        if (!this.entities.some(e => e === entity || e.id === entity.id)) {
+        if (!entity) return;
+        const key = entity.id !== undefined && entity.id !== null ? String(entity.id) : null;
+        if (key === null || !this.entityMap.has(key)) {
             this.entities.push(entity);
+            if (key !== null) this.entityMap.set(key, entity);
         }
         
         let targetLayer = this.layersWorld.find(l => l.id === entity.layerId);
@@ -493,28 +595,34 @@ class World {
             if (!targetLayer.entities) targetLayer.entities = [];
             if (!targetLayer.entities.some(e => e === entity || e.id === entity.id)) {
                 targetLayer.entities.push(entity);
+                targetLayer._orderDirty = true;
             }
         } else {
             if (this.layersWorld.length > 0) {
                  if (!this.layersWorld[0].entities) this.layersWorld[0].entities = [];
                  if (!this.layersWorld[0].entities.some(e => e === entity || e.id === entity.id)) {
                      this.layersWorld[0].entities.push(entity);
+                     this.layersWorld[0]._orderDirty = true;
                  }
             }
         }
     }
 
     removeEntity(entityId) {
-        const entityIndex = this.entities.findIndex(e => e.id === entityId);
-        if (entityIndex === -1) return;
-        
-        const entity = this.entities[entityIndex];
+        const entity = this.getEntityById(entityId);
+        if (!entity) return;
         
         if (entity.children) {
             [...entity.children].forEach(child => this.removeEntity(child.id));
         }
 
-        this.entities.splice(entityIndex, 1);
+        const entityIndex = this.entities.indexOf(entity);
+        if (entityIndex !== -1) {
+            this.entities.splice(entityIndex, 1);
+        }
+        if (entityId !== undefined && entityId !== null) {
+            this.entityMap.delete(String(entityId));
+        }
 
         const all = this.allLayers;
         for (const layer of all) {
@@ -522,6 +630,7 @@ class World {
                 const idx = layer.entities.findIndex(e => e.id === entityId);
                 if (idx !== -1) {
                     layer.entities.splice(idx, 1);
+                    layer._orderDirty = true;
                     break;
                 }
             }
@@ -531,21 +640,23 @@ class World {
     removeLayer(layerId) {
         this.layersWorld = this.layersWorld.filter(l => l.id !== layerId);
         this.layersUI = this.layersUI.filter(l => l.id !== layerId);
+        this.syncUILayerIds();
     }
 
     setupLayers(worldData, uiData) { 
         this.layersWorld = worldData || [];
         this.layersUI = uiData || [];
+        this.syncUILayerIds();
     }
     
     addTexture(id, data) { this.assets.textures[id] = data; }
     addFont(id, data) { this.assets.fonts[id] = data; }
 
     isAncestor(ancestorId, descendantId) {
-        let current = this.entities.find(e => e.id === descendantId);
+        let current = this.getEntityById(descendantId);
         while (current && current.parentId) {
             if (current.parentId === ancestorId) return true;
-            current = this.entities.find(e => e.id === current.parentId);
+            current = this.getEntityById(current.parentId);
         }
         return false;
     }
@@ -555,9 +666,10 @@ class World {
         if (newParentId && this.isAncestor(entityId, newParentId)) {
             return false;
         }
-        const entity = this.entities.find(e => e.id === entityId);
+        const entity = this.getEntityById(entityId);
         if (!entity) return false;
         entity.parentId = newParentId || null;
+        if (entity.layerId) this.invalidateLayerOrder(entity.layerId);
         return true;
     }
 
@@ -595,9 +707,10 @@ class InputManager {
     constructor(canvas, eventManager, game = null) {
         this.game = game;
         this.eventManager = eventManager;
+        const onActivity = () => this.game?.markEditorDirty?.();
         this.keyboard = new Keyboard(this.eventManager, this.game);
-        this.mouse    = new Mouse(canvas, this.eventManager);
-        this.touch    = new Touch(canvas);
+        this.mouse    = new Mouse(canvas, this.eventManager, onActivity);
+        this.touch    = new Touch(canvas, this.eventManager, onActivity);
     }
 
     destroy() {
@@ -625,20 +738,49 @@ class InputManager {
             }
         }
 
-        if (this.touch.active && this.touch.touches.length === 1) {
+        if (this.touch.active && this.touch.touches.length >= 2) {
             return {
-                x: this.touch.touches[0].x,
-                y: this.touch.touches[0].y,
-                down: true,
+                x: this.touch.x,
+                y: this.touch.y,
+                down: false,
+                pressed: false,
+                released: false,
                 rightDown: false,
                 isTouch: true
             };
         }
+
+        if (this.touch.isDown || this.touch.isPressed || this.touch.isReleased) {
+            return {
+                x: this.touch.x,
+                y: this.touch.y,
+                down: this.touch.isDown,
+                pressed: this.touch.isPressed,
+                released: this.touch.isReleased,
+                rightDown: false,
+                isTouch: true
+            };
+        }
+
+        if (this.touch.hasInteracted && this.touch.lastActiveAt >= this.mouse.lastActiveAt) {
+            return {
+                x: this.touch.x,
+                y: this.touch.y,
+                down: false,
+                pressed: false,
+                released: false,
+                rightDown: false,
+                isTouch: true
+            };
+        }
+
         return {
             x: this.mouse.x,
             y: this.mouse.y,
-            down: this.mouse.isDown(0),      
-            rightDown: this.mouse.isDown(2), 
+            down: this.mouse.isDown(0),
+            pressed: this.mouse.isPressed(0),
+            released: this.mouse.isReleased(0),
+            rightDown: this.mouse.isDown(2),
             isTouch: false
         };
     }
@@ -797,22 +939,55 @@ __reg.m["Input/Mouse.js"] = function(__require, __exports, __module) {
 const { MapToCanvasPixels } = __require("Util/MapToCanvasPixels.js");
 
 class Mouse {
-    constructor(canvas, eventManager) {
+    constructor(canvas, eventManager, onActivity = null) {
         this.canvas = canvas;
-        this.eventManager = eventManager; 
+        this.eventManager = eventManager;
+        this.onActivity = onActivity;
         this.x = 0;
         this.y = 0;
         this.buttons = new Set();
         this.pressedButtons = new Set();
         this.releasedButtons = new Set();
         this.wheel = 0;
+        this.lastActiveAt = 0;
+        this._cachedRect = null;
+        this._resizeObserver = null;
+
+        this._refreshRect = () => {
+            if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") {
+                this._cachedRect = null;
+                return null;
+            }
+            this._cachedRect = this.canvas.getBoundingClientRect();
+            return this._cachedRect;
+        };
+
+        this._invalidateRect = () => {
+            this._cachedRect = null;
+        };
+
+        if (typeof window !== "undefined") {
+            window.addEventListener("resize", this._invalidateRect, { passive: true });
+            window.addEventListener("orientationchange", this._invalidateRect, { passive: true });
+            window.addEventListener("scroll", this._invalidateRect, { passive: true, capture: true });
+        }
+
+        if (this.canvas && typeof ResizeObserver !== "undefined") {
+            this._resizeObserver = new ResizeObserver(this._invalidateRect);
+            this._resizeObserver.observe(this.canvas);
+        }
 
         this._move = e => {
             if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") return;
 
-            const p = MapToCanvasPixels(e, this.canvas);
+            if (!this._cachedRect) {
+                this._refreshRect();
+            }
+            const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
             this.x = p.px;
             this.y = p.py;
+            this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            this.onActivity?.();
             
             if (this.eventManager) {
                 this.eventManager.emit("input:pointermove", { x: this.x, y: this.y });
@@ -824,11 +999,14 @@ class Mouse {
                 this.pressedButtons.add(e.button);
             }
             this.buttons.add(e.button);
+            this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            this.onActivity?.();
 
             let px = this.x;
             let py = this.y;
             if (this.canvas && typeof this.canvas.getBoundingClientRect === "function") {
-                const p = MapToCanvasPixels(e, this.canvas);
+                this._refreshRect();
+                const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
                 px = p.px;
                 py = p.py;
             }
@@ -847,11 +1025,16 @@ class Mouse {
             if (this.buttons.has(e.button)) {
                 this.buttons.delete(e.button);
                 this.releasedButtons.add(e.button);
+                this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                this.onActivity?.();
 
                 let px = this.x;
                 let py = this.y;
                 if (this.canvas && typeof this.canvas.getBoundingClientRect === "function") {
-                    const p = MapToCanvasPixels(e, this.canvas);
+                    if (!this._cachedRect) {
+                        this._refreshRect();
+                    }
+                    const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
                     px = p.px;
                     py = p.py;
                 }
@@ -869,6 +1052,8 @@ class Mouse {
         this._wheel = e => {
             e.preventDefault();
             this.wheel += e.deltaY;
+            this.lastActiveAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            this.onActivity?.();
         };
 
         this._contextMenu = e => e.preventDefault();
@@ -924,6 +1109,16 @@ class Mouse {
         }
         window.removeEventListener("mouseup", this._up);
         window.removeEventListener("blur", this._blur);
+        if (typeof window !== "undefined") {
+            window.removeEventListener("resize", this._invalidateRect);
+            window.removeEventListener("orientationchange", this._invalidateRect);
+            window.removeEventListener("scroll", this._invalidateRect, { capture: true });
+        }
+        if (this._resizeObserver) {
+            this._resizeObserver.disconnect();
+            this._resizeObserver = null;
+        }
+        this._cachedRect = null;
     }
 }
 __exports.default = Mouse;
@@ -933,12 +1128,65 @@ __reg.m["Input/Touch.js"] = function(__require, __exports, __module) {
 const { MapToCanvasPixels } = __require("Util/MapToCanvasPixels.js");
 
 class Touch {
-    constructor(canvas) {
+    constructor(canvas, eventManager = null, onActivity = null) {
         this.canvas = canvas;
+        this.eventManager = eventManager;
+        this.onActivity = onActivity;
 
         this.touches = [];
         this.active = false;
         this.lockScroll = false;
+
+        this.primaryId = null;
+        this.x = 0;
+        this.y = 0;
+        this.isDown = false;
+        this.isPressed = false;
+        this.isReleased = false;
+        this.hasInteracted = false;
+        this.lastActiveAt = 0;
+        this._cachedRect = null;
+        this._resizeObserver = null;
+
+        const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+        this._refreshRect = () => {
+            if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") {
+                this._cachedRect = null;
+                return null;
+            }
+            this._cachedRect = this.canvas.getBoundingClientRect();
+            return this._cachedRect;
+        };
+
+        this._invalidateRect = () => {
+            this._cachedRect = null;
+        };
+
+        if (typeof window !== "undefined") {
+            window.addEventListener("resize", this._invalidateRect, { passive: true });
+            window.addEventListener("orientationchange", this._invalidateRect, { passive: true });
+            window.addEventListener("scroll", this._invalidateRect, { passive: true, capture: true });
+        }
+
+        if (this.canvas && typeof ResizeObserver !== "undefined") {
+            this._resizeObserver = new ResizeObserver(this._invalidateRect);
+            this._resizeObserver.observe(this.canvas);
+        }
+
+        const mapTouchPoint = (t) => {
+            if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") {
+                return { px: this.x, py: this.y };
+            }
+            if (!this._cachedRect) {
+                this._refreshRect();
+            }
+            return MapToCanvasPixels(
+                { clientX: t.clientX, clientY: t.clientY },
+                this.canvas,
+                this._cachedRect
+            );
+        };
 
         this._globalBlocker = e => {
             if (this.lockScroll) {
@@ -951,7 +1199,31 @@ class Touch {
             this.lockScroll = true;
             this.active = true;
             e.preventDefault();
+            this._refreshRect();
             this._updateTouches(e);
+
+            if (this.primaryId === null && e.changedTouches && e.changedTouches.length > 0) {
+                const t = e.changedTouches[0];
+                const p = mapTouchPoint(t);
+                this.primaryId = t.identifier;
+                this.x = p.px;
+                this.y = p.py;
+                this.isDown = true;
+                this.isPressed = true;
+                this.hasInteracted = true;
+                this.lastActiveAt = now();
+                this.onActivity?.();
+
+                if (this.eventManager) {
+                    this.eventManager.emit("input:pointerdown", {
+                        button: "left",
+                        x: this.x,
+                        y: this.y,
+                        isTouch: true,
+                        id: t.identifier
+                    });
+                }
+            }
         };
 
         this._move = e => {
@@ -959,14 +1231,69 @@ class Touch {
                 e.preventDefault();
             }
             this._updateTouches(e);
+
+            if (this.primaryId !== null && e.changedTouches) {
+                for (let t of e.changedTouches) {
+                    if (t.identifier === this.primaryId) {
+                        const p = mapTouchPoint(t);
+                        this.x = p.px;
+                        this.y = p.py;
+                        this.lastActiveAt = now();
+                        this.onActivity?.();
+
+                        if (this.eventManager) {
+                            this.eventManager.emit("input:pointermove", {
+                                x: this.x,
+                                y: this.y,
+                                isTouch: true,
+                                id: t.identifier
+                            });
+                        }
+                        break;
+                    }
+                }
+            }
         };
 
         this._end = e => {
             if (this.lockScroll) e.preventDefault();
             this._updateTouches(e);
-            if (e.touches.length === 0) {
+
+            if (this.primaryId !== null && e.changedTouches) {
+                for (let t of e.changedTouches) {
+                    if (t.identifier === this.primaryId) {
+                        const p = mapTouchPoint(t);
+                        this.x = p.px;
+                        this.y = p.py;
+                        this.isDown = false;
+                        this.isReleased = true;
+                        this.primaryId = null;
+                        this.lastActiveAt = now();
+                        this.onActivity?.();
+
+                        if (this.eventManager) {
+                            this.eventManager.emit("input:pointerup", {
+                                button: 0,
+                                x: this.x,
+                                y: this.y,
+                                isTouch: true,
+                                id: t.identifier
+                            });
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if (!e.touches || e.touches.length === 0) {
                 this.active = false;
                 this.lockScroll = false;
+                if (this.isDown) {
+                    this.isDown = false;
+                    this.isReleased = true;
+                    this.primaryId = null;
+                    this.lastActiveAt = now();
+                }
             }
         };
 
@@ -992,19 +1319,38 @@ class Touch {
     _updateTouches(e) {
         this.touches = [];
         if (!this.canvas || typeof this.canvas.getBoundingClientRect !== "function") return;
+        if (!this._cachedRect) {
+            this._refreshRect();
+        }
 
         for (let t of e.touches) {
             const p = MapToCanvasPixels(
                 { clientX: t.clientX, clientY: t.clientY },
-                this.canvas
+                this.canvas,
+                this._cachedRect
             );
-            this.touches.push({ x: p.px, y: p.py });
+            this.touches.push({ id: t.identifier, x: p.px, y: p.py });
         }
+    }
+
+    endFrame() {
+        this.isPressed = false;
+        this.isReleased = false;
     }
 
     destroy() {
         document.removeEventListener("touchmove", this._globalBlocker, { passive: false });
         window.removeEventListener("touchmove", this._blockPTR, { passive: false });
+        if (typeof window !== "undefined") {
+            window.removeEventListener("resize", this._invalidateRect);
+            window.removeEventListener("orientationchange", this._invalidateRect);
+            window.removeEventListener("scroll", this._invalidateRect, { capture: true });
+        }
+        if (this._resizeObserver) {
+            this._resizeObserver.disconnect();
+            this._resizeObserver = null;
+        }
+        this._cachedRect = null;
         if (this.canvas && typeof this.canvas.removeEventListener === "function") {
             this.canvas.removeEventListener("touchstart",  this._start);
             this.canvas.removeEventListener("touchmove",   this._move);
@@ -1029,11 +1375,111 @@ class GameLoop {
         this.lastTime = performance.now();
         this.accumulator = 0;
         this.rafId = null;
+        this.isSuspended = false;
         
-        this.isFirstFrame = true; 
+        this.isFirstFrame = true;
+        this.externalPaused = false;
+
+        this._visibilityHandler = null;
+        this._pageHideHandler = null;
+        this._pageShowHandler = null;
+    }
+
+    _attachLifecycleListeners() {
+        if (typeof document === "undefined" || this._visibilityHandler) return;
+
+        this._visibilityHandler = () => {
+            if (document.hidden) this._suspend();
+            else this._resumeFromBackground();
+        };
+        this._pageHideHandler = () => this._suspend();
+        this._pageShowHandler = () => this._resumeFromBackground();
+
+        document.addEventListener("visibilitychange", this._visibilityHandler);
+        if (typeof window !== "undefined") {
+            window.addEventListener("pagehide", this._pageHideHandler);
+            window.addEventListener("pageshow", this._pageShowHandler);
+        }
+    }
+
+    _detachLifecycleListeners() {
+        if (typeof document !== "undefined" && this._visibilityHandler) {
+            document.removeEventListener("visibilitychange", this._visibilityHandler);
+            this._visibilityHandler = null;
+        }
+        if (typeof window !== "undefined") {
+            if (this._pageHideHandler) {
+                window.removeEventListener("pagehide", this._pageHideHandler);
+                this._pageHideHandler = null;
+            }
+            if (this._pageShowHandler) {
+                window.removeEventListener("pageshow", this._pageShowHandler);
+                this._pageShowHandler = null;
+            }
+        }
+    }
+
+    _suspend() {
+        if (this.isSuspended || !this.game.isRunning) return;
+        this.isSuspended = true;
+        if (this.rafId) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
+        const audioCtx = this.game.audioSystem?.context;
+        if (audioCtx && audioCtx.state === "running" && typeof audioCtx.suspend === "function") {
+            audioCtx.suspend().catch(() => {});
+        }
+        this.game.events?.emit("game:suspend");
+    }
+
+    _resumeFromBackground() {
+        if (!this.isSuspended || !this.game.isRunning) return;
+        this.isSuspended = false;
+        this.lastTime = performance.now();
+        this.accumulator = 0;
+        if (!this.externalPaused) {
+            this.game.markEditorDirty?.(500);
+            if (!this.rafId) {
+                this.rafId = requestAnimationFrame(t => this.loop(t));
+            }
+        }
+        if (this.game.audioSystem && typeof this.game.audioSystem.unlockAudio === "function") {
+            this.game.audioSystem.unlockAudio().catch(() => {});
+        }
+        this.game.events?.emit("game:resume-visibility");
+    }
+
+    wake() {
+        if (!this.game.isRunning || this.isSuspended || this.externalPaused || this.rafId) return;
+        this.lastTime = performance.now();
+        this.rafId = requestAnimationFrame(t => this.loop(t));
+    }
+
+    setExternalPause(paused) {
+        const shouldPause = Boolean(paused);
+        if (this.externalPaused === shouldPause) return;
+        this.externalPaused = shouldPause;
+        if (shouldPause) {
+            if (this.rafId) {
+                cancelAnimationFrame(this.rafId);
+                this.rafId = null;
+            }
+        } else if (this.game.isRunning && !this.isSuspended) {
+            this.lastTime = performance.now();
+            this.accumulator = 0;
+            this.game.markEditorDirty?.(500);
+            this.wake();
+        }
     }
 
     loop(now) {
+        if (this.isSuspended || this.externalPaused || !this.game.isRunning) {
+            this.rafId = null;
+            return;
+        }
+        this.rafId = null;
+
         const currentTickRate = Math.max(1, this.game.world.settings.tickRate || 60);
         if (this.fps !== currentTickRate) {
             this.fps = currentTickRate;
@@ -1046,21 +1492,40 @@ class GameLoop {
         if (delta > 100) delta = this.interval;
 
         if (Config.ENGINE_MODE === "editor") {
-            this.game.update(delta / 1000);
-            this.game.render(1);
-        } else {
-            // Continuous update step
-            this.accumulator += delta;
-            while (this.accumulator >= this.interval) {
-                this.game.update(this.interval / 1000);
-                this.accumulator -= this.interval;
-            }
+            const mouse = this.game.input?.mouse;
+            const touch = this.game.input?.touch;
+            const isInteracting = Boolean(
+                mouse?.buttons?.size ||
+                touch?.active ||
+                this.game.transform?.draggingMove ||
+                this.game.transform?.draggingResize ||
+                this.game.transform?.draggingRotate ||
+                this.game.cameraController?.isDragging
+            );
+            const lastInputAt = Math.max(mouse?.lastActiveAt || 0, touch?.lastActiveAt || 0);
+            const isRecentlyActive = (now - lastInputAt) < 500 || now < (this.game._editorActiveUntil || 0);
 
-            const alpha = this.interval > 0 ? this.accumulator / this.interval : 1;
-            this.game.render(alpha); 
+            if (isInteracting || isRecentlyActive) {
+                this.game.update(delta / 1000);
+                this.game.render(1);
+                if (this.game.isRunning && !this.isSuspended && !this.externalPaused) {
+                    this.rafId = requestAnimationFrame(t => this.loop(t));
+                }
+            }
+            return;
         }
 
-        if (this.game.isRunning) {
+        // Continuous update step
+        this.accumulator += delta;
+        while (this.accumulator >= this.interval) {
+            this.game.update(this.interval / 1000);
+            this.accumulator -= this.interval;
+        }
+
+        const alpha = this.interval > 0 ? this.accumulator / this.interval : 1;
+        this.game.render(alpha);
+
+        if (this.game.isRunning && !this.isSuspended && !this.externalPaused) {
             this.rafId = requestAnimationFrame(t => this.loop(t));
         }
     }
@@ -1068,16 +1533,25 @@ class GameLoop {
     start() {
         if (this.game.isRunning) return;
         this.game.isRunning = true;
+        this.isSuspended = false;
+        this.externalPaused = false;
         
         this.isFirstFrame = true;
         
         this.lastTime = performance.now();
         this.accumulator = 0;
-        this.rafId = requestAnimationFrame(t => this.loop(t));
+        this.game.markEditorDirty?.(500);
+        this._attachLifecycleListeners();
+        if (!this.rafId) {
+            this.rafId = requestAnimationFrame(t => this.loop(t));
+        }
     }
 
     stop() {
         this.game.isRunning = false;
+        this.isSuspended = false;
+        this.externalPaused = false;
+        this._detachLifecycleListeners();
         if (this.rafId) {
             cancelAnimationFrame(this.rafId);
             this.rafId = null;
@@ -1222,7 +1696,10 @@ const DEFAULT_PROJECT_PAYLOAD = {
         height: 1080,
         showUIBorder: false,
         active: true,
-        smartGuides: true
+        smartGuides: true,
+        scaleMode: "fit",
+        orientation: "auto",
+        showFullscreenButton: true
       },
       camera: {
         x: 960,
@@ -1280,10 +1757,12 @@ __exports.DEFAULT_PROJECT_PAYLOAD = DEFAULT_PROJECT_PAYLOAD;
 // === Module: System/AnimatorSystem.js ===
 __reg.m["System/AnimatorSystem.js"] = function(__require, __exports, __module) {
 const __imp_0 = __require("Core/Config.js"); const Config = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+const __imp_1 = __require("Renderer/Scene/RenderUtils.js"); const RenderUtils = __imp_1.default !== undefined ? __imp_1.default : __imp_1;
 
 class AnimatorSystem {
     constructor(game) {
         this.game = game;
+        this._processedEntities = new Set();
     }
 
     update(dt) {
@@ -1291,35 +1770,53 @@ class AnimatorSystem {
 
         const world = this.game.world;
         const isPaused = this.game.isPaused;
+        const processed = this._processedEntities;
+        processed.clear();
 
-        // Only process UI layers during pause
-        const layers = isPaused 
-            ? (world.layersUI || [])
-            : [...(world.layersWorld || []), ...(world.layersUI || [])];
+        if (!isPaused) {
+            const worldLayers = world.layersWorld || [];
+            for (let li = 0; li < worldLayers.length; li++) {
+                const layer = worldLayers[li];
+                if (!layer || layer.active === false || layer.visible === false || !layer.entities) continue;
+                const ents = layer.entities;
+                for (let ei = 0; ei < ents.length; ei++) {
+                    const entity = ents[ei];
+                    if (!entity || processed.has(entity)) continue;
+                    processed.add(entity);
+                    this._processAnimator(entity, dt, world);
+                }
+            }
+        }
 
-        const processedEntities = new Set();
-
-        for (const layer of layers) {
-            if (layer.active === false || layer.visible === false || !layer.entities) continue;
-            
-            for (const entity of layer.entities) {
-                if (!entity || processedEntities.has(entity)) continue;
-                processedEntities.add(entity);
-                this._processAnimator(entity, dt);
+        const uiLayers = world.layersUI || [];
+        for (let li = 0; li < uiLayers.length; li++) {
+            const layer = uiLayers[li];
+            if (!layer || layer.active === false || layer.visible === false || !layer.entities) continue;
+            const ents = layer.entities;
+            for (let ei = 0; ei < ents.length; ei++) {
+                const entity = ents[ei];
+                if (!entity || processed.has(entity)) continue;
+                processed.add(entity);
+                this._processAnimator(entity, dt, world);
             }
         }
     }
 
-    _processAnimator(entity, dt) {
+    _processAnimator(entity, dt, world = this.game?.world) {
         if (entity.active === false || entity.visible === false) return;
-        
         const animator = entity.components?.SpriteAnimator;
-        
         if (!animator || !animator.active || !animator.isPlaying || !animator.currentClip || !Array.isArray(animator.clips)) {
             if (animator) animator._runtimeData = null; 
             return;
         }
-        const clip = animator.clips.find(c => c.id === animator.currentClip && c.type === 'clip');
+        if (world && !RenderUtils.isEntityEffectivelyActive(entity, world)) return;
+
+        let clip = animator._cachedClip;
+        if (!clip || clip.id !== animator.currentClip || animator._cachedClipsLen !== animator.clips.length) {
+            clip = animator.clips.find(c => c.id === animator.currentClip && c.type === 'clip') || null;
+            animator._cachedClip = clip;
+            animator._cachedClipsLen = animator.clips.length;
+        }
         
         if (!clip || !clip.frames || clip.frames.length === 0 || !clip.assetId) {
             animator._runtimeData = null; 
@@ -1421,6 +1918,32 @@ class AudioSystem {
 
         this._canvas = null;
         this._unlockHandler = null;
+        this._unlockTarget = null;
+
+        if (this.context && 'onstatechange' in this.context) {
+            this.context.onstatechange = () => {
+                if (this.context.state === 'running') {
+                    this.isUnlocked = true;
+                    this._detachUnlockListeners();
+                    this._flushPendingAutoplay();
+                } else if (this._needsUnlock()) {
+                    this.isUnlocked = false;
+                    this._attachUnlockListenersIfNeeded();
+                }
+            };
+        }
+    }
+
+    destroy() {
+        this._detachUnlockListeners();
+        this.stopAll();
+        if (this.context && 'onstatechange' in this.context) {
+            this.context.onstatechange = null;
+        }
+    }
+
+    _needsUnlock() {
+        return this.context.state === 'suspended' || this.context.state === 'interrupted';
     }
 
     _createFallbackContext() {
@@ -1527,27 +2050,36 @@ class AudioSystem {
     }
 
     _attachUnlockListenersIfNeeded() {
-        if (this.isUnlocked || !this._canvas || this._unlockHandler) return;
+        if (this.isUnlocked || this._unlockHandler) return;
 
+        const target = this._canvas || (typeof window !== 'undefined' ? window : null);
+        if (!target || typeof target.addEventListener !== 'function') return;
+
+        this._unlockTarget = target;
         this._unlockHandler = async () => {
             await this.unlockAudio();
         };
 
-        this._canvas.addEventListener('pointerdown', this._unlockHandler);
-        this._canvas.addEventListener('keydown', this._unlockHandler);
+        target.addEventListener('pointerdown', this._unlockHandler, { passive: true });
+        target.addEventListener('touchstart', this._unlockHandler, { passive: true });
+        target.addEventListener('touchend', this._unlockHandler, { passive: true });
+        target.addEventListener('keydown', this._unlockHandler, { passive: true });
     }
 
     _detachUnlockListeners() {
-        if (this._canvas && this._unlockHandler) {
-            this._canvas.removeEventListener('pointerdown', this._unlockHandler);
-            this._canvas.removeEventListener('keydown', this._unlockHandler);
+        if (this._unlockTarget && this._unlockHandler) {
+            this._unlockTarget.removeEventListener('pointerdown', this._unlockHandler);
+            this._unlockTarget.removeEventListener('touchstart', this._unlockHandler);
+            this._unlockTarget.removeEventListener('touchend', this._unlockHandler);
+            this._unlockTarget.removeEventListener('keydown', this._unlockHandler);
             this._unlockHandler = null;
+            this._unlockTarget = null;
         }
     }
 
     async unlockAudio() {
         try {
-            if (this.context.state === 'suspended') {
+            if (this._needsUnlock()) {
                 await this.context.resume();
             }
 
@@ -1565,14 +2097,18 @@ class AudioSystem {
 
     _flushPendingAutoplay() {
         while (this.pendingAutoplayAudio.length > 0) {
-            const { entity, audioData } = this.pendingAutoplayAudio.shift();
-            this.play(entity, audioData);
+            const item = this.pendingAutoplayAudio.shift();
+            if (item.isDirectSound) {
+                this.playSound(item.assetIdOrBuffer, item.options);
+            } else {
+                this.play(item.entity, item.audioData);
+            }
         }
     }
 
     // Plays audio based on entity Audio component data or explicit override configuration
     play(entity, overrideAudioData = null) {
-        if (this.context.state === 'suspended') {
+        if (this._needsUnlock()) {
             this.context.resume().then(() => {
                 if (this.context.state === 'running') {
                     this.isUnlocked = true;
@@ -1583,9 +2119,9 @@ class AudioSystem {
         const audioData = overrideAudioData || entity.components?.Audio;
         if (!audioData || !audioData.assetId) return null;
 
-        if (this.context.state === 'suspended' && !this.isUnlocked) {
+        if (this._needsUnlock() && !this.isUnlocked) {
             const isAlreadyPending = this.pendingAutoplayAudio.some(
-                item => item.entity.id === entity.id && item.audioData.assetId === audioData.assetId
+                item => !item.isDirectSound && item.entity.id === entity.id && item.audioData.assetId === audioData.assetId
             );
             if (!isAlreadyPending) {
                 this.pendingAutoplayAudio.push({ entity, audioData });
@@ -1623,7 +2159,7 @@ class AudioSystem {
 
         if (audioData.spatial && !audioData.persist) {
             pannerNode = this.context.createPanner();
-            pannerNode.panningModel = 'HRTF';
+            pannerNode.panningModel = audioData.panningModel || 'equalpower';
             pannerNode.distanceModel = 'inverse';
             pannerNode.refDistance = audioData.refDistance ?? 100;
             pannerNode.maxDistance = audioData.maxDistance ?? 1000;
@@ -1657,8 +2193,23 @@ class AudioSystem {
     // Plays a sound asset directly without an entity binding
     playSound(assetIdOrBuffer, options = {}) {
         if (!assetIdOrBuffer) return null;
-        if (this.context.state === 'suspended') {
-            this.context.resume().catch(() => {});
+        if (this._needsUnlock()) {
+            this.context.resume().then(() => {
+                if (this.context.state === 'running') {
+                    this.isUnlocked = true;
+                }
+            }).catch(() => {});
+
+            if (!this.isUnlocked) {
+                const isAlreadyPending = this.pendingAutoplayAudio.some(
+                    item => item.isDirectSound && item.assetIdOrBuffer === assetIdOrBuffer
+                );
+                if (!isAlreadyPending) {
+                    this.pendingAutoplayAudio.push({ isDirectSound: true, assetIdOrBuffer, options });
+                }
+                this._attachUnlockListenersIfNeeded();
+                return null;
+            }
         }
 
         let audioBuffer = null;
@@ -1792,7 +2343,7 @@ class AudioSystem {
     }
 
     update() {
-        if (!this.game.camera || this.context.state === 'suspended') return;
+        if (!this.game.camera || this._needsUnlock()) return;
 
         const listener = this.context.listener;
         listener.positionX.value = this.game.camera.x;
@@ -1820,11 +2371,226 @@ __exports.default = AudioSystem;
 // === Module: System/ColliderSystem.js ===
 __reg.m["System/ColliderSystem.js"] = function(__require, __exports, __module) {
 const __imp_0 = __require("Renderer/Scene/RenderUtils.js"); const RenderUtils = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+const { TilemapMath } = __require("System/TilemapSystem/TilemapMath.js");
 const { DEFAULT_ENTITY_SIZE, MIN_MOVE_DISTANCE, SKIN_EPSILON, MAX_SOLVER_ITERS, DEFAULT_STEP_UP_HEIGHT, ONE_WAY_COLLISION_BASE_TOLERANCE, ONE_WAY_COLLISION_STEP_MARGIN, IS_MOVING_UP_EPSILON, DEFAULT_MIN_FLOOR_NORMAL_Y, getMinFloorNormalY, getAdaptiveStepSize } = __require("System/PhysicsConstants.js");
 
 class ColliderSystem {
     constructor(game) {
         this.game = game;
+        this._cellSize = 128;
+        this._spatialGrid = new Map();
+        this._activeBucketKeys = [];
+        this._bucketPool = [];
+        this._solidTilemaps = [];
+        this._spatialGridValid = false;
+        this._queryStamp = 1;
+        this._queryResults = [];
+        this._inactiveLayersSet = new Set();
+        this._scratchCornersA = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+        this._scratchCornersB = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+        this._scratchAxes = [];
+    }
+
+    invalidateBounds(entity) {
+        if (entity) entity._boundsCache = null;
+    }
+
+    _refreshInactiveLayers() {
+        const set = this._inactiveLayersSet;
+        set.clear();
+        const world = this.game?.world;
+        if (!world) return set;
+
+        const worldLayers = world.layersWorld || [];
+        for (let i = 0; i < worldLayers.length; i++) {
+            const l = worldLayers[i];
+            if (l && (l.visible === false || l.active === false)) {
+                const id = l.id ?? l._id;
+                if (id !== undefined && id !== null) set.add(id);
+            }
+        }
+        const uiLayers = world.layersUI || [];
+        for (let i = 0; i < uiLayers.length; i++) {
+            const l = uiLayers[i];
+            if (l && (l.visible === false || l.active === false)) {
+                const id = l.id ?? l._id;
+                if (id !== undefined && id !== null) set.add(id);
+            }
+        }
+        return set;
+    }
+
+    rebuildSpatialGrid(entities, inactiveLayers = null) {
+        const grid = this._spatialGrid;
+        const activeKeys = this._activeBucketKeys;
+        const pool = this._bucketPool;
+        for (let i = 0; i < activeKeys.length; i++) {
+            const key = activeKeys[i];
+            const bucket = grid.get(key);
+            if (bucket) {
+                bucket.length = 0;
+                pool.push(bucket);
+                grid.delete(key);
+            }
+        }
+        activeKeys.length = 0;
+        this._solidTilemaps.length = 0;
+
+        if (!Array.isArray(entities)) {
+            this._spatialGridValid = false;
+            return;
+        }
+
+        const inactive = inactiveLayers || this._refreshInactiveLayers();
+        const invCell = 1 / this._cellSize;
+
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
+            if (!e || e.active === false) continue;
+            if (e.layerId && inactive.has(e.layerId)) continue;
+
+            if (e.components?.Tilemap && e.components.Tilemap.isSolid) {
+                this._solidTilemaps.push(e);
+                continue;
+            }
+
+            const bounds = this.getBounds(e);
+            if (bounds.length === 0) continue;
+
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let b = 0; b < bounds.length; b++) {
+                const bd = bounds[b];
+                if (bd.minX < minX) minX = bd.minX;
+                if (bd.minY < minY) minY = bd.minY;
+                if (bd.maxX > maxX) maxX = bd.maxX;
+                if (bd.maxY > maxY) maxY = bd.maxY;
+            }
+            if (!Number.isFinite(minX)) continue;
+
+            const cMinX = Math.floor(minX * invCell);
+            const cMaxX = Math.floor(maxX * invCell);
+            const cMinY = Math.floor(minY * invCell);
+            const cMaxY = Math.floor(maxY * invCell);
+
+            // Guard against huge single shapes polluting thousands of grid cells
+            if ((cMaxX - cMinX + 1) * (cMaxY - cMinY + 1) > 64) {
+                this._solidTilemaps.push(e);
+                continue;
+            }
+
+            for (let cy = cMinY; cy <= cMaxY; cy++) {
+                for (let cx = cMinX; cx <= cMaxX; cx++) {
+                    const key = ((cx + 32768) * 65536) + (cy + 32768);
+                    let bucket = grid.get(key);
+                    if (!bucket) {
+                        bucket = pool.length > 0 ? pool.pop() : [];
+                        grid.set(key, bucket);
+                        activeKeys.push(key);
+                    }
+                    bucket.push(e);
+                }
+            }
+        }
+        this._spatialGridValid = true;
+    }
+
+    querySpatialGrid(minX, minY, maxX, maxY, out = null) {
+        const results = out || this._queryResults;
+        results.length = 0;
+        if (!this._spatialGridValid) return results;
+
+        const stamp = ++this._queryStamp;
+        const grid = this._spatialGrid;
+        const invCell = 1 / this._cellSize;
+
+        const cMinX = Math.floor(minX * invCell);
+        const cMaxX = Math.floor(maxX * invCell);
+        const cMinY = Math.floor(minY * invCell);
+        const cMaxY = Math.floor(maxY * invCell);
+
+        for (let cy = cMinY; cy <= cMaxY; cy++) {
+            for (let cx = cMinX; cx <= cMaxX; cx++) {
+                const key = ((cx + 32768) * 65536) + (cy + 32768);
+                const bucket = grid.get(key);
+                if (!bucket) continue;
+                for (let i = 0; i < bucket.length; i++) {
+                    const e = bucket[i];
+                    if (e._spatialStamp !== stamp) {
+                        e._spatialStamp = stamp;
+                        results.push(e);
+                    }
+                }
+            }
+        }
+
+        const extra = this._solidTilemaps;
+        for (let i = 0; i < extra.length; i++) {
+            const e = extra[i];
+            if (e._spatialStamp !== stamp) {
+                e._spatialStamp = stamp;
+                results.push(e);
+            }
+        }
+
+        return results;
+    }
+
+    _getBoundsUnionAABB(boundsList) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let i = 0; i < boundsList.length; i++) {
+            const b = boundsList[i];
+            this._ensureBoundAABB(b);
+            if (b.minX < minX) minX = b.minX;
+            if (b.minY < minY) minY = b.minY;
+            if (b.maxX > maxX) maxX = b.maxX;
+            if (b.maxY > maxY) maxY = b.maxY;
+        }
+        return { minX, minY, maxX, maxY };
+    }
+
+    _ensureBoundAABB(b) {
+        if (b.minX !== undefined) return b;
+        if (b.shapeType === 'circle') {
+            const r = b.radius || 0;
+            b.minX = b.x - r;
+            b.maxX = b.x + r;
+            b.minY = b.y - r;
+            b.maxY = b.y + r;
+            return b;
+        }
+        if (b.vertices && b.vertices.length > 0) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let i = 0; i < b.vertices.length; i++) {
+                const v = b.vertices[i];
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
+            }
+            b.minX = minX; b.maxX = maxX; b.minY = minY; b.maxY = maxY;
+            return b;
+        }
+        const cos = Math.cos(b.rotation || 0);
+        const sin = Math.sin(b.rotation || 0);
+        const left = -b.w * (b.pivotX ?? 0.5);
+        const right = b.w * (1 - (b.pivotX ?? 0.5));
+        const top = -b.h * (b.pivotY ?? 0.5);
+        const bottom = b.h * (1 - (b.pivotY ?? 0.5));
+        const cx = b.x;
+        const cy = b.y;
+        const x0 = cx + left * cos - top * sin;
+        const y0 = cy + left * sin + top * cos;
+        const x1 = cx + right * cos - top * sin;
+        const y1 = cy + right * sin + top * cos;
+        const x2 = cx + right * cos - bottom * sin;
+        const y2 = cy + right * sin + bottom * cos;
+        const x3 = cx + left * cos - bottom * sin;
+        const y3 = cy + left * sin + bottom * cos;
+        b.minX = Math.min(x0, x1, x2, x3);
+        b.maxX = Math.max(x0, x1, x2, x3);
+        b.minY = Math.min(y0, y1, y2, y3);
+        b.maxY = Math.max(y0, y1, y2, y3);
+        return b;
     }
 
     isOneWayPlatform(other, oneWayTag) {
@@ -2009,6 +2775,7 @@ class ColliderSystem {
         const shape = this.getColliderShape(entity, scriptId);
         if (shape) {
             shape.enabled = Boolean(enabled);
+            this.invalidateBounds(entity);
             return true;
         }
         return false;
@@ -2043,8 +2810,11 @@ class ColliderSystem {
 
         const results = [];
         const attackerId = attackerEntity.id || attackerEntity._id;
-        const entities = this.game.world?.entities || [];
+        this._ensureBoundAABB(hbBound);
         const inactiveLayers = this._getInactiveLayers();
+        const entities = this._spatialGridValid
+            ? this.querySpatialGrid(hbBound.minX, hbBound.minY, hbBound.maxX, hbBound.maxY)
+            : (this.game.world?.entities || []);
 
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
@@ -2099,15 +2869,7 @@ class ColliderSystem {
     }
 
     _getInactiveLayers() {
-        const worldLayers = this.game.world.layersWorld || [];
-        const uiLayers = this.game.world.layersUI || [];
-        const allLayers = [...worldLayers, ...uiLayers];
-        
-        return new Set(
-            allLayers
-                .filter(l => l.visible === false || l.active === false)
-                .map(l => l._id)
-        );
+        return this._refreshInactiveLayers();
     }
 
     _getTilemapHitBounds(boundsA, tilemapEntity) {
@@ -2170,20 +2932,27 @@ class ColliderSystem {
             maxGy = Math.floor(minLocalY / scaledTileH);
         }
 
+        const isArrayData = Array.isArray(tm.data);
+        const cols = isArrayData ? (Number(tm.cols || tm.columns) || 0) : 0;
+        if (!isArrayData && typeof tm.data === 'object') {
+            if (!tm._tileIndex || tm._boundsDirty || tm._boundsDataRef !== tm.data) {
+                TilemapMath.getBounds(tm);
+            }
+        }
+        const tileIndex = tm._tileIndex;
+
         let bestHit = null;
         let maxOverlap = -1;
 
         for (let gy = minGy; gy <= maxGy; gy++) {
             for (let gx = minGx; gx <= maxGx; gx++) {
-                const key = `${gx},${gy}`;
                 let tileId = 0;
-                if (Array.isArray(tm.data)) {
-                    const cols = Number(tm.cols || tm.columns) || 0;
+                if (isArrayData) {
                     if (cols > 0 && gx >= 0 && gx < cols && gy >= 0) {
                         tileId = tm.data[gy * cols + gx] || 0;
                     }
-                } else if (tm.data && typeof tm.data === 'object') {
-                    tileId = tm.data[key] || 0;
+                } else if (tileIndex) {
+                    tileId = tileIndex.get(((gx + 32768) * 65536) + (gy + 32768)) || 0;
                 }
 
                 if (!tileId || tileId <= 0) continue;
@@ -2228,8 +2997,14 @@ class ColliderSystem {
         if (boundsAList.length === 0) return null;
 
         const currentId = entity.id || entity._id;
-        const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
+        let entities;
+        if (this._spatialGridValid) {
+            const ua = this._getBoundsUnionAABB(boundsAList);
+            entities = this.querySpatialGrid(ua.minX - 2, ua.minY - 2, ua.maxX + 2, ua.maxY + 2);
+        } else {
+            entities = this.game.world.entities;
+        }
 
         const oneWayTag = entity._oneWayTag || entity.components?.Physics?._oneWayTag;
         const isDropping = Boolean((entity._dropThroughTimer > 0) || (entity.components?.Physics?._dropThroughTimer > 0));
@@ -2333,8 +3108,14 @@ class ColliderSystem {
         if (boundsAList.length === 0) return results;
 
         const currentId = entity.id || entity._id;
-        const entities = this.game.world.entities;
         const inactiveLayers = this._getInactiveLayers();
+        let entities;
+        if (this._spatialGridValid) {
+            const ua = this._getBoundsUnionAABB(boundsAList);
+            entities = this.querySpatialGrid(ua.minX - 2, ua.minY - 2, ua.maxX + 2, ua.maxY + 2);
+        } else {
+            entities = this.game.world.entities;
+        }
 
         for (let i = 0; i < entities.length; i++) {
             const other = entities[i];
@@ -2440,7 +3221,7 @@ class ColliderSystem {
                     cH * 0.5
                 ));
 
-                boundsList.push({
+                const bound = {
                     x: worldPx, 
                     y: worldPy, 
                     w: cW, 
@@ -2453,7 +3234,9 @@ class ColliderSystem {
                     id: c.id,
                     scriptId: c.scriptId,
                     shape: c
-                });
+                };
+                this._ensureBoundAABB(bound);
+                boundsList.push(bound);
             }
         }
 
@@ -2564,6 +3347,12 @@ class ColliderSystem {
     }
 
     _obbIntersect(a, b, minFloorNormalY = DEFAULT_MIN_FLOOR_NORMAL_Y) {
+        this._ensureBoundAABB(a);
+        this._ensureBoundAABB(b);
+        if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) {
+            return false;
+        }
+
         const isCircleA = a.shapeType === 'circle';
         const isCircleB = b.shapeType === 'circle';
 
@@ -2580,8 +3369,8 @@ class ColliderSystem {
             return false;
         }
 
-        const cornersA = isCircleA ? [] : (a.cornerRadius > 0 ? this._getInnerCorners(a) : this._getObbCorners(a));
-        const cornersB = isCircleB ? [] : (b.cornerRadius > 0 ? this._getInnerCorners(b) : this._getObbCorners(b));
+        const cornersA = isCircleA ? [] : (a.cornerRadius > 0 ? this._getInnerCorners(a, this._scratchCornersA) : this._getObbCorners(a, this._scratchCornersA));
+        const cornersB = isCircleB ? [] : (b.cornerRadius > 0 ? this._getInnerCorners(b, this._scratchCornersB) : this._getObbCorners(b, this._scratchCornersB));
 
         const isSegmentA = cornersA.length === 2;
         const isSegmentB = cornersB.length === 2;
@@ -2602,7 +3391,10 @@ class ColliderSystem {
             }
         }
         
-        const axes = [...this._getObbAxes(cornersA), ...this._getObbAxes(cornersB)];
+        const axes = this._scratchAxes;
+        axes.length = 0;
+        this._pushObbAxes(cornersA, axes);
+        this._pushObbAxes(cornersB, axes);
         
         if (isCircleA && cornersB.length > 0) {
             const axis = this._getCircleToPolygonAxis(a, cornersB);
@@ -2714,9 +3506,9 @@ class ColliderSystem {
         return { min, max };
     }
 
-    _getInnerCorners(b) {
+    _getInnerCorners(b, out = null) {
         const r = b.cornerRadius || 0;
-        if (r <= 0) return this._getObbCorners(b);
+        if (r <= 0) return this._getObbCorners(b, out);
 
         const cx = b.x; 
         const cy = b.y;
@@ -2728,6 +3520,13 @@ class ColliderSystem {
         const top = -b.h * (b.pivotY ?? 0.5) + r;
         const bottom = b.h * (1 - (b.pivotY ?? 0.5)) - r;
         
+        if (out) {
+            out[0].x = cx + left*cos - top*sin;    out[0].y = cy + left*sin + top*cos;
+            out[1].x = cx + right*cos - top*sin;   out[1].y = cy + right*sin + top*cos;
+            out[2].x = cx + right*cos - bottom*sin; out[2].y = cy + right*sin + bottom*cos;
+            out[3].x = cx + left*cos - bottom*sin;  out[3].y = cy + left*sin + bottom*cos;
+            return out;
+        }
         return [
             { x: cx + left*cos - top*sin, y: cy + left*sin + top*cos },      
             { x: cx + right*cos - top*sin, y: cy + right*sin + top*cos },   
@@ -2760,10 +3559,17 @@ class ColliderSystem {
         return { x: 1, y: 0 }; 
     }
 
-    _getObbCorners(b) {
+    _getObbCorners(b, out = null) {
         if (b.vertices) return b.vertices; 
         if (b.shapeType === 'circle') {
             const r = b.radius;
+            if (out) {
+                out[0].x = b.x - r; out[0].y = b.y - r;
+                out[1].x = b.x + r; out[1].y = b.y - r;
+                out[2].x = b.x + r; out[2].y = b.y + r;
+                out[3].x = b.x - r; out[3].y = b.y + r;
+                return out;
+            }
             return [
                 { x: b.x - r, y: b.y - r }, 
                 { x: b.x + r, y: b.y - r },
@@ -2782,6 +3588,13 @@ class ColliderSystem {
         const top = -b.h * (b.pivotY ?? 0.5);
         const bottom = b.h * (1 - (b.pivotY ?? 0.5));
         
+        if (out) {
+            out[0].x = cx + left*cos - top*sin;    out[0].y = cy + left*sin + top*cos;
+            out[1].x = cx + right*cos - top*sin;   out[1].y = cy + right*sin + top*cos;
+            out[2].x = cx + right*cos - bottom*sin; out[2].y = cy + right*sin + bottom*cos;
+            out[3].x = cx + left*cos - bottom*sin;  out[3].y = cy + left*sin + bottom*cos;
+            return out;
+        }
         return [
             { x: cx + left*cos - top*sin, y: cy + left*sin + top*cos },      
             { x: cx + right*cos - top*sin, y: cy + right*sin + top*cos },   
@@ -2790,8 +3603,7 @@ class ColliderSystem {
         ];
     }
 
-    _getObbAxes(c) {
-        const axes = [];
+    _pushObbAxes(c, out) {
         for (let i = 0; i < c.length; i++) {
             const p1 = c[i];
             const p2 = c[(i + 1) % c.length];
@@ -2799,9 +3611,14 @@ class ColliderSystem {
             const dy = p2.y - p1.y;
             const len = Math.hypot(dx, dy);
             if (len > 0) {
-                axes.push({ x: -dy / len, y: dx / len }); 
+                out.push({ x: -dy / len, y: dx / len });
             }
         }
+    }
+
+    _getObbAxes(c) {
+        const axes = [];
+        this._pushObbAxes(c, axes);
         return axes;
     }
 
@@ -2939,16 +3756,23 @@ class EntitySystem {
             world.scriptIdMap.delete(entity.scriptId);
         }
 
-        // Remove from world.entities
+        // Remove from world.entities and entityMap
         if (Array.isArray(world.entities)) {
             world.entities = world.entities.filter(e => e.id !== entityId);
+        }
+        if (world.entityMap && entityId !== undefined && entityId !== null) {
+            world.entityMap.delete(String(entityId));
         }
 
         // Remove from all layers (both world and UI layers)
         const allLayers = world.allLayers || [];
         for (const layer of allLayers) {
             if (layer && Array.isArray(layer.entities)) {
+                const prevLen = layer.entities.length;
                 layer.entities = layer.entities.filter(e => e.id !== entityId);
+                if (layer.entities.length !== prevLen) {
+                    layer._orderDirty = true;
+                }
             }
         }
 
@@ -3323,7 +4147,9 @@ class PhysicsSystem {
         const GLOBAL_DRAG = typeof sceneSettings.drag === 'number' ? sceneSettings.drag : DEFAULT_GLOBAL_DRAG;
 
         const entities = this.game.world.entities;
-        const inactiveLayers = this.game.colliderSystem._getInactiveLayers();
+        const colliderSys = this.game.colliderSystem;
+        const inactiveLayers = colliderSys._refreshInactiveLayers();
+        colliderSys.rebuildSpatialGrid(entities, inactiveLayers);
 
         for (let i = 0; i < entities.length; i++) {
             const entity = entities[i];
@@ -3617,9 +4443,12 @@ class PhysicsSystem {
             const sensorLeft = minX + inset;
             const sensorRight = maxX - inset;
             const candidates = [];
+            const nearbyEntities = colliderSys._spatialGridValid
+                ? colliderSys.querySpatialGrid(sensor.x, sensor.y, sensor.x + sensor.w, sensor.y + sensor.h)
+                : entities;
 
-            for (let i = 0; i < entities.length; i++) {
-                const other = entities[i];
+            for (let i = 0; i < nearbyEntities.length; i++) {
+                const other = nearbyEntities[i];
                 if (other === entity || other.active === false) continue;
                 if (other.layerId && inactiveLayers.has(other.layerId)) continue;
 
@@ -3866,7 +4695,7 @@ class PointerRaycast {
         let current = entity;
         while (current && current.parentId) {
             const parentId = current.parentId;
-            current = world.entities ? world.entities.find(e => e.id === parentId || (e.scriptId && e.scriptId === parentId)) : null;
+            current = RenderUtils.findEntityById(world, parentId) || (world.scriptIdMap?.get(parentId) ?? null);
             if (!current) break;
             if (current.active === false || current.visible === false) return false;
         }
@@ -3959,9 +4788,12 @@ class PointerRaycast {
         const canvasH = canvas.height || 1080;
 
         const uiSettings = world.settings?.ui || { width: 1920, height: 1080 };
+        const activeUI = (uiSettings.scaleMode === "expand" && world._uiViewport)
+            ? world._uiViewport
+            : uiSettings;
         const uiPointer = {
-            x: (pointer.x / canvasW) * (uiSettings.width || 1920),
-            y: (pointer.y / canvasH) * (uiSettings.height || 1080)
+            x: (pointer.x / canvasW) * (activeUI.width || 1920),
+            y: (pointer.y / canvasH) * (activeUI.height || 1080)
         };
 
         const halfW = canvasW / 2;
@@ -3992,9 +4824,10 @@ class PointerRaycast {
             
             const isUILayer = (world.layersUI && world.layersUI.includes(layer)) || layer.scriptId === 'ui' || layer.scriptId?.toLowerCase().includes('ui') || layer.id?.toLowerCase().includes('ui');
 
-            const sortedEntities = RenderUtils.getHierarchicalOrder(layer.entities).reverse();
+            const sortedEntities = RenderUtils.getHierarchicalOrder(layer.entities, layer);
 
-            for (const entity of sortedEntities) {
+            for (let ei = sortedEntities.length - 1; ei >= 0; ei--) {
+                const entity = sortedEntities[ei];
                 if (!this._isEntityAndParentsActive(entity, world)) continue;
 
                 const comps = entity.components;
@@ -4054,7 +4887,7 @@ class PointerRaycast {
             if (matchesEntity(topEntity)) return true;
             let currentParentId = topEntity.parentId;
             while (currentParentId) {
-                const p = game.world?.entities?.find(e => e.id === currentParentId || (e.scriptId && e.scriptId === currentParentId));
+                const p = RenderUtils.findEntityById(game.world, currentParentId) || (game.world?.scriptIdMap?.get(currentParentId) ?? null);
                 if (p && (!this._isEntityAndParentsActive(p, game.world))) return false;
                 if (matchesEntity(p)) return true;
                 currentParentId = p ? p.parentId : null;
@@ -4069,11 +4902,14 @@ class PointerRaycast {
             const canvasW = canvas.width || 1920;
             const canvasH = canvas.height || 1080;
             const uiSettings = game.world?.settings?.ui || { width: 1920, height: 1080 };
+            const activeUI = (uiSettings.scaleMode === "expand" && game.world?._uiViewport)
+                ? game.world._uiViewport
+                : uiSettings;
             const camera = game.camera || { x: 0, y: 0, scale: 1 };
 
             const uiPointer = {
-                x: (pointer.x / canvasW) * (uiSettings.width || 1920),
-                y: (pointer.y / canvasH) * (uiSettings.height || 1080)
+                x: (pointer.x / canvasW) * (activeUI.width || 1920),
+                y: (pointer.y / canvasH) * (activeUI.height || 1080)
             };
             const halfW = canvasW / 2;
             const halfH = canvasH / 2;
@@ -4091,7 +4927,7 @@ class PointerRaycast {
         let current = entity;
         while (current.parentId) {
             depth++;
-            current = world.entities.find(e => e.id === current.parentId);
+            current = RenderUtils.findEntityById(world, current.parentId);
             if (!current) break;
         }
         return depth;
@@ -4448,8 +5284,10 @@ class SceneSystem {
 
         const world = this.game.world;
         world.entities = [];
+        if (world.entityMap) world.entityMap.clear();
         world.layersWorld = [];
         world.layersUI = [];
+        if (world.uiLayerIds) world.uiLayerIds.clear();
 
         if (world.scriptIdMap) {
             world.scriptIdMap.clear();
@@ -4837,6 +5675,7 @@ class SceneSystem {
             targetLayer.scriptId = destScriptId;
             targetLayer.entities = targetLayer.entities || [];
             targetCollection.push(targetLayer);
+            if (isUI && typeof world.syncUILayerIds === 'function') world.syncUILayerIds();
         } else {
             const existing = targetCollection[existingLayerIndex];
             if (!isTargetLayerSelf) {
@@ -4885,6 +5724,7 @@ class SceneSystem {
 
             if (!targetLayer.entities.some(e => e.id === entity.id)) {
                 targetLayer.entities.push(entity);
+                targetLayer._orderDirty = true;
             }
             if (world.scriptIdMap && entity.scriptId) {
                 world.scriptIdMap.set(entity.scriptId, entity);
@@ -5137,6 +5977,7 @@ class SceneSystem {
             }
             if (!targetLayer.entities.some(e => e.id === entity.id)) {
                 targetLayer.entities.push(entity);
+                targetLayer._orderDirty = true;
             }
             if (world.scriptIdMap && entity.scriptId) {
                 world.scriptIdMap.set(entity.scriptId, entity);
@@ -5349,12 +6190,28 @@ const __imp_0 = __require("Renderer/Scene/RenderUtils.js"); const RenderUtils = 
 const { CanvasToWorld } = __require("Util/MapToCanvasPixels.js");
 
 class TilemapMath {
+    static CHUNK_SIZE = 16;
+
+    static packCoord(x, y) {
+        return ((x + 32768) * 65536) + (y + 32768);
+    }
+
+    static packChunkCoord(x, y) {
+        const cs = this.CHUNK_SIZE;
+        const cx = Math.floor(x / cs);
+        const cy = Math.floor(y / cs);
+        return ((cx + 32768) * 65536) + (cy + 32768);
+    }
+
     static getMouseGridPosition(game, entity, tm) {
         const globalT = RenderUtils.getGlobalTransform(entity, game.world);
         const canvas = game?.renderer?.canvas;
         if (!canvas || !game.camera || !game.input) return null;
 
-        const worldP = CanvasToWorld(game.input.mouse.x, game.input.mouse.y, game.camera, canvas);
+        const ptr = (typeof game.input.getPointer === 'function' ? game.input.getPointer() : null) || game.input.mouse;
+        if (!ptr) return null;
+
+        const worldP = CanvasToWorld(ptr.x, ptr.y, game.camera, canvas);
 
         const dx = worldP.x - globalT.x;
         const dy = worldP.y - globalT.y;
@@ -5382,7 +6239,10 @@ class TilemapMath {
 
     // Invalidates cached bounds to force recalculation on next query
     static invalidateBounds(tm) {
-        if (tm) tm._boundsDirty = true;
+        if (!tm) return;
+        tm._boundsDirty = true;
+        tm._placedTilesDirty = true;
+        if (tm._chunkRenderCache) tm._chunkRenderCache.clear();
     }
 
     // Computes actual bounding box from placed tiles with caching
@@ -5404,6 +6264,7 @@ class TilemapMath {
         if (
             !tm._boundsDirty &&
             tm._bounds &&
+            tm._tileIndex &&
             tm._boundsDataRef === tm.data &&
             tm._boundsTileW === tileW &&
             tm._boundsTileH === tileH
@@ -5426,6 +6287,11 @@ class TilemapMath {
             tm._boundsTileH = tileH;
             tm._boundsDirty = false;
             tm._placedTiles = [];
+            tm._placedTilesDirty = false;
+            tm._chunks = new Map();
+            tm._tileIndex = new Map();
+            if (tm._chunkRenderCache) tm._chunkRenderCache.clear();
+            else tm._chunkRenderCache = new Map();
             return defaultBounds;
         }
 
@@ -5433,6 +6299,9 @@ class TilemapMath {
         let minY = Infinity, maxY = -Infinity;
         let hasTiles = false;
         const placedTiles = [];
+        const chunks = new Map();
+        const tileIndex = new Map();
+        const chunkSize = this.CHUNK_SIZE;
 
         for (const key in data) {
             const id = data[key];
@@ -5451,7 +6320,19 @@ class TilemapMath {
             if (y < minY) minY = y;
             if (y > maxY) maxY = y;
 
-            placedTiles.push({ x, y, tileId: id });
+            const tile = { x, y, tileId: id };
+            placedTiles.push(tile);
+            tileIndex.set(this.packCoord(x, y), id);
+
+            const cx = Math.floor(x / chunkSize);
+            const cy = Math.floor(y / chunkSize);
+            const chunkKey = ((cx + 32768) * 65536) + (cy + 32768);
+            let bucket = chunks.get(chunkKey);
+            if (!bucket) {
+                bucket = [];
+                chunks.set(chunkKey, bucket);
+            }
+            bucket.push(tile);
         }
 
         let bounds;
@@ -5482,13 +6363,144 @@ class TilemapMath {
         tm._boundsTileH = tileH;
         tm._boundsDirty = false;
         tm._placedTiles = placedTiles;
+        tm._placedTilesDirty = false;
+        tm._chunks = chunks;
+        tm._tileIndex = tileIndex;
+        tm._chunkRenderCache = new Map();
 
         return bounds;
+    }
+
+    static getTileFast(tm, x, y) {
+        if (!tm || !tm.data) return 0;
+        const gx = Math.floor(x);
+        const gy = Math.floor(y);
+
+        if (Array.isArray(tm.data)) {
+            const cols = Number(tm.cols || tm.columns) || 0;
+            if (cols > 0 && gx >= 0 && gx < cols && gy >= 0) {
+                return tm.data[gy * cols + gx] || 0;
+            }
+            return 0;
+        }
+
+        if (tm._boundsDirty || !tm._tileIndex || tm._boundsDataRef !== tm.data) {
+            this.getBounds(tm);
+        }
+        return tm._tileIndex.get(this.packCoord(gx, gy)) || 0;
+    }
+
+    static updateCell(tm, x, y, tileId) {
+        if (!tm) return false;
+        if (!tm.data) tm.data = {};
+
+        const gx = Math.floor(x);
+        const gy = Math.floor(y);
+        const id = Number(tileId) || 0;
+
+        if (!tm._bounds || !tm._tileIndex || !tm._chunks || tm._boundsDirty || tm._boundsDataRef !== tm.data) {
+            this.getBounds(tm);
+        }
+
+        const pKey = this.packCoord(gx, gy);
+        const prevId = tm._tileIndex.get(pKey) || 0;
+        if (prevId === id) return false;
+
+        const key = `${gx},${gy}`;
+        if (id <= 0) {
+            delete tm.data[key];
+            tm._tileIndex.delete(pKey);
+        } else {
+            tm.data[key] = id;
+            tm._tileIndex.set(pKey, id);
+        }
+
+        const cKey = this.packChunkCoord(gx, gy);
+        let bucket = tm._chunks.get(cKey);
+        if (id <= 0) {
+            if (bucket) {
+                for (let i = 0; i < bucket.length; i++) {
+                    if (bucket[i].x === gx && bucket[i].y === gy) {
+                        bucket[i] = bucket[bucket.length - 1];
+                        bucket.pop();
+                        break;
+                    }
+                }
+                if (bucket.length === 0) tm._chunks.delete(cKey);
+            }
+        } else {
+            if (!bucket) {
+                bucket = [];
+                tm._chunks.set(cKey, bucket);
+            }
+            let updated = false;
+            for (let i = 0; i < bucket.length; i++) {
+                if (bucket[i].x === gx && bucket[i].y === gy) {
+                    bucket[i].tileId = id;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                bucket.push({ x: gx, y: gy, tileId: id });
+            }
+        }
+
+        if (tm._chunkRenderCache) tm._chunkRenderCache.delete(cKey);
+        tm._placedTilesDirty = true;
+
+        const tileW = Number(tm.width) || 32;
+        const tileH = Number(tm.height) || 32;
+        const bounds = tm._bounds;
+        if (id > 0) {
+            if (!bounds.hasTiles) {
+                bounds.minX = gx;
+                bounds.maxX = gx;
+                bounds.minY = gy;
+                bounds.maxY = gy;
+                bounds.hasTiles = true;
+            } else {
+                if (gx < bounds.minX) bounds.minX = gx;
+                if (gx > bounds.maxX) bounds.maxX = gx;
+                if (gy < bounds.minY) bounds.minY = gy;
+                if (gy > bounds.maxY) bounds.maxY = gy;
+            }
+            bounds.offsetX = bounds.minX * tileW;
+            bounds.offsetY = bounds.minY * tileH;
+            bounds.width = (bounds.maxX - bounds.minX + 1) * tileW;
+            bounds.height = (bounds.maxY - bounds.minY + 1) * tileH;
+        } else {
+            if (tm._tileIndex.size === 0) {
+                bounds.minX = 0;
+                bounds.maxX = 0;
+                bounds.minY = 0;
+                bounds.maxY = 0;
+                bounds.offsetX = 0;
+                bounds.offsetY = 0;
+                bounds.width = tileW;
+                bounds.height = tileH;
+                bounds.hasTiles = false;
+            } else if (gx === bounds.minX || gx === bounds.maxX || gy === bounds.minY || gy === bounds.maxY) {
+                tm._boundsDirty = true;
+            }
+        }
+
+        return true;
     }
 
     static getPlacedTiles(tm) {
         if (!tm) return [];
         this.getBounds(tm);
+        if (tm._placedTilesDirty && tm._chunks) {
+            const placedTiles = [];
+            for (const bucket of tm._chunks.values()) {
+                for (let i = 0; i < bucket.length; i++) {
+                    placedTiles.push(bucket[i]);
+                }
+            }
+            tm._placedTiles = placedTiles;
+            tm._placedTilesDirty = false;
+        }
         return tm._placedTiles || [];
     }
 
@@ -5587,24 +6599,11 @@ class TilemapSystem {
     }
 
     getTile(tm, x, y) {
-        if (!tm || !tm.data) return 0;
-        const key = `${Math.floor(x)},${Math.floor(y)}`;
-        return tm.data[key] || 0;
+        return TilemapMath.getTileFast(tm, x, y);
     }
 
     setTile(tm, x, y, tileId) {
-        if (!tm) return;
-        if (!tm.data) tm.data = {};
-        const key = `${Math.floor(x)},${Math.floor(y)}`;
-        const id = Number(tileId) || 0;
-
-        if (id <= 0) {
-            delete tm.data[key];
-        } else {
-            tm.data[key] = id;
-        }
-
-        TilemapMath.invalidateBounds(tm);
+        TilemapMath.updateCell(tm, x, y, tileId);
     }
 
     hasTile(tm, x, y) {
@@ -6469,10 +7468,16 @@ __exports.GenerateUUID = GenerateUUID;
 // === Module: Util/HexToVec4.js ===
 __reg.m["Util/HexToVec4.js"] = function(__require, __exports, __module) {
 const _colorCache = new Map();
+const MAX_COLOR_CACHE_SIZE = 256;
 
 function HexToVec4(hex) {
     if (!hex) return [1, 1, 1, 1];
-    if (_colorCache.has(hex)) return _colorCache.get(hex);
+    const cached = _colorCache.get(hex);
+    if (cached) {
+        _colorCache.delete(hex);
+        _colorCache.set(hex, cached);
+        return cached;
+    }
 
     let c = hex.replace("#", "");
     let r = 0, g = 0, b = 0, a = 1;
@@ -6493,7 +7498,10 @@ function HexToVec4(hex) {
     }
 
     const vec = [r, g, b, a];
-    if (_colorCache.size > 500) _colorCache.clear();
+    if (_colorCache.size >= MAX_COLOR_CACHE_SIZE) {
+        const oldestKey = _colorCache.keys().next().value;
+        _colorCache.delete(oldestKey);
+    }
     _colorCache.set(hex, vec);
     
     return vec;
@@ -6562,8 +7570,10 @@ __exports.SCRIPT_ID_REGEX = SCRIPT_ID_REGEX;
 };
 // === Module: Util/MapToCanvasPixels.js ===
 __reg.m["Util/MapToCanvasPixels.js"] = function(__require, __exports, __module) {
-function MapToCanvasPixels(e, canvas) {
-    const rect = canvas.getBoundingClientRect();
+function MapToCanvasPixels(e, canvas, cachedRect = null) {
+    const rect = (cachedRect && cachedRect.width > 0 && cachedRect.height > 0)
+        ? cachedRect
+        : canvas.getBoundingClientRect();
 
     const cx = e.touches ? e.touches[0].clientX : e.clientX;
     const cy = e.touches ? e.touches[0].clientY : e.clientY;
@@ -7084,6 +8094,14 @@ class OPFSHelper {
   // Returns directory handle for a project's assets folder (lupis-engine/projects/{projectId}/assets)
   static async getProjectAssetsDir(projectId) {
     try {
+      if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+        const isInsecure = typeof window !== 'undefined' && window.isSecureContext === false;
+        throw new Error(
+          isInsecure
+            ? 'OPFS requires a secure context (HTTPS or localhost).'
+            : 'Your browser does not support OPFS.'
+        );
+      }
       const root = await navigator.storage.getDirectory();
       const appDir = await root.getDirectoryHandle(ROOT_APP_DIR, { create: true });
       const projectsDir = await appDir.getDirectoryHandle(PROJECTS_DIR, { create: true });

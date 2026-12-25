@@ -1,8 +1,8 @@
 <template>
-  <div class="w-full h-full flex bg-background font-sans select-none overflow-hidden border-t border-border" data-testid="animator-timeline-section">
+  <div class="w-full h-full flex flex-col md:flex-row bg-background font-sans select-none overflow-hidden border-t border-border" data-testid="animator-timeline-section">
     
     <!-- Controls Sidebar -->
-    <div class="w-44 border-r border-border bg-muted/5 flex flex-col p-4 gap-4 shrink-0">
+    <div class="w-full md:w-44 border-b md:border-b-0 md:border-r border-border bg-muted/5 flex flex-col p-3 md:p-4 gap-3 md:gap-4 shrink-0">
       <div class="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Playback</div>
       
       <div class="flex flex-col gap-2">
@@ -52,14 +52,14 @@
           <div v-for="(sourceId, index) in frames" :key="index" @click="selectFrame(index)" class="relative w-28 h-full rounded-md border-2 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer group" :class="[ currentFrameIndex === index ? 'border-primary bg-primary/10 z-10 shadow-sm' : 'border-transparent bg-background/60 hover:bg-background hover:border-border' ]" data-testid="animator-timeline-frame-item" :data-frame-index="index">
             <div class="absolute top-2 left-2 text-[10px] font-mono font-bold opacity-20">#{{ index }}</div>
             
-            <button @click.stop="removeFrame(index)" v-if="frames.length > 1" class="absolute top-1 right-1 p-1 rounded hover:bg-destructive/20 text-destructive/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity" :class="{ 'opacity-100 text-destructive/70': currentFrameIndex === index }" data-testid="animator-timeline-remove-frame-btn">
+            <button @click.stop="removeFrame(index)" v-if="frames.length > 1" class="absolute top-1 right-1 p-1 rounded hover:bg-destructive/20 text-destructive/70 hover:text-destructive opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity" :class="{ 'md:opacity-100': currentFrameIndex === index }" data-testid="animator-timeline-remove-frame-btn">
               <Trash2 class="w-3.5 h-3.5" />
             </button>
 
             <div class="flex-1 w-full flex items-center justify-center px-2 py-4">
               <div class="w-16 h-16 rounded bg-muted/20 flex items-center justify-center border border-dashed border-border group-hover:border-primary/30 transition-colors relative overflow-hidden">
                 <div class="absolute inset-0 bg-[url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAABZJREFUeNpi2rVrv+Pv37//gZgAAgwAU2gOA70Q1P4AAAAASUVORD5CYII=')] opacity-10"></div>
-                <div v-if="getFrameStyle(sourceId)" :style="getFrameStyle(sourceId)" class="relative z-10"></div>
+                <div v-if="frameStyleMap[sourceId]" :style="frameStyleMap[sourceId]" class="relative z-10"></div>
                 <span v-else class="relative text-[10px] font-bold text-muted-foreground/40">{{ sourceId }}</span>
               </div>
             </div>
@@ -73,7 +73,7 @@
     </div>
 
     <!-- Source Inspector -->
-    <div class="w-[300px] bg-background flex flex-col shrink-0 border-l border-border overflow-hidden" data-testid="animator-timeline-source-inspector">
+    <div class="w-full md:w-[300px] bg-background flex flex-col shrink-0 border-t md:border-t-0 md:border-l border-border overflow-hidden" data-testid="animator-timeline-source-inspector">
       <div v-if="frames.length > 0" class="p-3 mt-1 space-y-1">
         <PropertyRow label="Source ID">
           <div class="flex gap-1.5 w-full items-center">
@@ -215,26 +215,34 @@ const updateCurrentSourceRect = (rect) => {
   syncAnimatorData();
 };
 
-const getFrameStyle = (sourceId) => {
+const frameStyleMap = computed(() => {
   const clip = activeClipData.value;
-  if (!clip || !resolvedAssetUrl.value) return null;
+  const url = resolvedAssetUrl.value;
+  const map = {};
+  if (!clip || !url || !clip.sources) return map;
 
-  const rect = clip.sources[sourceId] || { x: 0, y: 0, w: 0, h: 0 };
-  if (rect.w <= 0 || rect.h <= 0) return null;
-
-  const scale = Math.min(60 / rect.w, 60 / rect.h, 1.5);
   const isFlipped = clip.flipX ? -1 : 1;
-
-  return {
-    width: `${rect.w}px`,
-    height: `${rect.h}px`,
-    backgroundImage: `url('${resolvedAssetUrl.value}')`,
-    backgroundPosition: `-${rect.x}px -${rect.y}px`,
-    backgroundRepeat: 'no-repeat',
-    transform: `scale(${scale * isFlipped}, ${scale})`,
-    imageRendering: 'pixelated'
-  };
-};
+  const keys = Object.keys(clip.sources);
+  for (let i = 0; i < keys.length; i++) {
+    const sourceId = keys[i];
+    const rect = clip.sources[sourceId];
+    if (!rect || rect.w <= 0 || rect.h <= 0) {
+      map[sourceId] = null;
+      continue;
+    }
+    const scale = Math.min(60 / rect.w, 60 / rect.h, 1.5);
+    map[sourceId] = {
+      width: `${rect.w}px`,
+      height: `${rect.h}px`,
+      backgroundImage: `url('${url}')`,
+      backgroundPosition: `-${rect.x}px -${rect.y}px`,
+      backgroundRepeat: 'no-repeat',
+      transform: `scale(${scale * isFlipped}, ${scale})`,
+      imageRendering: 'pixelated'
+    };
+  }
+  return map;
+});
 
 const canResetSize = computed(() => {
   const assetId = activeClipData.value?.assetId || selectedEntity.value?.components?.SpriteRenderer?.assetId;

@@ -58,6 +58,18 @@
 
       <div class="flex-1"></div>
 
+      <IconButton
+        data-testid="script-more-btn"
+        ghost
+        :disabled="!selectedItem"
+        tooltip="More actions"
+        title="More actions"
+        aria-label="More actions"
+        @click.stop="openSelectedMenu"
+      >
+        <MoreVertical class="w-4 h-4" />
+      </IconButton>
+
       <BaseSearchInput data-testid="search-script-input" v-model="searchQuery" placeholder="Search scripts..." />
       <IconButton 
         data-testid="create-script-btn"
@@ -142,8 +154,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue';
-import { LayoutGrid, List, FileCode2, ChevronRight, Plus } from 'lucide-vue-next';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { LayoutGrid, List, FileCode2, ChevronRight, Plus, MoreVertical } from 'lucide-vue-next';
 
 import {
   BaseSearchInput,
@@ -185,6 +197,19 @@ const {
 } = useScriptMenu(selectedId, scriptLogic);
 
 const dragOverBreadcrumb = ref(null);
+
+const selectedItem = computed(() => {
+  if (!selectedId.value) return null;
+  const folder = visibleFolders.value.find(f => f.id === selectedId.value);
+  if (folder) return { ...folder, type: 'folder', isFolder: true };
+  return visibleScripts.value.find(s => s.id === selectedId.value) || null;
+});
+
+const openSelectedMenu = (e) => {
+  if (!selectedItem.value) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  handleContextMenu({ clientX: rect.left, clientY: rect.bottom }, selectedItem.value);
+};
 
 const handleBreadcrumbDrop = (e, targetFolderId) => {
   dragOverBreadcrumb.value = null;

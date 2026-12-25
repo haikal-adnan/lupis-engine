@@ -1,6 +1,10 @@
 <!-- EditorLayout.vue -->
 <script setup>
 import { ref, computed, onUnmounted, watch } from 'vue'
+import { PanelLeftOpen, PanelLeftClose, PanelRightOpen, PanelRightClose } from 'lucide-vue-next'
+import { useMobileEditor } from '@composables/composables.js'
+
+const { isMobileLayout: isNarrowScreen } = useMobileEditor()
 
 const props = defineProps({
   isLeftCollapsed: { type: Boolean, default: false },
@@ -67,11 +71,12 @@ const usePanelResize = (side, defaultWidth, collapsedProp, updateCollapsed, isHi
   }
 
   const start = () => {
-    if (isHiddenProp.value) return 
+    if (isHiddenProp.value || isNarrowScreen.value) return 
     if (collapsedProp.value) width.value = CONFIG.COLLAPSED_WIDTH
     isResizing.value = true
-    document.addEventListener('mousemove', handleMove)
-    document.addEventListener('mouseup', stop)
+    document.addEventListener('pointermove', handleMove)
+    document.addEventListener('pointerup', stop)
+    document.addEventListener('pointercancel', stop)
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
     document.body.classList.add('resizing') 
@@ -79,8 +84,9 @@ const usePanelResize = (side, defaultWidth, collapsedProp, updateCollapsed, isHi
 
   const stop = () => {
     isResizing.value = false
-    document.removeEventListener('mousemove', handleMove)
-    document.removeEventListener('mouseup', stop)
+    document.removeEventListener('pointermove', handleMove)
+    document.removeEventListener('pointerup', stop)
+    document.removeEventListener('pointercancel', stop)
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
     document.body.classList.remove('resizing')
@@ -144,22 +150,24 @@ const startBottomResize = () => {
         bottomHeight.value = 10
     }
     isBottomResizing.value = true
-    document.addEventListener('mousemove', handleBottomMove)
-    document.addEventListener('mouseup', stopBottomResize)
+    document.addEventListener('pointermove', handleBottomMove)
+    document.addEventListener('pointerup', stopBottomResize)
+    document.addEventListener('pointercancel', stopBottomResize)
     document.body.style.cursor = 'row-resize'
     document.body.style.userSelect = 'none'
 }
 const handleBottomMove = (e) => {
     const windowHeight = window.innerHeight
     let newH = windowHeight - e.clientY - CONFIG.BOTTOM_BAR_HEIGHT
-    const maxH = windowHeight * 0.50
+    const maxH = windowHeight * (isNarrowScreen.value ? 0.60 : 0.50)
     if (newH > maxH) newH = maxH
     bottomHeight.value = Math.max(0, newH)
 }
 const stopBottomResize = () => {
     isBottomResizing.value = false
-    document.removeEventListener('mousemove', handleBottomMove)
-    document.removeEventListener('mouseup', stopBottomResize)
+    document.removeEventListener('pointermove', handleBottomMove)
+    document.removeEventListener('pointerup', stopBottomResize)
+    document.removeEventListener('pointercancel', stopBottomResize)
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
     if (bottomHeight.value < 50) handleClose()
@@ -170,6 +178,60 @@ const handleClose = () => {
     bottomHeight.value = 0
     emit('close')
 }
+onUnmounted(() => stopBottomResize())
+
+const hasOpenMobileDrawer = computed(() => {
+  if (!isNarrowScreen.value) return false
+  return (!props.hideLeft && !props.isLeftCollapsed) || (!props.hideRight && !props.isRightCollapsed)
+})
+
+const closeMobileDrawers = () => {
+  if (!props.isLeftCollapsed) emit('update:isLeftCollapsed', true)
+  if (!props.isRightCollapsed) emit('update:isRightCollapsed', true)
+}
+
+watch(() => props.isLeftCollapsed, (collapsed) => {
+  if (isNarrowScreen.value && !collapsed && !props.isRightCollapsed) {
+    emit('update:isRightCollapsed', true)
+  }
+})
+
+watch(() => props.isRightCollapsed, (collapsed) => {
+  if (isNarrowScreen.value && !collapsed && !props.isLeftCollapsed) {
+    emit('update:isLeftCollapsed', true)
+  }
+})
+
+const leftPanelInlineStyle = computed(() => {
+  if (isNarrowScreen.value) {
+    return {
+      width: props.isLeftCollapsed ? '0px' : 'min(85vw, 320px)',
+      transform: props.isLeftCollapsed ? 'translateX(-100%)' : 'translateX(0)',
+      bottom: actualBottomBarHeight.value + 'px',
+      transition: `transform ${CONFIG.TRANSITION}, width ${CONFIG.TRANSITION}`
+    }
+  }
+  return {
+    ...left.panelStyle.value,
+    bottom: (actualBottomBarHeight.value + currentBottomHeight.value) + 'px'
+  }
+})
+
+const rightPanelInlineStyle = computed(() => {
+  if (isNarrowScreen.value) {
+    return {
+      width: props.isRightCollapsed ? '0px' : 'min(85vw, 320px)',
+      transform: props.isRightCollapsed ? 'translateX(100%)' : 'translateX(0)',
+      bottom: actualBottomBarHeight.value + 'px',
+      transition: `transform ${CONFIG.TRANSITION}, width ${CONFIG.TRANSITION}`
+    }
+  }
+  return {
+    ...right.panelStyle.value,
+    bottom: (actualBottomBarHeight.value + currentBottomHeight.value) + 'px'
+  }
+})
+
 defineExpose({
     setBottomPanel: (isOpen) => {
         if (isOpen) bottomHeight.value = lastOpenHeight.value < 150 ? 250 : lastOpenHeight.value
@@ -179,16 +241,17 @@ defineExpose({
 })
 
 const canvasStyle = computed(() => ({
-  '--left-width': `${left.activeWidth.value}px`,
-  '--right-width': `${right.activeWidth.value}px`,
-  bottom: `${actualBottomBarHeight.value + currentBottomHeight.value}px`, 
+  '--left-width': isNarrowScreen.value ? '0px' : `${left.activeWidth.value}px`,
+  '--right-width': isNarrowScreen.value ? '0px' : `${right.activeWidth.value}px`,
+  bottom: `${actualBottomBarHeight.value + (isNarrowScreen.value ? 0 : currentBottomHeight.value)}px`, 
   transition: 'none'
 }))
 </script>
 
 <template>
   <div 
-    class="w-screen h-screen relative bg-background text-foreground overflow-hidden font-sans"
+    class="w-full relative bg-background text-foreground overflow-hidden font-sans"
+    style="height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));"
     :class="{ 'select-none pointer-events-none-panels': isAnyPanelResizing }"
   >
     
@@ -213,20 +276,75 @@ const canvasStyle = computed(() => ({
         </div>
       </div>
 
+      <div
+        v-if="hasOpenMobileDrawer"
+        class="absolute inset-0 z-30 bg-black/40"
+        data-testid="mobile-drawer-backdrop"
+        @click="closeMobileDrawers"
+      ></div>
+
+      <button
+        v-if="isNarrowScreen && !hideLeft && isLeftCollapsed"
+        type="button"
+        data-testid="mobile-open-left-drawer"
+        aria-label="Open Left Panel"
+        class="absolute top-2 left-2 z-25 w-10 h-10 rounded-lg border border-border bg-background text-foreground flex items-center justify-center shadow-sm cursor-pointer"
+        @click="emit('update:isLeftCollapsed', false)"
+      >
+        <PanelLeftOpen class="w-4 h-4" />
+      </button>
+
+      <button
+        v-if="isNarrowScreen && !hideLeft && !isLeftCollapsed"
+        type="button"
+        data-testid="mobile-close-left-drawer"
+        aria-label="Close Left Panel"
+        class="absolute top-2 z-50 w-9 h-9 rounded-lg border border-border bg-background text-foreground flex items-center justify-center shadow-sm cursor-pointer"
+        style="left: calc(min(85vw, 320px) + 8px);"
+        @click="emit('update:isLeftCollapsed', true)"
+      >
+        <PanelLeftClose class="w-4 h-4" />
+      </button>
+
+      <button
+        v-if="isNarrowScreen && !hideRight && isRightCollapsed"
+        type="button"
+        data-testid="mobile-open-right-drawer"
+        aria-label="Open Right Panel"
+        class="absolute top-2 right-2 z-25 w-10 h-10 rounded-lg border border-border bg-background text-foreground flex items-center justify-center shadow-sm cursor-pointer"
+        @click="emit('update:isRightCollapsed', false)"
+      >
+        <PanelRightOpen class="w-4 h-4" />
+      </button>
+
+      <button
+        v-if="isNarrowScreen && !hideRight && !isRightCollapsed"
+        type="button"
+        data-testid="mobile-close-right-drawer"
+        aria-label="Close Right Panel"
+        class="absolute top-2 z-50 w-9 h-9 rounded-lg border border-border bg-background text-foreground flex items-center justify-center shadow-sm cursor-pointer"
+        style="right: calc(min(85vw, 320px) + 8px);"
+        @click="emit('update:isRightCollapsed', true)"
+      >
+        <PanelRightClose class="w-4 h-4" />
+      </button>
+
       <aside 
         v-if="!hideLeft"
-        class="absolute top-0 left-0 z-20 bg-background flex border-r border-border group/left will-change-[width]"
-        :style="{ ...left.panelStyle.value, bottom: (actualBottomBarHeight + currentBottomHeight) + 'px' }"
+        class="absolute top-0 left-0 bg-background flex border-r border-border group/left will-change-[width]"
+        :class="isNarrowScreen ? 'z-40 shadow-xl' : 'z-20'"
+        :style="leftPanelInlineStyle"
       >
         <div class="flex-1 overflow-hidden h-full w-full relative">
-          <div :style="{ minWidth: isLeftCollapsed ? 'auto' : CONFIG.MIN_WIDTH + 'px' }" class="h-full">
+          <div :style="{ minWidth: isLeftCollapsed || isNarrowScreen ? 'auto' : CONFIG.MIN_WIDTH + 'px' }" class="h-full">
             <slot name="left-panel" />
           </div>
         </div>
         
         <div 
+          v-if="!isNarrowScreen"
           class="w-4 -right-2 h-full cursor-col-resize absolute z-50 flex justify-center items-center group touch-none"
-          @mousedown.prevent="left.start"
+          @pointerdown.prevent="left.start"
         >
           <div class="w-1 h-full transition-colors duration-200 rounded-full group-hover:bg-primary/50 active:bg-primary"></div>
         </div>
@@ -234,18 +352,20 @@ const canvasStyle = computed(() => ({
 
       <aside 
         v-if="!hideRight"
-        class="absolute top-0 right-0 z-20 bg-background flex border-l border-border will-change-[width]"
-        :style="{ ...right.panelStyle.value, bottom: (actualBottomBarHeight + currentBottomHeight) + 'px' }"
+        class="absolute top-0 right-0 bg-background flex border-l border-border will-change-[width]"
+        :class="isNarrowScreen ? 'z-40 shadow-xl' : 'z-20'"
+        :style="rightPanelInlineStyle"
       >
         <div 
+          v-if="!isNarrowScreen"
           class="w-4 -left-2 h-full cursor-col-resize absolute z-50 flex justify-center items-center group touch-none"
-          @mousedown.prevent="right.start"
+          @pointerdown.prevent="right.start"
         >
           <div class="w-1 h-full transition-colors duration-200 rounded-full group-hover:bg-primary/50 active:bg-primary"></div>
         </div>
 
         <div class="flex-1 overflow-hidden h-full w-full relative">
-          <div :style="{ minWidth: isRightCollapsed ? 'auto' : CONFIG.MIN_WIDTH + 'px' }" class="h-full">
+          <div :style="{ minWidth: isRightCollapsed || isNarrowScreen ? 'auto' : CONFIG.MIN_WIDTH + 'px' }" class="h-full">
             <slot name="right-panel" />
           </div>
         </div>
@@ -267,11 +387,11 @@ const canvasStyle = computed(() => ({
 
       <div 
         v-if="!hideBottom"
-        class="absolute inset-x-0 z-[60] h-3 cursor-row-resize flex items-center justify-center group touch-none hover:bg-primary/5 transition-colors"
-        :style="{ bottom: (actualBottomBarHeight + currentBottomHeight - 6) + 'px' }" 
-        @mousedown.prevent="startBottomResize"
+        class="absolute inset-x-0 z-[60] h-4 cursor-row-resize flex items-center justify-center group touch-none hover:bg-primary/5 transition-colors"
+        :style="{ bottom: (actualBottomBarHeight + currentBottomHeight - 8) + 'px' }" 
+        @pointerdown.prevent="startBottomResize"
       >
-         <div class="w-12 h-1 rounded-full bg-border/0 group-hover:bg-primary/50 transition-colors"></div>
+         <div class="w-12 h-1 rounded-full bg-border/40 group-hover:bg-primary/50 transition-colors"></div>
       </div>
 
       <div 
