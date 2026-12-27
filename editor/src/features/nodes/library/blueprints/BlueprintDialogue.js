@@ -22,40 +22,47 @@ export const BlueprintDialogue = {
           { id: 'dialogMap', dataType: 'map', color: '#FF8A65' },
           { id: 'charMap', dataType: 'map', color: '#FF8A65' },
           { id: 'dialogId', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'jumpToId', dataType: 'string', color: '#F48FB1', defaultValue: '' },
           { id: 'textEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'dialogText' },
           { id: 'speakerEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'characterName' },
           { id: 'portraitEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'spriteCharacter' },
           { id: 'nameEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'nameBox' },
           { id: 'clickEntity', dataType: 'string', color: '#F48FB1', defaultValue: '' },
-          { id: 'speed', dataType: 'number', color: '#64B5F6', defaultValue: 40 }
+          { id: 'speed', dataType: 'number', color: '#64B5F6', defaultValue: 40 },
+          { id: 'allowInput', dataType: 'boolean', color: '#81C784', defaultValue: true }
         ],
         outputs: [
           { id: 'onNext', dataType: 'execution', color: '#FFFFFF' },
           { id: 'onChoice', dataType: 'execution', color: '#FFFFFF' },
           { id: 'onEnd', dataType: 'execution', color: '#FFFFFF' },
           { id: 'nextDialogId', dataType: 'string', color: '#F48FB1' },
-          { id: 'choices', dataType: 'list', color: '#81C784' }
+          { id: 'choices', dataType: 'list', color: '#81C784' },
+          { id: 'isTyping', dataType: 'boolean', color: '#81C784' }
         ],
         data: {
           values: {
             dialogId: '',
+            jumpToId: '',
             textEntity: 'dialogText',
             speakerEntity: 'characterName',
             portraitEntity: 'spriteCharacter',
             nameEntity: 'nameBox',
             clickEntity: '',
-            speed: 40
+            speed: 40,
+            allowInput: true
           },
           code:
 `const dialogMap = inputs.dialogMap;
 const charMap = inputs.charMap;
 const dialogId = inputs.dialogId;
+const jumpToId = inputs.jumpToId;
 const textEntity = inputs.textEntity;
 const speakerEntity = inputs.speakerEntity;
 const portraitEntity = inputs.portraitEntity;
 const nameEntity = inputs.nameEntity;
 const clickEntity = inputs.clickEntity;
 const speed = inputs.speed;
+const allowInput = inputs.allowInput;
 
 const helper = context.toolkit && context.toolkit.dialogue;
 if (helper) {
@@ -66,6 +73,7 @@ if (helper) {
     outputs.onEnd = res.onEnd;
     outputs.nextDialogId = res.nextDialogId;
     outputs.choices = res.choices;
+    outputs.isTyping = res.isTyping;
   }
 }
 return;`
@@ -88,24 +96,28 @@ return;`
           { id: 'choices', dataType: 'list', color: '#81C784' },
           { id: 'buttonEntities', dataType: 'list', color: '#81C784', defaultValue: ['btnChoice1', 'btnChoice2', 'btnChoice3'] },
           { id: 'textEntities', dataType: 'list', color: '#81C784', defaultValue: ['btnChoice1Text', 'btnChoice2Text', 'btnChoice3Text'] },
-          { id: 'activationDelay', dataType: 'number', color: '#64B5F6', defaultValue: 0.25 }
+          { id: 'activationDelay', dataType: 'number', color: '#64B5F6', defaultValue: 0.25 },
+          { id: 'allowInput', dataType: 'boolean', color: '#81C784', defaultValue: true }
         ],
         outputs: [
           { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'nextDialogId', dataType: 'string', color: '#F48FB1' }
+          { id: 'nextDialogId', dataType: 'string', color: '#F48FB1' },
+          { id: 'isCompleted', dataType: 'boolean', color: '#81C784' }
         ],
         data: {
           values: {
             choices: [],
             buttonEntities: ['btnChoice1', 'btnChoice2', 'btnChoice3'],
             textEntities: ['btnChoice1Text', 'btnChoice2Text', 'btnChoice3Text'],
-            activationDelay: 0.25
+            activationDelay: 0.25,
+            allowInput: true
           },
           code:
 `const choices = inputs.choices;
 const buttonEntities = inputs.buttonEntities;
 const textEntities = inputs.textEntities;
 const activationDelay = inputs.activationDelay;
+const allowInput = inputs.allowInput;
 
 const helper = context.toolkit && context.toolkit.dialogue;
 if (helper) {
@@ -113,6 +125,7 @@ if (helper) {
   if (res) {
     outputs.execOut = res.execOut;
     outputs.nextDialogId = res.nextDialogId;
+    outputs.isCompleted = res.isCompleted;
   }
 }
 return;`

@@ -29,9 +29,21 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
 
   dialogMap = context.assert.exists(dialogMap, 'Dialog Map must be provided');
 
+  const jumpToId = inputs.jumpToId ? String(inputs.jumpToId).trim() : '';
   let dialogId = inputs.dialogId;
-  if (state.vnNextDialogId && (dialogId === state.vnLastDialogId || !dialogId)) {
-    dialogId = state.vnNextDialogId;
+  if (jumpToId) {
+    state.vnNextDialogId = false;
+    dialogId = jumpToId;
+    state.vnLastInputDialogId = inputs.dialogId;
+  } else if (dialogId && state.vnLastInputDialogId !== undefined && dialogId !== state.vnLastInputDialogId) {
+    state.vnNextDialogId = false;
+    state.vnLastInputDialogId = dialogId;
+  } else {
+    if (state.vnNextDialogId && (dialogId === state.vnLastInputDialogId || !dialogId)) {
+      dialogId = state.vnNextDialogId;
+      state.vnNextDialogId = false;
+    }
+    state.vnLastInputDialogId = inputs.dialogId;
   }
   if (!dialogId && dialogMap) {
     const keys = Object.keys(dialogMap);
@@ -48,7 +60,8 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
     onChoice: Boolean(outputs.onChoice),
     onEnd: Boolean(outputs.onEnd),
     nextDialogId: outputs.nextDialogId || '',
-    choices: outputs.choices || []
+    choices: outputs.choices || [],
+    isTyping: Boolean(state.vnIsTyping)
   });
 
   if (!entry) {
@@ -377,9 +390,12 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
   const currentPointer = context.input ? context.input.getPointer() : false;
   state.vnWasDown = Boolean(currentPointer && currentPointer.down);
 
+  const allowInput = inputs.allowInput !== false && inputs.allowInput !== 'false';
+
   if (speed === 0 || fullText.length === 0) {
     state.vnIndex = fullText.length;
     state.vnIsTyping = false;
+    outputs.isTyping = false;
     textComp.value = fullText;
     triggerPendingEmits(fullText.length);
     if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
@@ -391,6 +407,7 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
   } else {
     state.vnIndex = 0;
     state.vnIsTyping = true;
+    outputs.isTyping = true;
     textComp.value = '';
     triggerPendingEmits(0);
   }
@@ -410,15 +427,15 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
 
     const kbd = context.input && context.input.keyboard;
     const isKeyAdvance = Boolean(
-      kbd && (
-        kbd.isPressed('Space') ||
-        kbd.isPressed('Enter') ||
-        kbd.isPressed('KeyZ')
+      allowInput && kbd && (
+        kbd.isPressed('space') ||
+        kbd.isPressed('enter') ||
+        kbd.isPressed('z')
       )
     );
 
     let isPointerClick = false;
-    if (isNewPointerDown) {
+    if (allowInput && isNewPointerDown) {
       if (clickEnt) {
         if (clickEnt.active !== false && clickEnt.visible !== false) {
           if (context.input && typeof context.input.isPointerOver === 'function') {
@@ -437,6 +454,7 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
         state.vnIndex = state.vnTargetText.length;
         textComp.value = state.vnTargetText;
         state.vnIsTyping = false;
+        outputs.isTyping = false;
         triggerPendingEmits(state.vnTargetText.length);
         if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
           state.vnCompleted = true;
@@ -458,6 +476,7 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
 
       if (state.vnIndex >= state.vnTargetText.length) {
         state.vnIsTyping = false;
+        outputs.isTyping = false;
         if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
           state.vnCompleted = true;
           outputs.choices = entry.choices;
@@ -489,7 +508,8 @@ export function processDialogueRunner(stateOrParams, inputsOrContext, outputsMay
     onChoice: Boolean(outputs.onChoice),
     onEnd: Boolean(outputs.onEnd),
     nextDialogId: outputs.nextDialogId || '',
-    choices: outputs.choices || []
+    choices: outputs.choices || [],
+    isTyping: Boolean(state.vnIsTyping)
   };
   Object.assign(outputs, result);
   return result;
@@ -642,12 +662,22 @@ export function processChoicePresenter(stateOrParams, inputsOrContext, outputsMa
   }
 
   state.choiceShowTime = Date.now();
+  state.choiceCompleted = false;
+  outputs.isCompleted = false;
+  const allowInput = inputs.allowInput !== false && inputs.allowInput !== 'false';
   const initPointer = context.input ? context.input.getPointer() : false;
   state.choiceWasDown = Boolean(initPointer && initPointer.down);
 
   context.onTick(() => {
+    if (state.choiceCompleted) return;
+
     const pointer = context.input ? context.input.getPointer() : false;
     const isPointerDown = pointer && pointer.down;
+
+    if (!allowInput) {
+      state.choiceWasDown = Boolean(isPointerDown);
+      return;
+    }
 
     const rawDelay = Number(inputs.activationDelay);
     const delay = isNaN(rawDelay) ? 0.25 : Math.max(0, rawDelay);
@@ -685,6 +715,8 @@ export function processChoicePresenter(stateOrParams, inputsOrContext, outputsMa
       }
       if (isHovering) {
         const selected = choices[i];
+        state.choiceCompleted = true;
+        outputs.isCompleted = true;
 
         for (let j = 0; j < buttons.length; j++) {
           const b = context.entity.get(buttons[j]);
@@ -722,7 +754,8 @@ export function processChoicePresenter(stateOrParams, inputsOrContext, outputsMa
   });
   const result = {
     execOut: Boolean(outputs.execOut),
-    nextDialogId: outputs.nextDialogId || ''
+    nextDialogId: outputs.nextDialogId || '',
+    isCompleted: Boolean(state.choiceCompleted)
   };
   Object.assign(outputs, result);
   return result;

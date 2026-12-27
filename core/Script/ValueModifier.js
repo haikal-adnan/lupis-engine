@@ -1,10 +1,12 @@
 // Transforms an input value via arithmetic, string, logic, array, or template formatters
-export function applyModifier(rawVal, modifier) {
+export function applyModifier(rawVal, modifier, resolveVariable = null) {
   if (!modifier) return rawVal;
 
   let val = rawVal;
   const modType = modifier.type;
-  const modValue = modifier.value;
+  const modValue = (modifier.valueMode === 'variable' && modifier.valueVariableId && typeof resolveVariable === 'function')
+    ? resolveVariable(modifier.valueVariableId)
+    : modifier.value;
 
   if (modType && modType !== 'none') {
     switch (modType) {
@@ -84,12 +86,12 @@ export function applyModifier(rawVal, modifier) {
 }
 
 // Sequentially applies an array or single modifier to an input value
-export function applyModifiers(rawVal, modifiers) {
+export function applyModifiers(rawVal, modifiers, resolveVariable = null) {
   if (!modifiers) return rawVal;
   if (Array.isArray(modifiers)) {
-    return modifiers.reduce((acc, mod) => applyModifier(acc, mod), rawVal);
+    return modifiers.reduce((acc, mod) => applyModifier(acc, mod, resolveVariable), rawVal);
   }
-  return applyModifier(rawVal, modifiers);
+  return applyModifier(rawVal, modifiers, resolveVariable);
 }
 
 export default {

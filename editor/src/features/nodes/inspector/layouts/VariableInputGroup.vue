@@ -12,7 +12,7 @@
         />
       </div>
 
-      <BaseDropdown v-if="!isStringType && modifierOptions.length > 0" align="right">
+      <BaseDropdown v-if="modifierOptions.length > 0" align="right">
         <template #trigger="{ isOpen }">
           <button 
             type="button"
@@ -70,14 +70,49 @@
       />
     </div>
 
-    <div v-else-if="hasActiveModifier && showsNumberInput" class="w-full">
+    <div v-if="hasActiveModifier && showsOperandInput" class="flex items-start gap-1.5 w-full">
+      <IconButton
+        v-if="!isValueInputDisabled"
+        @click="toggleModifierValueMode"
+        :active="modifierValueMode === 'variable'"
+        :disabled="disabled"
+        :tooltip="modifierValueMode === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+        class="shrink-0"
+        data-testid="node-inspector-var-group-modifier-mode-toggle"
+      >
+        <Variable v-if="modifierValueMode === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+        <Edit3 v-else class="w-3.5 h-3.5" />
+      </IconButton>
+
+      <div v-if="modifierValueMode === 'variable' && !isValueInputDisabled" class="flex-1 min-w-0">
+        <VariableSelect
+          :model-value="modifier.valueVariableId || ''"
+          :filter-by-type="isNumericOperand"
+          :data-type="isNumericOperand ? 'number' : ''"
+          :disabled="disabled"
+          @update:model-value="handleUpdateModifierVariable"
+          data-testid="node-inspector-var-group-modifier-variable"
+        />
+      </div>
+
       <BaseNumber
+        v-else-if="showsNumberInput"
         :model-value="modifier.value ?? 0"
         :prefix="modifierPrefix"
         :disabled="disabled || isValueInputDisabled"
         @update:model-value="handleUpdateModifierValue"
-        class="font-mono text-xs w-full"
+        class="font-mono text-xs flex-1 min-w-0"
         data-testid="node-inspector-var-group-modifier-number-input"
+      />
+
+      <BaseInput
+        v-else-if="showsTextInput"
+        :model-value="modifier.value ?? ''"
+        :disabled="disabled"
+        placeholder="Enter text..."
+        @update:model-value="handleUpdateModifierTextValue"
+        class="flex-1 min-w-0"
+        data-testid="node-inspector-var-group-modifier-text-input"
       />
     </div>
   </div>
@@ -85,9 +120,9 @@
 
 <script setup>
 import { computed } from 'vue';
-import { MoreVertical, Trash2 } from 'lucide-vue-next';
+import { MoreVertical, Trash2, Variable, Edit3 } from 'lucide-vue-next';
 import { VariableSelect } from '@nodes/nodes.js';
-import { BaseDropdown, BaseNumber, BaseInput } from '@components/components.js';
+import { BaseDropdown, BaseNumber, BaseInput, IconButton } from '@components/components.js';
 
 const props = defineProps({
   bindingValue: [String, Number],
@@ -128,6 +163,14 @@ const modifierOptions = computed(() => {
       { label: 'Invert (-X)', value: 'invert' },
       { label: 'Absolute (|X|)', value: 'abs' }
     ];
+  } else if (type === 'string' || type === 'text') {
+    return [
+      { label: 'Append (Suffix)', value: 'append' },
+      { label: 'Prepend (Prefix)', value: 'prepend' },
+      { label: 'Uppercase', value: 'uppercase' },
+      { label: 'Lowercase', value: 'lowercase' },
+      { label: 'Trim', value: 'trim' }
+    ];
   } else if (type === 'boolean') {
     return [{ label: 'Invert (NOT !)', value: 'not' }];
   } else if (type === 'list') {
@@ -143,8 +186,20 @@ const modifierOptions = computed(() => {
   return [];
 });
 
+const modifierValueMode = computed(() => props.modifier?.valueMode || 'input');
+
 const showsNumberInput = computed(() => {
   return ['add', 'subtract', 'multiply', 'divide', 'at_index', 'invert', 'abs'].includes(props.modifier?.type);
+});
+
+const showsTextInput = computed(() => {
+  return ['append', 'prepend'].includes(props.modifier?.type);
+});
+
+const showsOperandInput = computed(() => showsNumberInput.value || showsTextInput.value);
+
+const isNumericOperand = computed(() => {
+  return ['add', 'subtract', 'multiply', 'divide', 'at_index'].includes(props.modifier?.type);
 });
 
 const isValueInputDisabled = computed(() => {
@@ -172,12 +227,20 @@ function handleApplyModifier(type, close) {
   let defaultVal = 0;
   if (props.dataType === 'boolean') {
     defaultVal = false;
-  } else if (props.dataType === 'string') {
+  } else if (isStringType.value) {
     defaultVal = '';
   }
 
-  const val = props.modifier?.value ?? defaultVal;
-  emit('update:modifier', { type, value: val });
+  const nextVal = ['append', 'prepend'].includes(type)
+    ? String(props.modifier?.value ?? '')
+    : (props.modifier?.value ?? defaultVal);
+  emit('update:modifier', {
+    ...props.modifier,
+    type,
+    value: nextVal,
+    valueMode: props.modifier?.valueMode || 'input',
+    valueVariableId: props.modifier?.valueVariableId || ''
+  });
   if (typeof close === 'function') close();
 }
 
@@ -186,8 +249,21 @@ function handleClearModifier(close) {
   if (typeof close === 'function') close();
 }
 
+function toggleModifierValueMode() {
+  const nextMode = modifierValueMode.value === 'variable' ? 'input' : 'variable';
+  emit('update:modifier', { ...props.modifier, valueMode: nextMode });
+}
+
+function handleUpdateModifierVariable(valueVariableId) {
+  emit('update:modifier', { ...props.modifier, valueMode: 'variable', valueVariableId: valueVariableId || '' });
+}
+
 function handleUpdateModifierValue(val) {
-  emit('update:modifier', { ...props.modifier, value: Number(val) || 0 });
+  emit('update:modifier', { ...props.modifier, valueMode: 'input', value: Number(val) || 0 });
+}
+
+function handleUpdateModifierTextValue(val) {
+  emit('update:modifier', { ...props.modifier, valueMode: 'input', value: val ?? '' });
 }
 </script>
 

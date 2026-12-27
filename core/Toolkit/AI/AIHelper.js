@@ -12,9 +12,12 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
   const transform = target.components && target.components.Transform;
   const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
 
+  const movementMode = String(inputs.movementMode || '1d').toLowerCase() === '2d' ? '2d' : '1d';
+
   if (!target._ai) {
     target._ai = {
       spawnX: transform ? transform.x : 0,
+      spawnY: transform ? transform.y : 0,
       patrolDir: 1,
       isChasing: false,
       inAttackRange: false,
@@ -57,6 +60,7 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
   if (isCombatAttacking) {
     if (phys) {
       phys.velocityX = 0;
+      if (movementMode === '2d') phys.velocityY = 0;
       phys.movementState = 'attack';
     }
     outputs.execOut = true;
@@ -96,6 +100,7 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
   let closestPlayer = null;
   let minDistance = Infinity;
   let playerDeltaX = 0;
+  let playerDeltaY = 0;
 
   let players = [];
   if (context.entity && typeof context.entity.getAllByTag === 'function') {
@@ -124,6 +129,7 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
       minDistance = dist;
       closestPlayer = p;
       playerDeltaX = dx;
+      playerDeltaY = dy;
     }
   }
 
@@ -131,6 +137,7 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
   let isChasing = false;
   let inAttackRange = false;
   let moveVelX = 0;
+  let moveVelY = 0;
   let movementState = 'idle';
 
   if (closestPlayer) {
@@ -141,13 +148,20 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
       if (minDistance <= stopRadius) {
         inAttackRange = true;
         moveVelX = 0;
+        moveVelY = 0;
         movementState = 'idle';
         ai.facing = playerDeltaX < 0 ? 'left' : 'right';
         outputs.onInAttackRange = true;
       } else {
-        const dirX = playerDeltaX < 0 ? -1 : 1;
-        ai.facing = dirX < 0 ? 'left' : 'right';
-        moveVelX = dirX * chaseSpeed;
+        if (movementMode === '2d' && minDistance > 0) {
+          const invDist = 1 / minDistance;
+          moveVelX = playerDeltaX * invDist * chaseSpeed;
+          moveVelY = playerDeltaY * invDist * chaseSpeed;
+        } else {
+          const dirX = playerDeltaX < 0 ? -1 : 1;
+          moveVelX = dirX * chaseSpeed;
+        }
+        ai.facing = playerDeltaX < 0 ? 'left' : 'right';
         movementState = 'run';
       }
     }
@@ -179,12 +193,16 @@ export function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe,
 
   if (phys) {
     phys.velocityX = moveVelX;
+    if (movementMode === '2d') {
+      phys.velocityY = moveVelY;
+      phys._skipDragY = moveVelY !== 0;
+    }
     phys.facingDirection = ai.facing;
     phys.movementState = movementState;
-    phys._isIntentionalMove = Math.abs(moveVelX) > INTENTIONAL_MOVE_SPEED;
+    phys._isIntentionalMove = (movementMode === '2d' ? Math.hypot(moveVelX, moveVelY) : Math.abs(moveVelX)) > INTENTIONAL_MOVE_SPEED;
     phys._skipDragX = moveVelX !== 0;
   } else if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-    context.collider.moveAndSlide(target, moveVelX * dt, 0);
+    context.collider.moveAndSlide(target, moveVelX * dt, movementMode === '2d' ? moveVelY * dt : 0);
   }
 
   if (transform && autoFlipX) {

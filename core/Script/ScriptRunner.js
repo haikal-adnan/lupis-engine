@@ -266,6 +266,18 @@ export default class ScriptRunner {
         });
     }
 
+    _resolveEdgeDuration(modifier) {
+        if (modifier?.durationMode === 'variable') {
+            if (!modifier.durationVariableId) return 0;
+            const raw = Number(this.getVariable(modifier.durationVariableId));
+            return Number.isFinite(raw) && raw > 0 ? raw : 0;
+        }
+        const raw = Number(modifier?.duration);
+        return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    }
+
+    _resolveModifierVariable = (varId) => this.getVariable(varId);
+
     _resolveExecInSignal(node) {
         const mode = node.data?.valueModes?.execInSignal || 'input';
         if (mode === 'variable') {
@@ -273,7 +285,7 @@ export default class ScriptRunner {
             if (!boundVar) return '';
             const rawVar = this.getVariable(boundVar);
             const modifier = node.data?.variableModifiers?.execInSignal;
-            return applyModifiers(rawVar, modifier);
+            return applyModifiers(rawVar, modifier, this._resolveModifierVariable);
         }
         return node.data?.execInSignal ?? '';
     }
@@ -298,9 +310,30 @@ export default class ScriptRunner {
             p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
         );
         if (!hasExecIn) return;
-        if (this.dataIndex.has(`${node.id}:execIn`)) return;
-
         const mode = node.data?.execInMode || 'wire';
+        if (this.dataIndex.has(`${node.id}:execIn`)) {
+            if (mode !== 'wire') {
+                const meta = this.getContextMetadata(node);
+                const warnMsg = `${meta.prefix} Node '${meta.node}' has both an incoming 'execIn' wire and execInMode '${mode}'. Auto-trigger '${mode}' is ignored.`;
+                if (this.game?.events) {
+                    this.game.events.emit('console:warn', {
+                        type: 'warn',
+                        time: Date.now(),
+                        message: warnMsg,
+                        source: 'ScriptRunner',
+                        context: {
+                            scene: meta.scene,
+                            entityScriptId: meta.entityScriptId,
+                            script: meta.script,
+                            node: meta.node
+                        }
+                    });
+                }
+                console.warn(`[ScriptRunner Warning] ${warnMsg}`);
+            }
+            return;
+        }
+
         if (mode === 'wire') return;
 
         if (mode === 'onTick') {
@@ -476,7 +509,7 @@ export default class ScriptRunner {
                         val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                         const modifier = port.source.modifier || port.source.modifiers || edgeInfo.modifier;
                         if (modifier) {
-                            val = applyModifiers(val, modifier);
+                            val = applyModifiers(val, modifier, this._resolveModifierVariable);
                         }
                     }
                 } else if (port.source.kind === 'literal') {
@@ -485,7 +518,7 @@ export default class ScriptRunner {
                     const rawVar = port.source.scope === 'global'
                         ? this.game.variables.getGlobal(port.source.variableId)
                         : this.getLocalVariable(port.source.variableId);
-                    val = applyModifiers(rawVar, port.source.modifiers);
+                    val = applyModifiers(rawVar, port.source.modifiers, this._resolveModifierVariable);
                 }
             } else {
                 const edgeInfo = this.dataIndex.get(`${node.id}:${portId}`);
@@ -493,7 +526,7 @@ export default class ScriptRunner {
                     const sourceNode = this.nodeMap.get(edgeInfo.sourceNodeId);
                     val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                     if (edgeInfo.modifier) {
-                        val = applyModifiers(val, edgeInfo.modifier);
+                        val = applyModifiers(val, edgeInfo.modifier, this._resolveModifierVariable);
                     }
                 }
 
@@ -506,7 +539,7 @@ export default class ScriptRunner {
                         if (boundVar) {
                             const rawVar = this.getVariable(boundVar);
                             const modifier = node.data?.variableModifiers?.[portId];
-                            val = applyModifiers(rawVar, modifier);
+                            val = applyModifiers(rawVar, modifier, this._resolveModifierVariable);
                         }
                     }
                 }
@@ -582,7 +615,7 @@ export default class ScriptRunner {
                 if (modType === 'condition' && !conditionResults[i]) continue;
 
                 if (modType === 'delay') {
-                    const duration = Math.max(0, Number(modifier.duration) || 0);
+                    const duration = this._resolveEdgeDuration(modifier);
                     if (duration > 0) {
                         this._edgeDelays.push({ edgeId, targetNodeId, targetPortId, remaining: duration });
                         this._markNeedsUpdate();
@@ -591,7 +624,7 @@ export default class ScriptRunner {
                 }
 
                 if (modType === 'cooldown') {
-                    const duration = Math.max(0, Number(modifier.duration) || 0);
+                    const duration = this._resolveEdgeDuration(modifier);
                     if ((this._edgeCooldowns.get(edgeId) || 0) > 0) continue;
                     if (duration > 0) {
                         this._edgeCooldowns.set(edgeId, duration);

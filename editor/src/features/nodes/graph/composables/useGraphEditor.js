@@ -877,7 +877,9 @@ export function useGraphEditor() {
 
   const getModifierBadgeText = (modifier) => {
     if (!modifier || !modifier.type || modifier.type === 'none') return ''
-    const val = modifier.value ?? ''
+    const val = modifier.valueMode === 'variable'
+      ? resolveVariableName(modifier.valueVariableId)
+      : (modifier.value ?? '')
     switch (modifier.type) {
       case 'add': return `+${val}`
       case 'subtract': return `-${val}`
@@ -886,11 +888,16 @@ export function useGraphEditor() {
       case 'invert': return `-X`
       case 'abs': return `|X|`
       case 'not': return `!`
-      case 'append': return `+ "${val}"`
-      case 'prepend': return `"${val}" +`
+      case 'append': return modifier.valueMode === 'variable' ? `+ ${val}` : `+ "${val}"`
+      case 'prepend': return modifier.valueMode === 'variable' ? `${val} +` : `"${val}" +`
       case 'uppercase': return `AA`
       case 'lowercase': return `aa`
       case 'trim': return `trim`
+      case 'at_index': return `[${val}]`
+      case 'first': return `first`
+      case 'last': return `last`
+      case 'random': return `rand`
+      case 'count': return `len`
       case 'condition': {
         if (!modifier.variableId) return '?'
         const rhs = modifier.valueMode === 'variable'
@@ -898,8 +905,18 @@ export function useGraphEditor() {
           : val
         return `${resolveVariableName(modifier.variableId)} ${modifier.operator || '=='} ${rhs}`
       }
-      case 'delay': return `delay ${modifier.duration ?? 0}s`
-      case 'cooldown': return `cd ${modifier.duration ?? 0}s`
+      case 'delay': {
+        const dur = modifier.durationMode === 'variable'
+          ? resolveVariableName(modifier.durationVariableId)
+          : (modifier.duration ?? 0)
+        return `delay ${dur}s`
+      }
+      case 'cooldown': {
+        const dur = modifier.durationMode === 'variable'
+          ? resolveVariableName(modifier.durationVariableId)
+          : (modifier.duration ?? 0)
+        return `cd ${dur}s`
+      }
       default: return modifier.type.toUpperCase()
     }
   }

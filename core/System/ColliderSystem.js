@@ -476,12 +476,14 @@ export default class ColliderSystem {
             if (otherBounds.length === 0) {
                 const oT = other.components && (other.components.Transform || other.components.UITransform);
                 if (oT) {
+                    const useWorld = Boolean(other.parentId && this.game?.world);
+                    const wt = useWorld ? RenderUtils.getGlobalTransform(other, this.game.world) : oT;
                     const fallbackBound = {
-                        x: oT.x,
-                        y: oT.y,
-                        w: (oT.width || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleX ?? 1),
-                        h: (oT.height || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleY ?? 1),
-                        rotation: (oT.rotation || 0) * (Math.PI / 180),
+                        x: wt.x,
+                        y: wt.y,
+                        w: (oT.width || DEFAULT_ENTITY_SIZE) * Math.abs(wt.scaleX ?? 1),
+                        h: (oT.height || DEFAULT_ENTITY_SIZE) * Math.abs(wt.scaleY ?? 1),
+                        rotation: (wt.rotation || 0) * (Math.PI / 180),
                         pivotX: oT.pivotX ?? 0.5,
                         pivotY: oT.pivotY ?? 0.5,
                         cornerRadius: 0,
@@ -810,8 +812,12 @@ export default class ColliderSystem {
     }
 
     getBounds(entity) {
-        const t = entity.components.Transform;
-        if (!t) return [];
+        const localT = entity.components.Transform;
+        if (!localT) return [];
+
+        const t = (entity.parentId && this.game?.world)
+            ? { ...RenderUtils.getGlobalTransform(entity, this.game.world), flipX: localT.flipX, flipY: localT.flipY }
+            : localT;
 
         const boundsList = [];
         const isFlippedX = Boolean(t.flipX);

@@ -27,7 +27,8 @@ export const BlueprintAI = {
           { id: 'chaseSpeed', dataType: 'number', color: '#64B5F6', defaultValue: 160 },
           { id: 'patrolSpeed', dataType: 'number', color: '#64B5F6', defaultValue: 70 },
           { id: 'patrolDistance', dataType: 'number', color: '#64B5F6', defaultValue: 100 },
-          { id: 'autoFlipX', dataType: 'boolean', color: '#E57373', defaultValue: true }
+          { id: 'autoFlipX', dataType: 'boolean', color: '#E57373', defaultValue: true },
+          { id: 'movementMode', dataType: 'string', color: '#F48FB1', defaultValue: '1d' }
         ],
         outputs: [
           { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
@@ -51,7 +52,14 @@ export const BlueprintAI = {
             chaseSpeed: 160,
             patrolSpeed: 70,
             patrolDistance: 100,
-            autoFlipX: true
+            autoFlipX: true,
+            movementMode: '1d'
+          },
+          options: {
+            movementMode: [
+              { label: '1D (Horizontal)', value: '1d' },
+              { label: '2D (Top-Down)', value: '2d' }
+            ]
           },
           code:
 `const targetEntity = inputs.targetEntity;
@@ -63,6 +71,7 @@ const chaseSpeed = inputs.chaseSpeed;
 const patrolSpeed = inputs.patrolSpeed;
 const patrolDistance = inputs.patrolDistance;
 const autoFlipX = inputs.autoFlipX;
+const movementMode = inputs.movementMode;
 
 const helper = context.toolkit && context.toolkit.ai;
 if (helper) {
@@ -75,7 +84,8 @@ if (helper) {
     chaseSpeed,
     patrolSpeed,
     patrolDistance,
-    autoFlipX
+    autoFlipX,
+    movementMode
   }, context) || {};
   outputs.isChasing = res.isChasing;
   outputs.inAttackRange = res.inAttackRange;

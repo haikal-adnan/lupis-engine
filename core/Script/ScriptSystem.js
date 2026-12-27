@@ -38,6 +38,14 @@ export default class ScriptSystem {
 
     // Updates active runners needing tick/timer evaluation; UI and runInPause scripts execute during pause
     update(dt) {
+        for (let i = 0; i < this.runners.length; i++) {
+            const runner = this.runners[i];
+            if (runner) {
+                runner._flowDepth = 0;
+                runner._flowStepsInFrame = 0;
+            }
+        }
+
         const tickCount = this.tickRunners.length;
         if (tickCount === 0) return;
 

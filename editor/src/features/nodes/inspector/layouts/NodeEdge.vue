@@ -127,14 +127,51 @@
           label="Duration (s)"
           data-testid="node-inspector-edge-flow-duration-row"
         >
-          <BaseNumber
-            :model-value="selectedEdge.modifier?.duration ?? 0.5"
-            :min="0"
-            :step="0.1"
-            @update:model-value="updateFlowDuration"
-            class="font-mono w-full"
-            data-testid="node-inspector-edge-flow-duration-input"
-          />
+          <template #actions>
+            <span
+              v-if="durationValueMode === 'variable' && !selectedEdge.modifier?.durationVariableId"
+              class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter"
+              data-testid="node-inspector-edge-flow-duration-not-set"
+            >
+              NOT SET
+            </span>
+          </template>
+
+          <div
+            class="flex items-start gap-1.5 w-full rounded-md"
+            :class="{ 'ring-1 ring-red-500/30': durationValueMode === 'variable' && !selectedEdge.modifier?.durationVariableId }"
+          >
+            <IconButton
+              @click="toggleDurationValueMode"
+              :active="durationValueMode === 'variable'"
+              :tooltip="durationValueMode === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+              class="shrink-0"
+              data-testid="node-inspector-edge-flow-duration-mode-toggle"
+            >
+              <Variable v-if="durationValueMode === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+              <Edit3 v-else class="w-3.5 h-3.5" />
+            </IconButton>
+
+            <div v-if="durationValueMode === 'variable'" class="flex-1 min-w-0">
+              <VariableSelect
+                :model-value="selectedEdge.modifier?.durationVariableId || ''"
+                :filter-by-type="true"
+                data-type="number"
+                @update:model-value="updateFlowDurationVariable"
+                data-testid="node-inspector-edge-flow-duration-variable"
+              />
+            </div>
+
+            <BaseNumber
+              v-else
+              :model-value="selectedEdge.modifier?.duration ?? 0.5"
+              :min="0"
+              :step="0.1"
+              @update:model-value="updateFlowDuration"
+              class="font-mono flex-1 min-w-0"
+              data-testid="node-inspector-edge-flow-duration-input"
+            />
+          </div>
         </PropertyRow>
       </template>
 
@@ -162,21 +199,57 @@
 
       <!-- Input Value -->
       <PropertyRow v-if="needsValueInput && edgeDataType !== 'execution'" :label="valueInputLabel" data-testid="node-inspector-edge-operand-row">
-        <BaseNumber
-          v-if="isNumberModifier"
-          :model-value="selectedEdge.modifier?.value ?? 0"
-          @update:model-value="updateModifierValue"
-          class="font-mono w-full"
-          data-testid="node-inspector-edge-operand-number-input"
-        />
-        <BaseInput
-          v-else
-          :model-value="selectedEdge.modifier?.value ?? ''"
-          @update:model-value="updateModifierValue"
-          placeholder="Enter value..."
-          class="w-full"
-          data-testid="node-inspector-edge-operand-text-input"
-        />
+        <template #actions>
+          <span
+            v-if="operandValueMode === 'variable' && !selectedEdge.modifier?.valueVariableId"
+            class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter"
+            data-testid="node-inspector-edge-operand-not-set"
+          >
+            NOT SET
+          </span>
+        </template>
+
+        <div
+          class="flex items-start gap-1.5 w-full rounded-md"
+          :class="{ 'ring-1 ring-red-500/30': operandValueMode === 'variable' && !selectedEdge.modifier?.valueVariableId }"
+        >
+          <IconButton
+            @click="toggleOperandValueMode"
+            :active="operandValueMode === 'variable'"
+            :tooltip="operandValueMode === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+            class="shrink-0"
+            data-testid="node-inspector-edge-operand-mode-toggle"
+          >
+            <Variable v-if="operandValueMode === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+            <Edit3 v-else class="w-3.5 h-3.5" />
+          </IconButton>
+
+          <div v-if="operandValueMode === 'variable'" class="flex-1 min-w-0">
+            <VariableSelect
+              :model-value="selectedEdge.modifier?.valueVariableId || ''"
+              :filter-by-type="isNumberModifier"
+              :data-type="isNumberModifier ? 'number' : ''"
+              @update:model-value="updateModifierValueVariable"
+              data-testid="node-inspector-edge-operand-variable"
+            />
+          </div>
+
+          <BaseNumber
+            v-else-if="isNumberModifier"
+            :model-value="selectedEdge.modifier?.value ?? 0"
+            @update:model-value="updateModifierValue"
+            class="font-mono flex-1 min-w-0"
+            data-testid="node-inspector-edge-operand-number-input"
+          />
+          <BaseInput
+            v-else
+            :model-value="selectedEdge.modifier?.value ?? ''"
+            @update:model-value="updateModifierValue"
+            placeholder="Enter value..."
+            class="flex-1 min-w-0"
+            data-testid="node-inspector-edge-operand-text-input"
+          />
+        </div>
       </PropertyRow>
 
       <!-- Quick Action: Remove Edge -->
@@ -369,6 +442,8 @@ const needsExecutionCondition = computed(() => {
 });
 
 const conditionValueMode = computed(() => selectedEdge.value?.modifier?.valueMode || 'input');
+const durationValueMode = computed(() => selectedEdge.value?.modifier?.durationMode || 'input');
+const operandValueMode = computed(() => selectedEdge.value?.modifier?.valueMode || 'input');
 
 const NUMERIC_OPERATORS = ['>', '<', '>=', '<='];
 
@@ -453,9 +528,9 @@ function updateExecutionRuleType(type) {
       valueVariableId: ''
     });
   } else if (type === 'delay') {
-    commitEdgeModifier({ type: 'delay', duration: 1 });
+    commitEdgeModifier({ type: 'delay', duration: 1, durationMode: 'input', durationVariableId: '' });
   } else if (type === 'cooldown') {
-    commitEdgeModifier({ type: 'cooldown', duration: 0.5 });
+    commitEdgeModifier({ type: 'cooldown', duration: 0.5, durationMode: 'input', durationVariableId: '' });
   } else {
     commitEdgeModifier({ type: 'none' });
   }
@@ -544,34 +619,58 @@ function updateConditionValue(value) {
 function updateFlowDuration(duration) {
   const mod = selectedEdge.value?.modifier || {};
   const num = Number(duration);
-  commitEdgeModifier({ ...mod, duration: isNaN(num) || num < 0 ? 0 : num });
+  commitEdgeModifier({ ...mod, durationMode: 'input', duration: isNaN(num) || num < 0 ? 0 : num });
+}
+
+function toggleDurationValueMode() {
+  const mod = selectedEdge.value?.modifier || {};
+  const nextMode = durationValueMode.value === 'variable' ? 'input' : 'variable';
+  commitEdgeModifier({ ...mod, durationMode: nextMode });
+}
+
+function updateFlowDurationVariable(durationVariableId) {
+  const mod = selectedEdge.value?.modifier || {};
+  commitEdgeModifier({ ...mod, durationMode: 'variable', durationVariableId: durationVariableId || '' });
 }
 
 function updateModifierType(type) {
   if (!selectedEdge.value) return;
+  const mod = selectedEdge.value.modifier || {};
   const isNum = ['add', 'subtract', 'multiply', 'divide'].includes(type) || edgeDataType.value === 'number';
   const defaultValue = isNum ? 0 : '';
-  const currentVal = selectedEdge.value.modifier?.value;
-  const oldModifier = selectedEdge.value.modifier ? { ...selectedEdge.value.modifier } : null;
+  const currentVal = mod.value;
   const newModifier = {
+    ...mod,
     type,
-    value: (currentVal !== undefined && currentVal !== null && currentVal !== '') 
-      ? (isNum && typeof currentVal === 'string' && !isNaN(Number(currentVal)) ? Number(currentVal) : currentVal) 
-      : defaultValue
+    value: (currentVal !== undefined && currentVal !== null && currentVal !== '')
+      ? (isNum && typeof currentVal === 'string' && !isNaN(Number(currentVal)) ? Number(currentVal) : currentVal)
+      : defaultValue,
+    valueMode: mod.valueMode || 'input',
+    valueVariableId: mod.valueVariableId || ''
   };
-  scriptHistory.recordEdgeModifierChange(selectedEdge.value.id, oldModifier, newModifier);
-  scriptStore.updateEdgeModifier(selectedEdge.value.id, newModifier);
+  commitEdgeModifier(newModifier);
+}
+
+function toggleOperandValueMode() {
+  const mod = selectedEdge.value?.modifier || {};
+  const nextMode = operandValueMode.value === 'variable' ? 'input' : 'variable';
+  commitEdgeModifier({ ...mod, valueMode: nextMode });
+}
+
+function updateModifierValueVariable(valueVariableId) {
+  const mod = selectedEdge.value?.modifier || {};
+  commitEdgeModifier({ ...mod, valueMode: 'variable', valueVariableId: valueVariableId || '' });
 }
 
 function updateModifierValue(val) {
   if (!selectedEdge.value) return;
-  const oldModifier = selectedEdge.value.modifier ? { ...selectedEdge.value.modifier } : null;
-  const newModifier = {
-    type: selectedEdge.value.modifier?.type || 'none',
+  const mod = selectedEdge.value.modifier || {};
+  commitEdgeModifier({
+    ...mod,
+    type: mod.type || 'none',
+    valueMode: 'input',
     value: val
-  };
-  scriptHistory.recordEdgeModifierChange(selectedEdge.value.id, oldModifier, newModifier);
-  scriptStore.updateEdgeModifier(selectedEdge.value.id, newModifier);
+  });
 }
 
 function deleteSelectedEdge() {

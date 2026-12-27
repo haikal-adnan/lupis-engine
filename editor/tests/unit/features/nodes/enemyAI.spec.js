@@ -21,7 +21,8 @@ describe('Enemy AI (enemyChaser & enemyCombat) Blueprint & Execution Tests', () 
       'chaseSpeed',
       'patrolSpeed',
       'patrolDistance',
-      'autoFlipX'
+      'autoFlipX',
+      'movementMode'
     ]);
     expect(chaserDef.defaultData.outputs.map(o => o.id)).toEqual([
       'execOut',
