@@ -660,6 +660,240 @@ outputs.hasTarget = info.hasTarget;
 return;`
         }
       }
+    },
+{
+      type: 'shapeDrawRectBatch',
+      label: 'Draw Shape Rect Batch',
+      description: 'Draws a batch of pixel-space rectangles into a ShapeRenderer component.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Shape Rect Batch',
+          headerColor: '#00ACC1',
+          category: 'Rendering & Camera'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
+          { id: 'rects', dataType: 'list', color: '#4DD0E1' },
+          { id: 'pixelWidth', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'pixelHeight', dataType: 'number', color: '#64B5F6', defaultValue: 0 }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: {
+            targetEntity: 'self',
+            pixelWidth: 0,
+            pixelHeight: 0
+          },
+          code:
+`const targetId = inputs.targetEntity || 'self';
+const entity = context.assert.exists(context.entity.get(targetId));
+const shapeComp = context.assert.hasComponent(entity, 'ShapeRenderer');
+let rects = inputs.rects;
+if (typeof rects === 'string' && rects.trim() !== '') {
+  try { rects = JSON.parse(rects.trim()); } catch (_) { rects = []; }
+}
+const list = Array.isArray(rects) ? rects : [];
+const tf = entity.components && (entity.components.Transform || entity.components.UITransform);
+const pw = Number(inputs.pixelWidth) > 0 ? Number(inputs.pixelWidth) : (Number(tf && tf.width) > 0 ? Number(tf.width) : 100);
+const ph = Number(inputs.pixelHeight) > 0 ? Number(inputs.pixelHeight) : (Number(tf && tf.height) > 0 ? Number(tf.height) : 100);
+const useBuilder = context.shape && typeof context.shape.begin === 'function' && !(Number(inputs.pixelWidth) > 0) && !(Number(inputs.pixelHeight) > 0);
+
+if (useBuilder) {
+  const b = context.shape.begin(entity);
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (!r) continue;
+    b.rect(Number(r.x) || 0, Number(r.y) || 0, Number(r.w ?? r.width) || 0, Number(r.h ?? r.height) || 0, {
+      fillColor: r.fillColor ?? r.color,
+      fillOpacity: r.fillOpacity ?? r.opacity,
+      strokeColor: r.strokeColor,
+      strokeOpacity: r.strokeOpacity,
+      strokeWidth: r.strokeWidth ?? 0
+    });
+  }
+  b.commit();
+} else {
+  const sx = 100 / pw;
+  const sy = 100 / ph;
+  const elements = [];
+  let seq = 0;
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (!r) continue;
+    const x = Number(r.x) || 0;
+    const y = Number(r.y) || 0;
+    const w = Number(r.w ?? r.width) || 0;
+    const h = Number(r.h ?? r.height) || 0;
+    const p0 = 'pt_' + (++seq);
+    const p1 = 'pt_' + (++seq);
+    const p2 = 'pt_' + (++seq);
+    const p3 = 'pt_' + (++seq);
+    elements.push(
+      { id: p0, type: 'point', x: x * sx, y: y * sy },
+      { id: p1, type: 'point', x: (x + w) * sx, y: y * sy },
+      { id: p2, type: 'point', x: (x + w) * sx, y: (y + h) * sy },
+      { id: p3, type: 'point', x: x * sx, y: (y + h) * sy },
+      {
+        id: 'poly_' + (++seq),
+        type: 'polygon',
+        points: [p0, p1, p2, p3],
+        isFilled: r.isFilled ?? true,
+        fillColor: r.fillColor ?? r.color,
+        fillOpacity: r.fillOpacity ?? r.opacity,
+        strokeColor: r.strokeColor,
+        strokeOpacity: r.strokeOpacity,
+        strokeWidth: r.strokeWidth ?? 0,
+        enabled: true
+      }
+    );
+  }
+  shapeComp.type = 'custom';
+  shapeComp.lockToTransform = false;
+  shapeComp.elements = elements;
+}
+
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'shapeClearElements',
+      label: 'Clear Shape Elements',
+      description: 'Removes all custom shape elements from a ShapeRenderer component.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Clear Shape',
+          headerColor: '#00ACC1',
+          category: 'Rendering & Camera'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: {
+            targetEntity: 'self'
+          },
+          code:
+`const targetId = inputs.targetEntity || 'self';
+const entity = context.assert.exists(context.entity.get(targetId));
+const shapeComp = context.assert.hasComponent(entity, 'ShapeRenderer');
+if (context.shape && typeof context.shape.clear === 'function') {
+  context.shape.clear(entity);
+} else {
+  shapeComp.elements = [];
+}
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'shapeSetTint',
+      label: 'Set Shape Tint',
+      description: 'Updates the base tint color of a ShapeRenderer, optionally overriding polygon fillColor entries.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Set Shape Tint',
+          headerColor: '#00ACC1',
+          category: 'Rendering & Camera'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
+          { id: 'color', dataType: 'string', color: '#F48FB1', defaultValue: '#FFFFFF' },
+          { id: 'overrideElements', dataType: 'boolean', color: '#E57373', defaultValue: true }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: {
+            targetEntity: 'self',
+            color: '#FFFFFF',
+            overrideElements: true
+          },
+          code:
+`const targetId = inputs.targetEntity || 'self';
+const entity = context.assert.exists(context.entity.get(targetId));
+const shapeComp = context.assert.hasComponent(entity, 'ShapeRenderer');
+const color = String(inputs.color || '#FFFFFF');
+const override = Boolean(inputs.overrideElements);
+
+shapeComp.color = color;
+if (override && Array.isArray(shapeComp.elements)) {
+  shapeComp.elements = shapeComp.elements.map((el) => {
+    if (el && el.type === 'polygon') {
+      return Object.assign({}, el, { fillColor: color });
+    }
+    return el;
+  });
+}
+
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'uiBarSetFill',
+      label: 'Set UI Bar Fill',
+      description: 'Scales a UI or world bar width based on value / maxValue relative to maxWidth.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Set Bar Fill',
+          headerColor: '#00ACC1',
+          category: 'Rendering & Camera'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
+          { id: 'value', dataType: 'number', color: '#64B5F6', defaultValue: 1 },
+          { id: 'maxValue', dataType: 'number', color: '#64B5F6', defaultValue: 1 },
+          { id: 'maxWidth', dataType: 'number', color: '#64B5F6', defaultValue: 100 }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'ratio', dataType: 'number', color: '#64B5F6' },
+          { id: 'width', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: {
+            targetEntity: 'self',
+            value: 1,
+            maxValue: 1,
+            maxWidth: 100
+          },
+          code:
+`const targetId = inputs.targetEntity || 'self';
+const entity = context.assert.exists(context.entity.get(targetId));
+const tf = (entity.components && (entity.components.UITransform || entity.components.Transform)) || null;
+context.assert.exists(tf, 'Target entity requires UITransform or Transform');
+
+const val = Number(inputs.value) || 0;
+const maxVal = Number(inputs.maxValue) || 0;
+const maxW = Math.max(0, Number(inputs.maxWidth) || 0);
+const ratio = maxVal > 0 ? Math.max(0, Math.min(1, val / maxVal)) : 0;
+const width = ratio * maxW;
+
+tf.width = width;
+outputs.ratio = ratio;
+outputs.width = width;
+outputs.execOut = true;
+return;`
+        }
+      }
     }
   ]
 };

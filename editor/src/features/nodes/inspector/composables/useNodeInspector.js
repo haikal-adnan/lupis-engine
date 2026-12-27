@@ -37,7 +37,12 @@ export function useNodeInspector(props = {}) {
 
   // Resolves the currently inspected node from props or active script selection
   const node = computed(() => {
-    if (props.node) return props.node;
+    if (props.node) {
+      if (scriptStore.activeScript && props.node.id) {
+        return scriptStore.activeScript.nodes?.find(n => n.id === props.node.id) || props.node;
+      }
+      return props.node;
+    }
     if (!scriptStore.activeScript || !scriptStore.selectedNodeId) return null;
     if (scriptStore.selectedNode?.id === scriptStore.selectedNodeId) return scriptStore.selectedNode;
     return scriptStore.activeScript.nodes.find(n => n.id === scriptStore.selectedNodeId);

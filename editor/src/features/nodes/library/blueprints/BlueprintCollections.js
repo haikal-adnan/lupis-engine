@@ -841,6 +841,161 @@ if (isFound && extractKey !== '') {
 return;`
         }
       }
+    },
+{
+      type: 'listFill',
+      label: 'List Fill',
+      description: 'Creates a new list of a specified length filled with an initial value.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'List Fill',
+          headerColor: '#4DD0E1',
+          category: 'Collections & Data'
+        },
+        inputs: [
+          { id: 'length', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'value', dataType: 'any', color: '#B0BEC5', defaultValue: 0 }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'list', color: '#4DD0E1' }
+        ],
+        data: {
+          values: { length: 0, value: 0 },
+          code:
+`const len = Math.max(0, Math.floor(Number(inputs.length) || 0));
+let fillVal = inputs.value;
+if (typeof fillVal === 'string' && fillVal.trim() !== '') {
+  try {
+    fillVal = JSON.parse(fillVal.trim());
+  } catch (_) {}
+}
+const out = new Array(len);
+for (let i = 0; i < len; i++) {
+  out[i] = (fillVal && typeof fillVal === 'object') ? JSON.parse(JSON.stringify(fillVal)) : fillVal;
+}
+outputs.result = out;
+return;`
+        }
+      }
+    },
+{
+      type: 'listFilterByField',
+      label: 'List Filter By Field',
+      description: 'Filters a list of objects or maps by comparing a field against a target value.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Filter By Field',
+          headerColor: '#4DD0E1',
+          category: 'Collections & Data'
+        },
+        inputs: [
+          { id: 'list', dataType: 'list', color: '#4DD0E1' },
+          { id: 'field', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'op', dataType: 'string', color: '#F48FB1', defaultValue: '==' },
+          { id: 'value', dataType: 'any', color: '#B0BEC5', defaultValue: '' }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'list', color: '#4DD0E1' },
+          { id: 'count', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { field: '', op: '==', value: '' },
+          options: {
+            op: [
+              { label: '==', value: '==' },
+              { label: '!=', value: '!=' },
+              { label: '>', value: '>' },
+              { label: '>=', value: '>=' },
+              { label: '<', value: '<' },
+              { label: '<=', value: '<=' },
+              { label: 'Contains', value: 'contains' }
+            ]
+          },
+          code:
+`const list = Array.isArray(inputs.list) ? inputs.list : [];
+const field = String(inputs.field || '').trim();
+const op = String(inputs.op || '==').trim().toLowerCase();
+let target = inputs.value;
+if (typeof target === 'string' && target.trim() !== '') {
+  try { target = JSON.parse(target.trim()); } catch (_) {}
+}
+
+const out = [];
+for (let i = 0; i < list.length; i++) {
+  const entry = list[i];
+  if (!entry || typeof entry !== 'object') continue;
+  const val = field ? (entry instanceof Map ? entry.get(field) : entry[field]) : entry;
+  let match = false;
+  if (op === '==' || op === 'eq') match = val == target;
+  else if (op === '!=' || op === 'neq') match = val != target;
+  else if (op === '>') match = Number(val) > Number(target);
+  else if (op === '>=') match = Number(val) >= Number(target);
+  else if (op === '<') match = Number(val) < Number(target);
+  else if (op === '<=') match = Number(val) <= Number(target);
+  else if (op === 'contains') match = String(val ?? '').toLowerCase().includes(String(target ?? '').toLowerCase());
+  if (match) out.push(entry);
+}
+
+outputs.result = out;
+outputs.count = out.length;
+return;`
+        }
+      }
+    },
+{
+      type: 'listSortByField',
+      label: 'List Sort By Field',
+      description: 'Returns a copy of a list of objects or maps sorted by the specified field.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Sort By Field',
+          headerColor: '#4DD0E1',
+          category: 'Collections & Data'
+        },
+        inputs: [
+          { id: 'list', dataType: 'list', color: '#4DD0E1' },
+          { id: 'field', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'order', dataType: 'string', color: '#F48FB1', defaultValue: 'asc' }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'list', color: '#4DD0E1' }
+        ],
+        data: {
+          values: { field: '', order: 'asc' },
+          options: {
+            order: [
+              { label: 'Ascending', value: 'asc' },
+              { label: 'Descending', value: 'desc' }
+            ]
+          },
+          code:
+`const list = Array.isArray(inputs.list) ? inputs.list.slice() : [];
+const field = String(inputs.field || '').trim();
+const desc = String(inputs.order || 'asc').trim().toLowerCase() === 'desc';
+
+list.sort((a, b) => {
+  const va = field && a && typeof a === 'object' ? (a instanceof Map ? a.get(field) : a[field]) : a;
+  const vb = field && b && typeof b === 'object' ? (b instanceof Map ? b.get(field) : b[field]) : b;
+  const na = Number(va);
+  const nb = Number(vb);
+  let cmp = 0;
+  if (va !== '' && vb !== '' && va !== null && vb !== null && !Number.isNaN(na) && !Number.isNaN(nb)) {
+    cmp = na - nb;
+  } else {
+    const sa = String(va ?? '');
+    const sb = String(vb ?? '');
+    cmp = sa < sb ? -1 : (sa > sb ? 1 : 0);
+  }
+  return desc ? -cmp : cmp;
+});
+
+outputs.result = list;
+return;`
+        }
+      }
     }
   ]
 };

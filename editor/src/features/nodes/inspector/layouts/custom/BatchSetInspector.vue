@@ -43,12 +43,42 @@
                   </span>
                 </div>
                 
-                <div :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(`targetEntity${index}`) }">
+                <div
+                  class="flex items-start gap-1.5 w-full"
+                  :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(`targetEntity${index}`) }"
+                >
+                  <IconButton
+                    @click="toggleMode(`targetEntity${index}`)"
+                    :disabled="isConnected(`targetEntity${index}`)"
+                    :active="getMode(`targetEntity${index}`) === 'variable'"
+                    :tooltip="getMode(`targetEntity${index}`) === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                    class="shrink-0"
+                    data-testid="node-inspector-port-mode-toggle"
+                  >
+                    <Variable v-if="getMode(`targetEntity${index}`) === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                    <Edit3 v-else class="w-3.5 h-3.5" />
+                  </IconButton>
+
+                  <div v-if="getMode(`targetEntity${index}`) === 'variable'" class="flex-1 min-w-0" data-testid="node-inspector-port-variable-group">
+                    <VariableInputGroup
+                      :binding-value="getVariableBinding(`targetEntity${index}`)"
+                      data-type="string"
+                      :modifier="getVariableModifier(`targetEntity${index}`)"
+                      :custom-text="getCustomText(`targetEntity${index}`)"
+                      :disabled="isConnected(`targetEntity${index}`)"
+                      @update:binding-value="setVariableBinding(`targetEntity${index}`, $event)"
+                      @update:modifier="setVariableModifier(`targetEntity${index}`, $event)"
+                      @update:custom-text="handleSetCustomText(`targetEntity${index}`, $event)"
+                      @clear:modifier="clearVariableModifier(`targetEntity${index}`)"
+                    />
+                  </div>
+
                   <BaseInput 
+                    v-else
                     :model-value="getValue(`targetEntity${index}`)"
                     @update:model-value="(v) => updateValue(`targetEntity${index}`, v)"
                     placeholder="self"
-                    class="h-7 text-xs w-full font-mono bg-background/50 focus:bg-background"
+                    class="h-7 text-xs flex-1 min-w-0 font-mono bg-background/50 focus:bg-background"
                   />
                 </div>
               </div>
@@ -84,28 +114,59 @@
                   </span>
                 </div>
 
-                <div :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(`value${index}`) }">
-                  <BaseNumber 
-                    v-if="getPropertyType(step.component, step.property) === 'number'"
-                    :model-value="getValue(`value${index}`)" 
-                    @update:model-value="(v) => updateValue(`value${index}`, v)"
-                    class="h-7 text-xs font-mono w-full bg-background/50 focus:bg-background"
-                  />
-                  
-                  <BaseSelect 
-                    v-else-if="getPropertyType(step.component, step.property) === 'boolean'"
-                    :model-value="getValue(`value${index}`)"
-                    :options="[{ label: 'True', value: true }, { label: 'False', value: false }]"
-                    @update:model-value="(v) => updateValue(`value${index}`, v)"
-                    class="w-full text-xs"
-                  />
+                <div
+                  class="flex items-start gap-1.5 w-full"
+                  :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(`value${index}`) }"
+                >
+                  <IconButton
+                    @click="toggleMode(`value${index}`)"
+                    :disabled="isConnected(`value${index}`)"
+                    :active="getMode(`value${index}`) === 'variable'"
+                    :tooltip="getMode(`value${index}`) === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                    class="shrink-0"
+                    data-testid="node-inspector-port-mode-toggle"
+                  >
+                    <Variable v-if="getMode(`value${index}`) === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                    <Edit3 v-else class="w-3.5 h-3.5" />
+                  </IconButton>
 
-                  <BaseInput 
-                    v-else
-                    :model-value="getValue(`value${index}`)" 
-                    @update:model-value="(v) => updateValue(`value${index}`, v)"
-                    class="h-7 text-xs w-full bg-background/50 focus:bg-background"
-                  />
+                  <div v-if="getMode(`value${index}`) === 'variable'" class="flex-1 min-w-0" data-testid="node-inspector-port-variable-group">
+                    <VariableInputGroup
+                      :binding-value="getVariableBinding(`value${index}`)"
+                      :data-type="getPropertyType(step.component, step.property)"
+                      :modifier="getVariableModifier(`value${index}`)"
+                      :custom-text="getCustomText(`value${index}`)"
+                      :disabled="isConnected(`value${index}`)"
+                      @update:binding-value="setVariableBinding(`value${index}`, $event)"
+                      @update:modifier="setVariableModifier(`value${index}`, $event)"
+                      @update:custom-text="handleSetCustomText(`value${index}`, $event)"
+                      @clear:modifier="clearVariableModifier(`value${index}`)"
+                    />
+                  </div>
+
+                  <template v-else>
+                    <BaseNumber 
+                      v-if="getPropertyType(step.component, step.property) === 'number'"
+                      :model-value="getValue(`value${index}`)" 
+                      @update:model-value="(v) => updateValue(`value${index}`, v)"
+                      class="h-7 text-xs font-mono flex-1 min-w-0 bg-background/50 focus:bg-background"
+                    />
+                    
+                    <BaseSelect 
+                      v-else-if="getPropertyType(step.component, step.property) === 'boolean'"
+                      :model-value="getValue(`value${index}`)"
+                      :options="[{ label: 'True', value: true }, { label: 'False', value: false }]"
+                      @update:model-value="(v) => updateValue(`value${index}`, v)"
+                      class="flex-1 min-w-0 text-xs"
+                    />
+
+                    <BaseInput 
+                      v-else
+                      :model-value="getValue(`value${index}`)" 
+                      @update:model-value="(v) => updateValue(`value${index}`, v)"
+                      class="h-7 text-xs flex-1 min-w-0 bg-background/50 focus:bg-background"
+                    />
+                  </template>
                 </div>
               </div>
 
@@ -132,11 +193,11 @@
 
 <script setup>
 import { computed } from 'vue';
-import { Layers, Trash2, Plus, Unlock } from 'lucide-vue-next';
+import { Layers, Trash2, Plus, Unlock, Variable, Edit3 } from 'lucide-vue-next';
 import { useScriptStore } from '@scripts/scripts.js';
 import { useConfirm, usePopAlert } from '@composables/composables.js';
-import { getPortColor } from '@nodes/nodes.js';
-import { PropertySection, BaseInput, BaseSelect, BaseNumber } from '@components/components.js';
+import { getPortColor, VariableInputGroup, useNodeInspector } from '@nodes/nodes.js';
+import { PropertySection, BaseInput, BaseSelect, BaseNumber, IconButton } from '@components/components.js';
 
 const props = defineProps({
   node: {
@@ -146,6 +207,29 @@ const props = defineProps({
 });
 
 const store = useScriptStore();
+const {
+  getMode,
+  toggleMode,
+  getVariableBinding,
+  setVariableBinding,
+  getVariableModifier,
+  setVariableModifier,
+  clearVariableModifier,
+  updateNodeDataField
+} = useNodeInspector(props);
+
+function getCustomText(portId) {
+  return props.node.data?.variableModifiers?.[portId]?.format || '';
+}
+
+function handleSetCustomText(portId, text) {
+  const currentMods = props.node.data?.variableModifiers || {};
+  const existing = currentMods[portId] || { type: 'none', value: 0 };
+  updateNodeDataField('data.variableModifiers', {
+    ...currentMods,
+    [portId]: { ...existing, format: text }
+  });
+}
 const confirmComposable = typeof useConfirm === 'function' ? useConfirm() : null;
 const confirm = confirmComposable?.confirm;
 const popComposable = typeof usePopAlert === 'function' ? usePopAlert() : null;

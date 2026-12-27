@@ -6,6 +6,7 @@ import { LayerContextHandler } from "./Context/LayerContextHandler.js";
 import { InputContextHandler } from "./Context/InputContextHandler.js";
 import { AudioContextHandler } from "./Context/AudioContextHandler.js";
 import { StorageContextHandler } from "./Context/StorageContextHandler.js";
+import { ShapeContextHandler } from "./Context/ShapeContextHandler.js";
 import { CameraContextHandler } from "./Context/CameraContextHandler.js";
 import { SceneContextHandler } from "./Context/SceneContextHandler.js";
 import { AssetContextHandler } from "./Context/AssetContextHandler.js";
@@ -28,6 +29,7 @@ export default class ContextSystem {
     this.inputHandler = new InputContextHandler(this);
     this.audioHandler = new AudioContextHandler(this);
     this.storageHandler = new StorageContextHandler(this);
+    this.shapeHandler = new ShapeContextHandler(this);
     this.cameraHandler = new CameraContextHandler(this);
     this.sceneHandler = new SceneContextHandler(this);
     this.assetHandler = new AssetContextHandler(this);
@@ -90,7 +92,10 @@ export default class ContextSystem {
         getShape: (entity, scriptId) => this.game.colliderSystem?.getColliderShape(entity, scriptId),
         setShapeEnabled: (entity, scriptId, enabled) => this.game.colliderSystem?.setColliderEnabled(entity, scriptId, enabled),
         checkHitbox: (attacker, hitboxIdentifier, filterTag, targetTypes) => this.game.colliderSystem?.checkHitbox(attacker, hitboxIdentifier, filterTag, targetTypes),
-        getBounds: (entity) => this.game.colliderSystem?.getBounds(entity)
+        getBounds: (entity) => this.game.colliderSystem?.getBounds(entity),
+        findInRadius: (originX, originY, radius, filterTag, options) => this.game.colliderSystem?.findEntitiesInRadius(originX, originY, radius, filterTag, options) || [],
+        findNearestInRadius: (originX, originY, radius, filterTag, options) => this.game.colliderSystem?.findNearestInRadius(originX, originY, radius, filterTag, options) || null,
+        separateByTag: (entity, filterTag, minDist, strength) => this.game.colliderSystem?.separateByTag(entity, filterTag, minDist, strength) || { x: 0, y: 0, count: 0 }
       },
 
       input: this.inputHandler.createFacade(contextParams),
@@ -101,6 +106,7 @@ export default class ContextSystem {
       lifecycle: this.lifecycleHandler.createLifecycleFacade(contextParams),
       audio: this.audioHandler.createFacade(contextParams),
       storage: this.storageHandler.createFacade(contextParams),
+      shape: this.shapeHandler.createFacade(contextParams),
 
       transition: {
         fade: (mode, duration, color, onComplete) => {

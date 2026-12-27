@@ -55,20 +55,28 @@
           </div>
 
           <!-- Hold options -->
-          <div v-if="map.trigger === 'hold'" class="flex items-center gap-2 mt-2 pt-2 border-t border-white/5">
-            <span class="text-[9px] text-muted-foreground whitespace-nowrap">Hold (ms):</span>
+          <div v-if="map.trigger === 'hold'" class="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-white/5">
+            <span class="text-[9px] text-muted-foreground whitespace-nowrap">Delay (ms):</span>
             <BaseNumber 
               :model-value="map.threshold || 0" 
               @update:model-value="(v) => updateMapping(index, 'threshold', v)"
-              class="h-6 text-xs w-20 text-center font-mono" 
+              class="h-6 text-xs w-16 text-center font-mono" 
             />
-            <div class="flex-1 flex justify-end items-center gap-1.5">
+            <div class="flex items-center gap-1.5 ml-auto">
               <span class="text-[9px] text-muted-foreground">Repeat:</span>
               <BaseCheckbox 
                 :model-value="map.repeat || false"
                 @update:model-value="(v) => updateMapping(index, 'repeat', v)"
               />
             </div>
+            <template v-if="map.repeat">
+              <span class="text-[9px] text-muted-foreground whitespace-nowrap">Repeat (ms):</span>
+              <BaseNumber 
+                :model-value="map.repeatRate || 0" 
+                @update:model-value="(v) => updateMapping(index, 'repeatRate', v)"
+                class="h-6 text-xs w-16 text-center font-mono" 
+              />
+            </template>
           </div>
         </div>
 
@@ -152,14 +160,20 @@ function generateMappingCode(mappingList) {
     const outPort = `onKey${idx}`;
     if (trigger === 'hold') {
       const threshold = Math.max(0, Number(m.threshold) || 0);
+      const repeatRate = Math.max(0, Number(m.repeatRate) || 0);
+      const repeat = Boolean(m.repeat);
       if (threshold > 0) {
-        const repeat = Boolean(m.repeat);
         lines.push(`  if (keyboard.isDown('${k}')) {`);
         lines.push(`    holdTimers['${outPort}'] = (holdTimers['${outPort}'] || 0) + safeDtMs;`);
-        lines.push(repeat
-          ? `    if (holdTimers['${outPort}'] >= ${threshold}) { holdTimers['${outPort}'] = 0; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`
-          : `    if (holdTimers['${outPort}'] >= ${threshold} && !holdFired['${outPort}']) { holdFired['${outPort}'] = true; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`
-        );
+        if (repeat && repeatRate > 0) {
+          lines.push(`    if (!holdFired['${outPort}']) { if (holdTimers['${outPort}'] >= ${threshold}) { holdFired['${outPort}'] = true; holdTimers['${outPort}'] = 0; outputs.${outPort} = true; context.triggerFlow('${outPort}'); } }`);
+          lines.push(`    else if (holdTimers['${outPort}'] >= ${repeatRate}) { holdTimers['${outPort}'] = 0; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`);
+        } else {
+          lines.push(repeat
+            ? `    if (holdTimers['${outPort}'] >= ${threshold}) { holdTimers['${outPort}'] = 0; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`
+            : `    if (holdTimers['${outPort}'] >= ${threshold} && !holdFired['${outPort}']) { holdFired['${outPort}'] = true; outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`
+          );
+        }
         lines.push(`  } else { holdTimers['${outPort}'] = 0; holdFired['${outPort}'] = false; }`);
       } else {
         lines.push(`  if (keyboard.isDown('${k}')) { outputs.${outPort} = true; context.triggerFlow('${outPort}'); }`);
@@ -217,6 +231,7 @@ function addMapping() {
     key: 'SPACE',
     trigger: 'press',
     threshold: 0,
+    repeatRate: 0,
     repeat: false
   };
   syncPorts([...mappings.value, newMap]);

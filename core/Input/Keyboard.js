@@ -5,6 +5,8 @@ export default class Keyboard {
         this.keys = new Set();
         this.pressed = new Set();
         this.released = new Set();
+        this.pressTimestamps = new Map();
+        this.releaseTimestamps = new Map();
 
         this.shift = false;
         this.alt = false;
@@ -31,6 +33,8 @@ export default class Keyboard {
             this.keys.clear();
             this.pressed.clear();
             this.released.clear();
+            this.pressTimestamps.clear();
+            this.releaseTimestamps.clear();
             this.shift = false;
             this.alt = false;
             this.ctrl = false;
@@ -58,6 +62,10 @@ export default class Keyboard {
 
         if (!this.keys.has(k)) {
             this.pressed.add(k);
+            const ts = (typeof e.timeStamp === 'number' && e.timeStamp > 0)
+                ? e.timeStamp
+                : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+            this.pressTimestamps.set(k, ts);
         }
 
         this.keys.add(k);
@@ -73,6 +81,10 @@ export default class Keyboard {
 
         this.keys.delete(k);
         this.released.add(k);
+        const ts = (typeof e.timeStamp === 'number' && e.timeStamp > 0)
+            ? e.timeStamp
+            : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        this.releaseTimestamps.set(k, ts);
 
         this.shift = e.shiftKey;
         this.alt = e.altKey;
@@ -108,6 +120,18 @@ export default class Keyboard {
 
     getPressedKeys() {
         return Array.from(this.pressed);
+    }
+
+    getPressTime(k) {
+        if (!k) return null;
+        const val = this.pressTimestamps.get(this._normalizeKey(k));
+        return val !== undefined ? val : null;
+    }
+
+    getReleaseTime(k) {
+        if (!k) return null;
+        const val = this.releaseTimestamps.get(this._normalizeKey(k));
+        return val !== undefined ? val : null;
     }
 
     endFrame() {

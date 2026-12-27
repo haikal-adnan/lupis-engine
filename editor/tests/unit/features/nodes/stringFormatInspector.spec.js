@@ -135,7 +135,7 @@ describe('StringFormatInspector & String Format Port Management', () => {
     });
 
     // Click "Add Format Template" button
-    const addBtn = wrapper.find('button.group');
+    const addBtn = wrapper.find('[data-testid="string-format-add-template-btn"]');
     expect(addBtn.exists()).toBe(true);
     await addBtn.trigger('click');
 
@@ -153,6 +153,41 @@ describe('StringFormatInspector & String Format Port Management', () => {
     expect(scriptStore.activeScript.edges).toHaveLength(2);
     expect(scriptStore.activeScript.edges[0].targetHandle).toBe('format0');
     expect(scriptStore.activeScript.edges[1].sourceHandle).toBe('result0');
+  });
+
+  it('supports toggling variable binding mode for format and detected variable ports', async () => {
+    const node = {
+      id: 'node_sf_bind',
+      type: 'stringFormat',
+      inputs: [
+        { id: 'format', dataType: 'string' },
+        { id: 'name', dataType: 'any' }
+      ],
+      outputs: [{ id: 'result', dataType: 'string' }],
+      data: {
+        formats: ['Player: {name}'],
+        values: { format: 'Player: {name}', name: '' },
+        valueModes: {},
+        variableBindings: {},
+        variableModifiers: {},
+        code: ''
+      }
+    };
+
+    scriptStore.activeScript.nodes = [node];
+    const wrapper = mount(StringFormatInspector, { props: { node: scriptStore.activeScript.nodes[0] } });
+
+    const formatToggle = wrapper.find('[data-port-id="format"] [data-testid="node-inspector-port-mode-toggle"]');
+    const nameToggle = wrapper.find('[data-port-id="name"] [data-testid="node-inspector-port-mode-toggle"]');
+    expect(formatToggle.exists()).toBe(true);
+    expect(nameToggle.exists()).toBe(true);
+
+    await formatToggle.trigger('click');
+    await nameToggle.trigger('click');
+
+    expect(scriptStore.activeScript.nodes[0].data.valueModes).toEqual({ format: 'variable', name: 'variable' });
+    expect(wrapper.find('[data-port-id="format"] [data-testid="node-inspector-port-variable-group"]').exists()).toBe(true);
+    expect(wrapper.find('[data-port-id="name"] [data-testid="node-inspector-port-variable-group"]').exists()).toBe(true);
   });
 
   it('remaps format0 back to format when removing down to 1 template', async () => {

@@ -807,6 +807,65 @@ outputs.execOut = true;
 return;`
         }
       }
+    },
+{
+      type: 'findEntitiesInRadius',
+      label: 'Find Entities In Radius',
+      description: 'Finds entities matching an optional tag inside a circular area using squared-distance spatial queries.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Entities In Radius',
+          headerColor: '#8BC34A',
+          category: 'Physics & Collision'
+        },
+        inputs: [
+          { id: 'originX', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'originY', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'radius', dataType: 'number', color: '#64B5F6', defaultValue: 100 },
+          { id: 'tag', dataType: 'string', color: '#F48FB1', defaultValue: '' }
+        ],
+        outputs: [
+          { id: 'entities', dataType: 'list', color: '#4DD0E1' },
+          { id: 'nearest', dataType: 'any', color: '#B0BEC5' },
+          { id: 'nearestId', dataType: 'string', color: '#F48FB1' },
+          { id: 'count', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: {
+            originX: 0,
+            originY: 0,
+            radius: 100,
+            tag: ''
+          },
+          code:
+`const ox = Number(inputs.originX) || 0;
+const oy = Number(inputs.originY) || 0;
+const r = Math.max(0, Number(inputs.radius) || 0);
+const tag = inputs.tag ? String(inputs.tag).trim() : null;
+
+const hits = (context.collider && typeof context.collider.findInRadius === 'function')
+  ? context.collider.findInRadius(ox, oy, r, tag)
+  : [];
+
+let best = null;
+const entities = [];
+for (let i = 0; i < hits.length; i++) {
+  const h = hits[i];
+  if (!h || !h.entity) continue;
+  entities.push(h.entity);
+  if (!best || h.distSq < best.distSq) {
+    best = h;
+  }
+}
+
+outputs.entities = entities;
+outputs.nearest = best ? best.entity : null;
+outputs.nearestId = best && best.entity ? (best.entity.scriptId || best.entity.id || '') : '';
+outputs.count = entities.length;
+return;`
+        }
+      }
     }
   ]
 };

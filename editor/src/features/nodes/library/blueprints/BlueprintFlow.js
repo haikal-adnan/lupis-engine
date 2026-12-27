@@ -701,6 +701,59 @@ outputs.isTyping = context.state.isTyping;
 return;`
         }
       }
+    },
+{
+      type: 'stateMachineGuard',
+      label: 'State Machine Guard',
+      description: 'Allows execution to continue only when the current state matches one of the allowed states.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'State Guard',
+          headerColor: '#3F51B5',
+          category: 'Flow & Logic'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'state', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'allowedStates', dataType: 'string', color: '#F48FB1', defaultValue: 'playing' }
+        ],
+        outputs: [
+          { id: 'onAllowed', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'onBlocked', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'allowed', dataType: 'boolean', color: '#E57373' }
+        ],
+        data: {
+          values: {
+            state: '',
+            allowedStates: 'playing'
+          },
+          code:
+`const current = String(inputs.state ?? '').trim();
+const rawAllowed = inputs.allowedStates;
+let list = [];
+if (Array.isArray(rawAllowed)) {
+  list = rawAllowed.map(s => String(s).trim());
+} else {
+  const str = String(rawAllowed ?? '').trim();
+  if (str.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(str);
+      if (Array.isArray(parsed)) list = parsed.map(s => String(s).trim());
+    } catch (_) {}
+  }
+  if (list.length === 0 && str !== '') {
+    list = str.split(',').map(s => s.trim()).filter(Boolean);
+  }
+}
+
+const ok = list.includes(current);
+outputs.allowed = ok;
+outputs.onAllowed = ok;
+outputs.onBlocked = !ok;
+return;`
+        }
+      }
     }
   ]
 };

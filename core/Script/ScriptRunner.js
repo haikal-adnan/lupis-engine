@@ -40,19 +40,36 @@ export default class ScriptRunner {
         this._compileAllNodes();
     }
 
+    _isExecutionEdge(edge) {
+        const targetNode = this.nodeMap.get(edge.target);
+        const targetPort = targetNode?.inputs?.find(p => p.id === edge.targetHandle);
+        if (targetPort) {
+            return String(targetPort.dataType || '').toLowerCase() === 'execution';
+        }
+        const sourceNode = this.nodeMap.get(edge.source);
+        const sourcePort = sourceNode?.outputs?.find(p => p.id === edge.sourceHandle);
+        if (sourcePort) {
+            return String(sourcePort.dataType || '').toLowerCase() === 'execution';
+        }
+        return edge.targetHandle === 'execIn';
+    }
+
     _buildAdjacencyIndices() {
         this.flowIndex.clear();
         this.dataIndex.clear();
 
-        // Track last incoming edge per target input port so the most recently attached wire wins
-        const lastInputEdge = new Map();
+        // Data input ports remain single-wire (last incoming edge wins); execution inputs allow fan-in
+        const lastDataInputEdge = new Map();
         this.edges.forEach((edge, idx) => {
-            lastInputEdge.set(`${edge.target}:${edge.targetHandle}`, idx);
+            if (!this._isExecutionEdge(edge)) {
+                lastDataInputEdge.set(`${edge.target}:${edge.targetHandle}`, idx);
+            }
         });
 
         this.edges.forEach((edge, idx) => {
             const dataKey = `${edge.target}:${edge.targetHandle}`;
-            if (lastInputEdge.get(dataKey) !== idx) {
+            const isExec = this._isExecutionEdge(edge);
+            if (!isExec && lastDataInputEdge.get(dataKey) !== idx) {
                 return;
             }
 

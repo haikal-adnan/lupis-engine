@@ -9,103 +9,128 @@
     <!-- KHUSUS: NODE VARIABLE (GET & SET VARIABLE)                        -->
     <!-- ================================================================= -->
     <template v-if="isVariableNode">
-      <!-- 1. Pemilihan Target Variabel -->
-      <PropertyRow label="Variable">
-        <VariableSelect
-          :model-value="node.data?.variableId"
-          :filter-by-type="false"
-          @update:model-value="onSelectVariable"
-        />
-      </PropertyRow>
-
-      <!-- 2. Khusus Variable Set: Kontrol Value Input (Direct / Variable Binding) -->
-      <template v-if="(node.type === 'variableSet' || node.type === 'variable_set') && variableSetInputPort">
-        <PropertyRow 
-          label="Value"
-          data-testid="node-inspector-port-row"
-          :data-port-id="variableSetInputPort.id"
-        >
-          <!-- Badge LINKED / NOT SET -->
-          <template #actions>
-            <span v-if="isInputConnected(variableSetInputPort.id)" class="text-[9px] font-mono text-green-400 font-bold" data-testid="node-inspector-port-linked-badge">
-              LINKED
-            </span>
-            <span v-else-if="isErrorNotSet(variableSetInputPort.id, getPortValue(variableSetInputPort))" class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter">
-              NOT SET
-            </span>
-          </template>
-
-          <!-- Control Wrapper -->
-          <div 
-            class="flex items-start gap-1.5 w-full rounded-md transition-all"
-            :class="{ 
-              'opacity-40 pointer-events-none filter grayscale': isInputConnected(variableSetInputPort.id),
-              'ring-1 ring-red-500/30': !isInputConnected(variableSetInputPort.id) && isErrorNotSet(variableSetInputPort.id, getPortValue(variableSetInputPort)) 
-            }"
-          >
-            <!-- Switch Mode Button -->
-            <IconButton
-              @click="handleToggleMode(variableSetInputPort.id)"
-              :disabled="isInputConnected(variableSetInputPort.id)"
-              :active="getMode(variableSetInputPort.id) === 'variable'"
-              :tooltip="getMode(variableSetInputPort.id) === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
-              class="shrink-0"
-              data-testid="node-inspector-port-mode-toggle"
+      <div
+        v-for="(item, index) in variableItems"
+        :key="'var-item-' + index"
+        class="space-y-1.5"
+        :class="index > 0 ? 'pt-2 border-t border-border' : ''"
+        data-testid="node-inspector-variable-item"
+        :data-item-index="index"
+      >
+        <PropertyRow :label="variableItems.length > 1 ? `Variable #${index + 1}` : 'Variable'">
+          <template #actions v-if="variableItems.length > 1">
+            <button
+              type="button"
+              @click="removeVariableItem(index)"
+              class="text-xs text-muted-foreground hover:text-red-400 transition-colors px-1"
+              title="Remove Variable"
+              data-testid="node-inspector-remove-variable-btn"
             >
-              <Variable v-if="getMode(variableSetInputPort.id) === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
-              <Edit3 v-else class="w-3.5 h-3.5" />
-            </IconButton>
-
-            <!-- MODE 1: VARIABLE BINDING (Ambil Nilai dari Variabel Lain) -->
-            <div v-if="getMode(variableSetInputPort.id) === 'variable'" class="flex-1 min-w-0" data-testid="node-inspector-port-variable-group">
-              <VariableInputGroup
-                :binding-value="getVariableBinding(variableSetInputPort.id)"
-                :data-type="getInputDataType(variableSetInputPort, getPortValue(variableSetInputPort))"
-                :modifier="getVariableModifier(variableSetInputPort.id)"
-                :custom-text="getCustomText(variableSetInputPort.id)"
-                :disabled="isInputConnected(variableSetInputPort.id)"
-                @update:binding-value="handleSetVariableBinding(variableSetInputPort.id, $event)"
-                @update:modifier="handleSetVariableModifier(variableSetInputPort.id, $event)"
-                @update:custom-text="handleSetCustomText(variableSetInputPort.id, $event)"
-                @clear:modifier="handleClearVariableModifier(variableSetInputPort.id)"
-              />
-            </div>
-
-            <!-- MODE 2: DIRECT VALUE INPUT (BaseNumber, BaseSelect, BaseInput) -->
-            <div v-else class="flex-1 min-w-0">
-              <BaseSelect 
-                v-if="getInputDataType(variableSetInputPort, getPortValue(variableSetInputPort)) === 'boolean'"
-                :model-value="getPortValue(variableSetInputPort)"
-                :options="booleanOptions"
-                placeholder="Choose..."
-                @update:model-value="handleUpdateDirectValue(variableSetInputPort.id, $event)"
-                data-testid="node-inspector-port-boolean-select"
-              />
-
-              <BaseNumber 
-                v-else-if="getInputDataType(variableSetInputPort, getPortValue(variableSetInputPort)) === 'number'"
-                :model-value="getPortValue(variableSetInputPort)"
-                @focus="startScriptTransaction"
-                @blur="endScriptTransactionWithDelay(0)"
-                @update:model-value="handleUpdateDirectValue(variableSetInputPort.id, $event)"
-                class="font-mono w-full"
-                :placeholder="getPlaceholder(variableSetInputPort.id, getPortValue(variableSetInputPort), 'Number')"
-                data-testid="node-inspector-port-number-input"
-              />
-
-              <BaseInput 
-                v-else
-                :model-value="getPortValue(variableSetInputPort)"
-                :model-value-live="getPortValue(variableSetInputPort)"
-                @update:model-value="handleUpdateDirectValue(variableSetInputPort.id, $event)"
-                class="w-full"
-                :placeholder="getPlaceholder(variableSetInputPort.id, getPortValue(variableSetInputPort), 'String')"
-                data-testid="node-inspector-port-text-input"
-              />
-            </div>
-          </div>
+              &times;
+            </button>
+          </template>
+          <VariableSelect
+            :model-value="item.variableId"
+            :filter-by-type="false"
+            @update:model-value="(varId) => onSelectVariable(varId, index)"
+          />
         </PropertyRow>
-      </template>
+
+        <template v-if="isVariableSetNode && getVariableSetInputPort(index)">
+          <PropertyRow
+            label="Value"
+            data-testid="node-inspector-port-row"
+            :data-port-id="getVariableSetInputPort(index).id"
+          >
+            <template #actions>
+              <span v-if="isInputConnected(getVariableSetInputPort(index).id)" class="text-[9px] font-mono text-green-400 font-bold" data-testid="node-inspector-port-linked-badge">
+                LINKED
+              </span>
+              <span v-else-if="isErrorNotSet(getVariableSetInputPort(index).id, getPortValue(getVariableSetInputPort(index)))" class="text-[9px] font-mono text-red-500 font-bold uppercase tracking-tighter">
+                NOT SET
+              </span>
+            </template>
+
+            <div
+              class="flex items-start gap-1.5 w-full rounded-md transition-all"
+              :class="{
+                'opacity-40 pointer-events-none filter grayscale': isInputConnected(getVariableSetInputPort(index).id),
+                'ring-1 ring-red-500/30': !isInputConnected(getVariableSetInputPort(index).id) && isErrorNotSet(getVariableSetInputPort(index).id, getPortValue(getVariableSetInputPort(index)))
+              }"
+            >
+              <IconButton
+                @click="handleToggleMode(getVariableSetInputPort(index).id)"
+                :disabled="isInputConnected(getVariableSetInputPort(index).id)"
+                :active="getMode(getVariableSetInputPort(index).id) === 'variable'"
+                :tooltip="getMode(getVariableSetInputPort(index).id) === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                class="shrink-0"
+                data-testid="node-inspector-port-mode-toggle"
+              >
+                <Variable v-if="getMode(getVariableSetInputPort(index).id) === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                <Edit3 v-else class="w-3.5 h-3.5" />
+              </IconButton>
+
+              <div v-if="getMode(getVariableSetInputPort(index).id) === 'variable'" class="flex-1 min-w-0" data-testid="node-inspector-port-variable-group">
+                <VariableInputGroup
+                  :binding-value="getVariableBinding(getVariableSetInputPort(index).id)"
+                  :data-type="getInputDataType(getVariableSetInputPort(index), getPortValue(getVariableSetInputPort(index)))"
+                  :modifier="getVariableModifier(getVariableSetInputPort(index).id)"
+                  :custom-text="getCustomText(getVariableSetInputPort(index).id)"
+                  :disabled="isInputConnected(getVariableSetInputPort(index).id)"
+                  @update:binding-value="handleSetVariableBinding(getVariableSetInputPort(index).id, $event)"
+                  @update:modifier="handleSetVariableModifier(getVariableSetInputPort(index).id, $event)"
+                  @update:custom-text="handleSetCustomText(getVariableSetInputPort(index).id, $event)"
+                  @clear:modifier="handleClearVariableModifier(getVariableSetInputPort(index).id)"
+                />
+              </div>
+
+              <div v-else class="flex-1 min-w-0">
+                <BaseSelect
+                  v-if="getInputDataType(getVariableSetInputPort(index), getPortValue(getVariableSetInputPort(index))) === 'boolean'"
+                  :model-value="getPortValue(getVariableSetInputPort(index))"
+                  :options="booleanOptions"
+                  placeholder="Choose..."
+                  @update:model-value="handleUpdateDirectValue(getVariableSetInputPort(index).id, $event)"
+                  data-testid="node-inspector-port-boolean-select"
+                />
+
+                <BaseNumber
+                  v-else-if="getInputDataType(getVariableSetInputPort(index), getPortValue(getVariableSetInputPort(index))) === 'number'"
+                  :model-value="getPortValue(getVariableSetInputPort(index))"
+                  @focus="startScriptTransaction"
+                  @blur="endScriptTransactionWithDelay(0)"
+                  @update:model-value="handleUpdateDirectValue(getVariableSetInputPort(index).id, $event)"
+                  class="font-mono w-full"
+                  :placeholder="getPlaceholder(getVariableSetInputPort(index).id, getPortValue(getVariableSetInputPort(index)), 'Number')"
+                  data-testid="node-inspector-port-number-input"
+                />
+
+                <BaseInput
+                  v-else
+                  :model-value="getPortValue(getVariableSetInputPort(index))"
+                  :model-value-live="getPortValue(getVariableSetInputPort(index))"
+                  @update:model-value="handleUpdateDirectValue(getVariableSetInputPort(index).id, $event)"
+                  class="w-full"
+                  :placeholder="getPlaceholder(getVariableSetInputPort(index).id, getPortValue(getVariableSetInputPort(index)), 'String')"
+                  data-testid="node-inspector-port-text-input"
+                />
+              </div>
+            </div>
+          </PropertyRow>
+        </template>
+      </div>
+
+      <div class="pt-2 border-t border-border">
+        <button
+          type="button"
+          @click="addVariableItem"
+          class="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-mono border border-dashed border-border rounded-md text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors bg-secondary/10 hover:bg-secondary/20"
+          data-testid="node-inspector-add-variable-btn"
+        >
+          <Plus class="w-3.5 h-3.5" />
+          <span>Add Variable</span>
+        </button>
+      </div>
     </template>
 
     <!-- ================================================================= -->
@@ -376,14 +401,37 @@ const isVariableNode = computed(() => {
   return ['variableGet', 'variable_get', 'variableSet', 'variable_set'].includes(node.value?.type);
 });
 
-const variableSetInputPort = computed(() => {
-  if ((node.value?.type !== 'variableSet' && node.value?.type !== 'variable_set') || !node.value.inputs) return null;
-  return node.value.inputs.find(port => {
-    const dType = String(port.dataType || '').toLowerCase();
-    const pId = String(port.id || '').toLowerCase();
-    return dType !== 'execution';
-  }) || null;
+const isVariableGetNode = computed(() => {
+  return node.value?.type === 'variableGet' || node.value?.type === 'variable_get';
 });
+
+const isVariableSetNode = computed(() => {
+  return node.value?.type === 'variableSet' || node.value?.type === 'variable_set';
+});
+
+const getVarInputPortId = (index) => (index === 0 ? 'value' : `value${index}`);
+const getVarOutputPortId = (index, isGet) => {
+  if (isGet) return index === 0 ? 'value' : `value${index}`;
+  return index === 0 ? 'valueOut' : `valueOut${index}`;
+};
+
+const variableItems = computed(() => {
+  if (!isVariableNode.value || !node.value) return [];
+  const rawItems = node.value.data?.items;
+  if (Array.isArray(rawItems) && rawItems.length > 0) {
+    if (rawItems.length === 1 && !rawItems[0]?.variableId && node.value.data?.variableId) {
+      return [{ ...rawItems[0], variableId: node.value.data.variableId }];
+    }
+    return rawItems;
+  }
+  return [{ variableId: node.value.data?.variableId || null, value: null, dataType: 'any' }];
+});
+
+const getVariableSetInputPort = (index) => {
+  if (!isVariableSetNode.value || !Array.isArray(node.value?.inputs)) return null;
+  const expectedId = getVarInputPortId(index);
+  return node.value.inputs.find(p => p.id === expectedId) || null;
+};
 
 const isSwitchNode = computed(() => {
   return node.value?.type === 'logicSwitch';
@@ -494,115 +542,223 @@ function findVariableMeta(varId) {
 }
 
 function regenerateVariableSetCode() {
-  if (!node.value || (node.value.type !== 'variableSet' && node.value.type !== 'variable_set')) return;
+  if (!node.value || !isVariableSetNode.value) return;
+  syncVariableNode(variableItems.value);
+}
 
-  const targetVarId = node.value.data?.variableId;
-  const targetVar = findVariableMeta(targetVarId);
-  if (!targetVar) return;
+function buildVariableNodeCode(items, isGet) {
+  const lines = [];
+  items.forEach((item, index) => {
+    const targetVar = findVariableMeta(item?.variableId);
+    const outId = getVarOutputPortId(index, isGet);
+    if (isGet) {
+      if (targetVar) {
+        const getMethod = targetVar.scope === 'Global' ? 'getGlobal' : 'getLocal';
+        lines.push(`outputs.${outId} = context.${getMethod}('${targetVar.name}');`);
+      } else {
+        lines.push(`outputs.${outId} = null;`);
+      }
+    } else {
+      const inId = getVarInputPortId(index);
+      const valRef = `val${index}`;
+      lines.push(`const ${valRef} = inputs.${inId};`);
+      if (targetVar) {
+        const setMethod = targetVar.scope === 'Global' ? 'setGlobal' : 'setLocal';
+        lines.push(`context.${setMethod}('${targetVar.name}', ${valRef});`);
+      }
+      lines.push(`outputs.${outId} = ${valRef};`);
+    }
+  });
+  if (!isGet) {
+    lines.push('outputs.execOut = true;');
+  }
+  lines.push('return;');
+  return lines.join('\n');
+}
 
-  const varName = targetVar.name;
-  const setMethod = targetVar.scope === 'Global' ? 'setGlobal' : 'setLocal';
-  const portId = variableSetInputPort.value?.id || 'value';
+function syncVariableNode(rawItems) {
+  if (!node.value) return;
+  const isGet = isVariableGetNode.value;
+  const items = rawItems.map(item => ({
+    variableId: item?.variableId || null,
+    value: item?.value ?? null,
+    dataType: item?.dataType || 'any'
+  }));
 
-  node.value.data.code = 
-`const val = inputs.${portId};
-context.${setMethod}('${varName}', val);
-outputs.valueOut = val;
-outputs.execOut = true;
-return;`;
+  if (!node.value.data) node.value.data = {};
+  if (!node.value.data.values) node.value.data.values = {};
 
+  const firstVar = findVariableMeta(items[0]?.variableId);
+  node.value.data.items = items;
+  node.value.data.variableId = firstVar ? firstVar.id : (items[0]?.variableId || null);
+  node.value.data.scope = firstVar ? firstVar.scope : (node.value.data.scope || 'Local');
+
+  let title;
+  let headerColor = '#B0BEC5';
+  if (items.length === 1) {
+    if (firstVar) {
+      title = isGet ? `Get ${firstVar.name}` : `Set ${firstVar.name}`;
+      headerColor = getVarColor(firstVar.type);
+    } else {
+      title = isGet ? 'Get Variable' : 'Set Variable';
+    }
+  } else {
+    title = isGet ? `Get Variables (${items.length})` : `Set Variables (${items.length})`;
+  }
+
+  node.value.label = title;
+  if (node.value.settings) {
+    node.value.settings.headerTitle = title;
+    node.value.settings.headerColor = headerColor;
+  }
+
+  const nextInputs = isGet
+    ? []
+    : [{ id: 'execIn', dataType: 'execution', color: '#FFFFFF' }];
+  const nextOutputs = isGet
+    ? []
+    : [{ id: 'execOut', dataType: 'execution', color: '#FFFFFF' }];
+
+  items.forEach((item, index) => {
+    const targetVar = findVariableMeta(item.variableId);
+    const varType = targetVar ? (targetVar.type || 'String').toLowerCase() : 'any';
+    const varColor = targetVar ? getVarColor(targetVar.type) : '#B0BEC5';
+    const portLabel = targetVar ? targetVar.name : `Var ${index + 1}`;
+    item.dataType = varType;
+
+    if (isGet) {
+      nextOutputs.push({
+        id: getVarOutputPortId(index, true),
+        label: portLabel,
+        dataType: varType,
+        color: varColor
+      });
+    } else {
+      const inId = getVarInputPortId(index);
+      const outId = getVarOutputPortId(index, false);
+      nextInputs.push({
+        id: inId,
+        label: portLabel,
+        dataType: varType,
+        color: varColor
+      });
+      nextOutputs.push({
+        id: outId,
+        label: portLabel,
+        dataType: varType,
+        color: varColor
+      });
+      if (node.value.data.values[inId] === undefined) {
+        node.value.data.values[inId] = item.value ?? '';
+      }
+    }
+  });
+
+  node.value.inputs = nextInputs;
+  node.value.outputs = nextOutputs;
+  node.value.data.code = buildVariableNodeCode(items, isGet);
   scriptStore.saveActiveScript();
 }
 
-function onSelectVariable(newVarId) {
+function onSelectVariable(newVarId, index = 0) {
   if (!node.value || !newVarId) return;
-
   const targetVar = findVariableMeta(newVarId);
   if (!targetVar) return;
 
-  const isGet = node.value.type === 'variableGet' || node.value.type === 'variable_get';
-  const varName = targetVar.name;
+  const isGet = isVariableGetNode.value;
   const varType = (targetVar.type || 'String').toLowerCase();
-  const varColor = getVarColor(targetVar.type);
-  const scope = targetVar.scope;
-
-  const getMethod = scope === 'Global' ? 'getGlobal' : 'getLocal';
-  const newTitle = isGet ? `Get ${varName}` : `Set ${varName}`;
-
-  node.value.data.variableId = targetVar.id;
-  node.value.data.scope = scope;
-
-  node.value.label = newTitle;
-  if (node.value.settings) {
-    node.value.settings.headerTitle = newTitle;
-    node.value.settings.headerColor = varColor;
+  const nextItems = variableItems.value.map(item => ({ ...item }));
+  while (nextItems.length <= index) {
+    nextItems.push({ variableId: null, value: null, dataType: 'any' });
   }
 
-  if (!node.value.inputs) node.value.inputs = [];
-  if (!node.value.outputs) node.value.outputs = [];
-
-  if (isGet) {
-    node.value.inputs = [];
-    const outPort = node.value.outputs.find(o => o.id === 'value' || o.id === 'out_0');
-    if (outPort) {
-      outPort.id = 'value';
-      outPort.dataType = varType;
-      outPort.color = varColor;
-      outPort.label = varName;
-    } else {
-      node.value.outputs = [
-        { id: 'value', label: varName, dataType: varType, color: varColor }
-      ];
-    }
-    node.value.data.code = `outputs.value = context.${getMethod}('${varName}');\nreturn;`;
-  } else {
-    const valPort = node.value.inputs.find(i => i.id === 'value' || i.id === 'val_0');
-    if (valPort) {
-      valPort.id = 'value';
-      valPort.dataType = varType;
-      valPort.color = varColor;
-      valPort.label = varName;
-    } else {
-      node.value.inputs = [
-        { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
-        { id: 'value', label: varName, dataType: varType, color: varColor }
-      ];
-    }
-
-    const outPort = node.value.outputs.find(o => o.id === 'valueOut' || o.id === 'out_0');
-    if (outPort) {
-      outPort.id = 'valueOut';
-      outPort.dataType = varType;
-      outPort.color = varColor;
-      outPort.label = varName;
-    } else {
-      node.value.outputs = [
-        { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
-        { id: 'valueOut', label: varName, dataType: varType, color: varColor }
-      ];
-    }
-
-    if (!node.value.data.values) {
-      node.value.data.values = {};
-    }
-    const defaultVal = targetVar.defaultValue !== undefined
+  const defaultVal = !isGet
+    ? (targetVar.defaultValue !== undefined
       ? (typeof sanitizeVariableValue === 'function' ? sanitizeVariableValue(targetVar.defaultValue, targetVar.type) : targetVar.defaultValue)
-      : (typeof getDefaultValueForType === 'function' ? getDefaultValueForType(varType) : '');
+      : (typeof getDefaultValueForType === 'function' ? getDefaultValueForType(varType) : ''))
+    : null;
 
-    node.value.data.values['value'] = defaultVal;
+  nextItems[index] = {
+    variableId: targetVar.id,
+    value: defaultVal,
+    dataType: varType
+  };
 
-    node.value.data.items = [
-      {
-        variableId: targetVar.id,
-        value: defaultVal,
-        dataType: varType
-      }
-    ];
-
-    regenerateVariableSetCode();
+  if (!isGet) {
+    if (!node.value.data.values) node.value.data.values = {};
+    node.value.data.values[getVarInputPortId(index)] = defaultVal;
   }
 
-  scriptStore.saveActiveScript();
+  syncVariableNode(nextItems);
+}
+
+function addVariableItem() {
+  if (!node.value) return;
+  const nextItems = variableItems.value.map(item => ({ ...item }));
+  nextItems.push({ variableId: null, value: null, dataType: 'any' });
+  syncVariableNode(nextItems);
+}
+
+function shiftPortRecord(record, removedIndex, count, getPortId) {
+  if (!record || typeof record !== 'object') return record;
+  const next = { ...record };
+  for (let i = removedIndex; i < count; i++) {
+    const currId = getPortId(i);
+    const nextId = getPortId(i + 1);
+    if (i < count - 1 && nextId in record) {
+      next[currId] = record[nextId];
+    } else {
+      delete next[currId];
+    }
+  }
+  delete next[getPortId(count - 1)];
+  return next;
+}
+
+function removeVariableItem(removedIndex) {
+  if (!node.value) return;
+  const currentItems = variableItems.value;
+  if (currentItems.length <= 1) return;
+
+  const isGet = isVariableGetNode.value;
+  const prevCount = currentItems.length;
+  const nextItems = currentItems.filter((_, i) => i !== removedIndex).map(item => ({ ...item }));
+
+  if (!isGet && node.value.data) {
+    const inIdFn = (i) => getVarInputPortId(i);
+    node.value.data.values = shiftPortRecord(node.value.data.values, removedIndex, prevCount, inIdFn);
+    node.value.data.valueModes = shiftPortRecord(node.value.data.valueModes, removedIndex, prevCount, inIdFn);
+    node.value.data.variableBindings = shiftPortRecord(node.value.data.variableBindings, removedIndex, prevCount, inIdFn);
+    node.value.data.variableModifiers = shiftPortRecord(node.value.data.variableModifiers, removedIndex, prevCount, inIdFn);
+  }
+
+  const edges = scriptStore.activeScript?.edges;
+  if (Array.isArray(edges)) {
+    const removedIn = !isGet ? getVarInputPortId(removedIndex) : null;
+    const removedOut = getVarOutputPortId(removedIndex, isGet);
+    const inShift = new Map();
+    const outShift = new Map();
+    for (let i = removedIndex + 1; i < prevCount; i++) {
+      if (!isGet) inShift.set(getVarInputPortId(i), getVarInputPortId(i - 1));
+      outShift.set(getVarOutputPortId(i, isGet), getVarOutputPortId(i - 1, isGet));
+    }
+
+    scriptStore.activeScript.edges = edges.filter(e => {
+      if (e.target === node.value.id && removedIn && e.targetHandle === removedIn) return false;
+      if (e.source === node.value.id && e.sourceHandle === removedOut) return false;
+      return true;
+    }).map(e => {
+      if (e.target === node.value.id && inShift.has(e.targetHandle)) {
+        return { ...e, targetHandle: inShift.get(e.targetHandle) };
+      }
+      if (e.source === node.value.id && outShift.has(e.sourceHandle)) {
+        return { ...e, sourceHandle: outShift.get(e.sourceHandle) };
+      }
+      return e;
+    });
+  }
+
+  syncVariableNode(nextItems);
 }
 
 function getPortValue(port) {

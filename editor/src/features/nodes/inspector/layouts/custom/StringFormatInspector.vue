@@ -51,12 +51,42 @@
                 </div>
               </div>
 
-              <div :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(getFormatPortId(index)) }">
+              <div
+                class="flex items-start gap-1.5 w-full"
+                :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(getFormatPortId(index)) }"
+              >
+                <IconButton
+                  @click="toggleMode(getFormatPortId(index))"
+                  :disabled="isConnected(getFormatPortId(index))"
+                  :active="getMode(getFormatPortId(index)) === 'variable'"
+                  :tooltip="getMode(getFormatPortId(index)) === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                  class="shrink-0"
+                  data-testid="node-inspector-port-mode-toggle"
+                >
+                  <Variable v-if="getMode(getFormatPortId(index)) === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                  <Edit3 v-else class="w-3.5 h-3.5" />
+                </IconButton>
+
+                <div v-if="getMode(getFormatPortId(index)) === 'variable'" class="flex-1 min-w-0" data-testid="node-inspector-port-variable-group">
+                  <VariableInputGroup
+                    :binding-value="getVariableBinding(getFormatPortId(index))"
+                    data-type="string"
+                    :modifier="getVariableModifier(getFormatPortId(index))"
+                    :custom-text="getCustomText(getFormatPortId(index))"
+                    :disabled="isConnected(getFormatPortId(index))"
+                    @update:binding-value="setVariableBinding(getFormatPortId(index), $event)"
+                    @update:modifier="setVariableModifier(getFormatPortId(index), $event)"
+                    @update:custom-text="handleSetCustomText(getFormatPortId(index), $event)"
+                    @clear:modifier="clearVariableModifier(getFormatPortId(index))"
+                  />
+                </div>
+
                 <BaseInput 
+                  v-else
                   :model-value="fmt" 
                   @update:model-value="(v) => updateFormat(index, v)" 
                   placeholder="e.g. Player: {name} | HP: {hp}" 
-                  class="w-full text-xs font-mono"
+                  class="flex-1 min-w-0 text-xs font-mono"
                   data-testid="node-inspector-port-text-input"
                 />
               </div>
@@ -67,6 +97,7 @@
         <button 
           @click="addFormat"
           type="button"
+          data-testid="string-format-add-template-btn"
           class="w-full py-1.5 border border-dashed border-border rounded text-[11px] text-muted-foreground hover:text-foreground hover:border-primary/50 flex items-center justify-center gap-1 transition-colors group"
         >
           <Plus class="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
@@ -97,12 +128,42 @@
               </span>
             </div>
 
-            <div :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(varName) }">
+            <div
+              class="flex items-start gap-1.5 w-full"
+              :class="{ 'opacity-40 pointer-events-none filter grayscale': isConnected(varName) }"
+            >
+              <IconButton
+                @click="toggleMode(varName)"
+                :disabled="isConnected(varName)"
+                :active="getMode(varName) === 'variable'"
+                :tooltip="getMode(varName) === 'variable' ? 'Switch to Direct Input' : 'Switch to Variable'"
+                class="shrink-0"
+                data-testid="node-inspector-port-mode-toggle"
+              >
+                <Variable v-if="getMode(varName) === 'variable'" class="w-3.5 h-3.5 text-purple-400" />
+                <Edit3 v-else class="w-3.5 h-3.5" />
+              </IconButton>
+
+              <div v-if="getMode(varName) === 'variable'" class="flex-1 min-w-0" data-testid="node-inspector-port-variable-group">
+                <VariableInputGroup
+                  :binding-value="getVariableBinding(varName)"
+                  data-type="any"
+                  :modifier="getVariableModifier(varName)"
+                  :custom-text="getCustomText(varName)"
+                  :disabled="isConnected(varName)"
+                  @update:binding-value="setVariableBinding(varName, $event)"
+                  @update:modifier="setVariableModifier(varName, $event)"
+                  @update:custom-text="handleSetCustomText(varName, $event)"
+                  @clear:modifier="clearVariableModifier(varName)"
+                />
+              </div>
+
               <BaseInput 
+                v-else
                 :model-value="getValue(varName)" 
                 @update:model-value="(v) => updateValue(varName, v)"
                 placeholder="Default value..."
-                class="h-7 text-xs w-full bg-background/50 focus:bg-background font-mono"
+                class="h-7 text-xs flex-1 min-w-0 bg-background/50 focus:bg-background font-mono"
                 data-testid="node-inspector-port-text-input"
               />
             </div>
@@ -119,10 +180,11 @@
 
 <script setup>
 import { computed, onMounted } from 'vue';
-import { FileText, Trash2, Plus, Unlock } from 'lucide-vue-next';
+import { FileText, Trash2, Plus, Unlock, Variable, Edit3 } from 'lucide-vue-next';
 import { useScriptStore } from '@scripts/scripts.js';
 import { useConfirm, usePopAlert } from '@composables/composables.js';
-import { PropertySection, BaseInput } from '@components/components.js';
+import { VariableInputGroup, useNodeInspector } from '@nodes/nodes.js';
+import { PropertySection, BaseInput, IconButton } from '@components/components.js';
 
 const props = defineProps({
   node: {
@@ -132,6 +194,29 @@ const props = defineProps({
 });
 
 const store = useScriptStore();
+const {
+  getMode,
+  toggleMode,
+  getVariableBinding,
+  setVariableBinding,
+  getVariableModifier,
+  setVariableModifier,
+  clearVariableModifier,
+  updateNodeDataField
+} = useNodeInspector(props);
+
+function getCustomText(portId) {
+  return props.node.data?.variableModifiers?.[portId]?.format || '';
+}
+
+function handleSetCustomText(portId, text) {
+  const currentMods = props.node.data?.variableModifiers || {};
+  const existing = currentMods[portId] || { type: 'none', value: 0 };
+  updateNodeDataField('data.variableModifiers', {
+    ...currentMods,
+    [portId]: { ...existing, format: text }
+  });
+}
 const confirmComposable = typeof useConfirm === 'function' ? useConfirm() : null;
 const confirm = confirmComposable?.confirm;
 const popComposable = typeof usePopAlert === 'function' ? usePopAlert() : null;
@@ -227,21 +312,20 @@ function generateStringCode(fmtList) {
       '    let val;',
       '    let found = false;',
       '    if (scope === "local") {',
-      '      if (ctx' + i + '.local && typeof ctx' + i + '.local.get === "function") { const lVal = ctx' + i + '.local.get(rootVar); if (Boolean(lVal || lVal === 0 || lVal === false)) { val = lVal; found = true; } }',
-      '      if (!found && typeof ctx' + i + '.getLocal === "function") { const lVal = ctx' + i + '.getLocal(rootVar); if (Boolean(lVal || lVal === 0 || lVal === false)) { val = lVal; found = true; } }',
+      '      if (ctx' + i + '.local && typeof ctx' + i + '.local.get === "function") { const lVal = ctx' + i + '.local.get(rootVar); if (lVal !== undefined && lVal !== null) { val = lVal; found = true; } }',
+      '      if (!found && typeof ctx' + i + '.getLocal === "function") { const lVal = ctx' + i + '.getLocal(rootVar); if (lVal !== undefined && lVal !== null) { val = lVal; found = true; } }',
       '      if (!found && ctx' + i + '.state && (rootVar in ctx' + i + '.state)) { val = ctx' + i + '.state[rootVar]; found = true; }',
       '      if (!found && typeof ctx' + i + '.hasVariable === "function" && ctx' + i + '.hasVariable(rootVar)) { val = ctx' + i + '.getVariable(rootVar); found = true; }',
       '    } else if (scope === "global") {',
-      '      if (ctx' + i + '.global && typeof ctx' + i + '.global.get === "function") { const gVal = ctx' + i + '.global.get(rootVar); if (Boolean(gVal || gVal === 0 || gVal === false)) { val = gVal; found = true; } }',
-      '      if (!found && typeof ctx' + i + '.getGlobal === "function") { const gVal = ctx' + i + '.getGlobal(rootVar); if (Boolean(gVal || gVal === 0 || gVal === false)) { val = gVal; found = true; } }',
+      '      if (ctx' + i + '.global && typeof ctx' + i + '.global.get === "function") { const gVal = ctx' + i + '.global.get(rootVar); if (gVal !== undefined && gVal !== null) { val = gVal; found = true; } }',
+      '      if (!found && typeof ctx' + i + '.getGlobal === "function") { const gVal = ctx' + i + '.getGlobal(rootVar); if (gVal !== undefined && gVal !== null) { val = gVal; found = true; } }',
       '      if (!found && typeof ctx' + i + '.hasVariable === "function" && ctx' + i + '.hasVariable(rootVar)) { val = ctx' + i + '.getVariable(rootVar); found = true; }',
       '    }',
       '    if (found) {',
       '      for (let p = 1; p < subParts.length; p++) {',
       '        if (val && typeof val === "object") val = val[subParts[p].trim()];',
       '      }',
-      '      const hasVal = Boolean(val || val === 0 || val === false);',
-      '      return (val && typeof val === "object") ? JSON.stringify(val) : String(hasVal ? val : "");',
+      '      return (val && typeof val === "object") ? JSON.stringify(val) : (val !== undefined && val !== null ? String(val) : "");',
       '    }',
       '    return _; // retain token if not found in context',
       '  }',

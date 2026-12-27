@@ -722,17 +722,29 @@ export function useGraphEditor() {
         const finalTarget = isOutputDrag ? interaction.candidate.nodeId : interaction.activeId
         const finalTargetHandle = isOutputDrag ? interaction.candidate.portId : interaction.activeHandle
 
-        let replacedEdge = null
-        const existingEdges = edges.value.filter(e => 
-          e.target === finalTarget && 
-          e.targetHandle === finalTargetHandle
-        )
+        const targetNodeObj = nodeMap.value.get(finalTarget)
+        const targetPortObj = targetNodeObj?.inputs?.find(p => p.id === finalTargetHandle)
+        const sourceNodeObj = nodeMap.value.get(finalSource)
+        const sourcePortObj = sourceNodeObj?.outputs?.find(p => p.id === finalSourceHandle)
+        const isExecutionWire = targetPortObj
+          ? String(targetPortObj.dataType || '').toLowerCase() === 'execution'
+          : (sourcePortObj
+              ? String(sourcePortObj.dataType || '').toLowerCase() === 'execution'
+              : finalTargetHandle === 'execIn')
 
-        if (existingEdges.length > 0) {
-          replacedEdge = existingEdges[existingEdges.length - 1]
-          existingEdges.forEach(existingEdge => {
-            store.removeEdgeFromActive(existingEdge.id)
-          })
+        let replacedEdge = null
+        if (!isExecutionWire) {
+          const existingEdges = edges.value.filter(e => 
+            e.target === finalTarget && 
+            e.targetHandle === finalTargetHandle
+          )
+
+          if (existingEdges.length > 0) {
+            replacedEdge = existingEdges[existingEdges.length - 1]
+            existingEdges.forEach(existingEdge => {
+              store.removeEdgeFromActive(existingEdge.id)
+            })
+          }
         }
 
         const newEdgePayload = {
@@ -1015,13 +1027,25 @@ export function useGraphEditor() {
       return false
     }
 
+    const targetNodeObj = nodeMap.value.get(targetNodeId)
+    const targetPortObj = targetNodeObj?.inputs?.find(p => p.id === targetPortId)
+    const sourceNodeObj = nodeMap.value.get(sourceNodeId)
+    const sourcePortObj = sourceNodeObj?.outputs?.find(p => p.id === sourcePortId)
+    const isExecutionWire = targetPortObj
+      ? String(targetPortObj.dataType || '').toLowerCase() === 'execution'
+      : (sourcePortObj
+          ? String(sourcePortObj.dataType || '').toLowerCase() === 'execution'
+          : targetPortId === 'execIn')
+
     let replacedEdge = null
-    const existingEdges = edges.value.filter(e =>
-      e.target === targetNodeId && e.targetHandle === targetPortId
-    )
-    if (existingEdges.length > 0) {
-      replacedEdge = existingEdges[existingEdges.length - 1]
-      existingEdges.forEach(existingEdge => store.removeEdgeFromActive(existingEdge.id))
+    if (!isExecutionWire) {
+      const existingEdges = edges.value.filter(e =>
+        e.target === targetNodeId && e.targetHandle === targetPortId
+      )
+      if (existingEdges.length > 0) {
+        replacedEdge = existingEdges[existingEdges.length - 1]
+        existingEdges.forEach(existingEdge => store.removeEdgeFromActive(existingEdge.id))
+      }
     }
 
     const newEdgePayload = {

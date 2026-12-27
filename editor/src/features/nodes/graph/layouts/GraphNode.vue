@@ -35,6 +35,17 @@
          </span>
        </div>
        <div class="flex items-center gap-1 shrink-0">
+         <span
+           v-if="validationBadge"
+           data-testid="graph-node-validation-badge"
+           :title="validationBadge.tooltip"
+           class="px-1 py-0.5 rounded text-[9px] font-mono font-bold leading-none border"
+           :class="validationBadge.hasError
+             ? 'bg-red-500/20 text-white border-red-300/70'
+             : 'bg-amber-500/20 text-white border-amber-300/70'"
+         >
+           {{ validationBadge.label }}
+         </span>
          <button
            v-if="data.data?.code"
            type="button"
@@ -178,6 +189,7 @@ const props = defineProps({
   largeTouch: { type: Boolean, default: false },
   isExecInConnected: { type: Boolean, default: false },
   variableNameMap: { type: Object, default: null },
+  validationIssues: { type: Array, default: () => [] },
   isTouchDevice: { type: Boolean, default: false }
 })
 
@@ -223,6 +235,19 @@ const execInSignalLabel = computed(() => {
 
 const isExecInSignalUnset = computed(() => {
   return execInMode.value === 'onSignal' && !execInSignalLabel.value
+})
+
+const validationBadge = computed(() => {
+  const list = props.validationIssues
+  if (!Array.isArray(list) || list.length === 0) return null
+  const critical = list.filter(i => i.severity === 'error' || i.severity === 'warn')
+  if (critical.length === 0) return null
+  const hasError = critical.some(i => i.severity === 'error')
+  return {
+    hasError,
+    label: hasError ? `E:${critical.length}` : `W:${critical.length}`,
+    tooltip: critical.map(i => `[${i.severity.toUpperCase()}] ${i.message}`).join('\n')
+  }
 })
 
 const execInBadgeText = computed(() => {

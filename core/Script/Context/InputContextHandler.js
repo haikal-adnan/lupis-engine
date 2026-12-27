@@ -48,6 +48,18 @@ export class InputContextHandler {
           return game.input?.keyboard ? game.input.keyboard.isReleased(key, runner.owner) : false;
         },
 
+        getPressTime: (key) => {
+          return game.input?.keyboard && typeof game.input.keyboard.getPressTime === 'function'
+            ? game.input.keyboard.getPressTime(key)
+            : null;
+        },
+
+        getReleaseTime: (key) => {
+          return game.input?.keyboard && typeof game.input.keyboard.getReleaseTime === 'function'
+            ? game.input.keyboard.getReleaseTime(key)
+            : null;
+        },
+
         get raw() {
           return game.input?.keyboard || null;
         }

@@ -133,6 +133,7 @@
           :large-touch="largeTouchActive"
           :is-exec-in-connected="connectedInputPortSet.has(`${node.id}:execIn`)"
           :variable-name-map="variableNameMap"
+          :validation-issues="validationByNodeId.get(node.id) || []"
           :is-touch-device="isTouchMode"
           @drag-start="handleNodeDragStart($event, node)"
           @connect-start="(e, portId, portType) => handlePortStart(e, node.id, portId, portType)"
@@ -181,14 +182,28 @@ import { BaseContextMenu } from "@components/components.js";
 import { useGraphEditor, useNodeMenu, GraphNode } from '@nodes/nodes.js'
 import { useTheme, useMobileEditor } from '@composables/composables.js';
 import { useScriptHistory } from '@historys/historys.js';
+import { useProjectStore } from '@projects/projects.js';
+import { useSceneStore } from '@scenes/scenes.js';
+import { validateScriptGraph } from '@core/Script/ScriptValidator.js';
 
 const { isDark } = useTheme()
 const { mobilePrefs, activeMobileTool, isPhoneDevice, showFloatingToolbar } = useMobileEditor()
 const scriptHistory = useScriptHistory()
+const projectStore = useProjectStore()
+const sceneStore = useSceneStore()
 
 const largeTouchActive = computed(() => Boolean(mobilePrefs.largeTouchHandles && (isPhoneDevice.value || showFloatingToolbar.value)))
 const isTouchMode = computed(() => Boolean(isPhoneDevice.value))
 const pendingPort = ref(null)
+
+const validationByNodeId = computed(() => {
+  const active = store.activeScript
+  if (!active) return new Map()
+  return validateScriptGraph(active, {
+    variables: projectStore.activeProject?.globalVariables || [],
+    sceneEntities: sceneStore.activeScene?.entities
+  }).byNodeId
+})
 
 const portTooltip = reactive({ visible: false, text: '', x: 0, y: 0 })
 const showPortTooltip = (event, text) => {

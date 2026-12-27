@@ -540,12 +540,24 @@ export const useScriptStore = defineStore('script', {
 
       const exists = this.activeScript.edges.find(isDuplicate);
 
-      const prevCount = this.activeScript.edges.length;
-      this.activeScript.edges = this.activeScript.edges.filter(e =>
-        !(e.target === rawEdgeData.target && e.targetHandle === rawEdgeData.targetHandle && !isDuplicate(e))
-      );
-      if (exists && this.activeScript.edges.length !== prevCount) {
-        this.saveActiveScript();
+      const targetNode = getNodeFast(this.activeScript, rawEdgeData.target);
+      const targetPort = targetNode?.inputs?.find(p => p.id === rawEdgeData.targetHandle);
+      const sourceNode = getNodeFast(this.activeScript, rawEdgeData.source);
+      const sourcePort = sourceNode?.outputs?.find(p => p.id === rawEdgeData.sourceHandle);
+      const isExecutionEdge = targetPort
+        ? String(targetPort.dataType || '').toLowerCase() === 'execution'
+        : (sourcePort
+            ? String(sourcePort.dataType || '').toLowerCase() === 'execution'
+            : rawEdgeData.targetHandle === 'execIn');
+
+      if (!isExecutionEdge) {
+        const prevCount = this.activeScript.edges.length;
+        this.activeScript.edges = this.activeScript.edges.filter(e =>
+          !(e.target === rawEdgeData.target && e.targetHandle === rawEdgeData.targetHandle && !isDuplicate(e))
+        );
+        if (exists && this.activeScript.edges.length !== prevCount) {
+          this.saveActiveScript();
+        }
       }
 
       if (!exists) {

@@ -398,6 +398,99 @@ export default class ColliderSystem {
         return overlaps[0];
     }
 
+    _matchesTag(entity, targetLower) {
+        if (!targetLower) return true;
+        if (typeof entity.hasTag === 'function') return entity.hasTag(targetLower);
+        if (Array.isArray(entity.tags)) {
+            return entity.tags.some(t => String(t).trim().toLowerCase() === targetLower);
+        }
+        return String(entity.tag || entity.components?.Tags?.value || '').trim().toLowerCase() === targetLower;
+    }
+
+    findEntitiesInRadius(originX, originY, radius, targetTag = null, options = {}) {
+        const ox = Number(originX) || 0;
+        const oy = Number(originY) || 0;
+        const r = Math.max(0, Number(radius) || 0);
+        const entityRadius = Math.max(0, Number(options.entityRadius) || 0);
+        const totalR = r + entityRadius;
+        const totalRSq = totalR * totalR;
+        const targetLower = targetTag ? String(targetTag).trim().toLowerCase() : '';
+        const excludeId = options.exclude
+            ? (typeof options.exclude === 'string' ? options.exclude : (options.exclude.id || options.exclude._id))
+            : null;
+
+        const inactiveLayers = this._getInactiveLayers();
+        const candidates = this._spatialGridValid
+            ? this.querySpatialGrid(ox - totalR, oy - totalR, ox + totalR, oy + totalR)
+            : (this.game?.world?.entities || []);
+
+        const results = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const other = candidates[i];
+            if (!other || other.active === false) continue;
+            const otherId = other.id || other._id;
+            if (excludeId && otherId === excludeId) continue;
+            if (other.layerId && inactiveLayers.has(other.layerId)) continue;
+            if (targetLower && !this._matchesTag(other, targetLower)) continue;
+
+            const tf = other.components && (other.components.Transform || other.components.UITransform);
+            if (!tf) continue;
+            const wt = (other.parentId && this.game?.world)
+                ? RenderUtils.getGlobalTransform(other, this.game.world)
+                : tf;
+            const dx = wt.x - ox;
+            const dy = wt.y - oy;
+            const distSq = dx * dx + dy * dy;
+            if (distSq <= totalRSq) {
+                results.push({ entity: other, distSq, dx, dy });
+            }
+        }
+        return results;
+    }
+
+    findNearestInRadius(originX, originY, radius, targetTag = null, options = {}) {
+        const list = this.findEntitiesInRadius(originX, originY, radius, targetTag, options);
+        let best = null;
+        for (let i = 0; i < list.length; i++) {
+            if (!best || list[i].distSq < best.distSq) {
+                best = list[i];
+            }
+        }
+        return best;
+    }
+
+    separateByTag(entity, targetTag, minDist, strength = 0.5) {
+        const tf = entity?.components?.Transform;
+        if (!tf || entity.active === false) return { x: 0, y: 0, count: 0 };
+        const minD = Math.max(0, Number(minDist) || 0);
+        if (minD <= 0) return { x: 0, y: 0, count: 0 };
+
+        const nearby = this.findEntitiesInRadius(tf.x, tf.y, minD, targetTag, { exclude: entity });
+        const pushFactor = Number(strength) || 0.5;
+        let pushX = 0;
+        let pushY = 0;
+        let count = 0;
+
+        for (let i = 0; i < nearby.length; i++) {
+            const { dx, dy, distSq } = nearby[i];
+            if (distSq > 0.0001) {
+                const dist = Math.sqrt(distSq);
+                const overlap = minD - dist;
+                pushX -= (dx / dist) * overlap * pushFactor;
+                pushY -= (dy / dist) * overlap * pushFactor;
+            } else {
+                pushX += minD * 0.5 * pushFactor;
+            }
+            count++;
+        }
+
+        if (count > 0) {
+            tf.x += pushX;
+            tf.y += pushY;
+        }
+        return { x: pushX, y: pushY, count };
+    }
+
     getColliderShape(entity, scriptId) {
         if (!entity || !entity.components || !entity.components.Collider) return null;
         const shapes = entity.components.Collider.data;
