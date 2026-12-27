@@ -221,65 +221,108 @@ return;`
       }
     },
 {
-      type: 'eventPointerDrag',
-      label: 'Global Mouse Drag',
-      description: 'Fires continuously while the pointer is held down and dragged across the screen.',
-      dynamicMode: 'none',
+      type: 'eventGlobalPointer',
+      label: 'Global Pointer',
+      description: 'Tracks global pointer state and coordinates in both screen and world space every frame.',
+      dynamicMode: 'outputProperty',
       defaultData: {
         settings: {
-          headerTitle: 'Global Drag',
-          headerColor: '#388E3C',
+          headerTitle: 'Global Pointer',
+          headerColor: '#00838F',
           category: 'Input & Controls'
         },
         inputs: [],
         outputs: [
-          { id: 'onDrag', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'x', dataType: 'number', color: '#64B5F6' },
-          { id: 'y', dataType: 'number', color: '#64B5F6' },
-          { id: 'deltaX', dataType: 'number', color: '#64B5F6' },
-          { id: 'deltaY', dataType: 'number', color: '#64B5F6' }
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
         ],
         data: {
-          code: 
+          propertyOptions: [
+            { value: 'onMove', label: 'On Move', type: 'execution', color: '#FFFFFF' },
+            { value: 'onPressed', label: 'On Pressed', type: 'execution', color: '#FFFFFF' },
+            { value: 'onHold', label: 'On Hold', type: 'execution', color: '#FFFFFF' },
+            { value: 'onDrag', label: 'On Drag', type: 'execution', color: '#FFFFFF' },
+            { value: 'onReleased', label: 'On Released', type: 'execution', color: '#FFFFFF' },
+            { value: 'worldX', label: 'World X', type: 'number', color: '#64B5F6' },
+            { value: 'worldY', label: 'World Y', type: 'number', color: '#64B5F6' },
+            { value: 'screenX', label: 'Screen X', type: 'number', color: '#64B5F6' },
+            { value: 'screenY', label: 'Screen Y', type: 'number', color: '#64B5F6' },
+            { value: 'deltaX', label: 'Delta X', type: 'number', color: '#64B5F6' },
+            { value: 'deltaY', label: 'Delta Y', type: 'number', color: '#64B5F6' },
+            { value: 'isDown', label: 'Is Down', type: 'boolean', color: '#81C784' }
+          ],
+          code:
 `context.onTick(() => {
-  const pointer = context.input.getPointer();
-  if (!pointer) {
-    if (context.state.dragState) context.state.dragState.wasDown = false;
-    return;
-  }
-  const isDown = Boolean(pointer.down);
-
-  if (!context.state.dragState) {
-    context.state.dragState = { lastX: pointer.x, lastY: pointer.y, wasDown: false };
-  }
-  const state = context.state.dragState;
-
-  if (!isDown) {
-    state.wasDown = false;
-    state.lastX = pointer.x;
-    state.lastY = pointer.y;
+  const ptr = typeof context.input.getPointerWorld === 'function'
+    ? context.input.getPointerWorld()
+    : null;
+  const raw = ptr || (context.input.getPointer ? context.input.getPointer() : null);
+  if (!raw) {
+    if (context.state.globalPtr) context.state.globalPtr.wasDown = false;
+    outputs.isDown = false;
     return;
   }
 
-  if (!state.wasDown || pointer.pressed) {
-    state.wasDown = true;
-    state.lastX = pointer.x;
-    state.lastY = pointer.y;
-    return;
+  const screenX = ptr ? ptr.screenX : raw.x;
+  const screenY = ptr ? ptr.screenY : raw.y;
+  const worldX = raw.x;
+  const worldY = raw.y;
+  const isDown = Boolean(raw.down);
+
+  if (!context.state.globalPtr) {
+    context.state.globalPtr = {
+      lastScreenX: screenX,
+      lastScreenY: screenY,
+      lastWorldX: worldX,
+      lastWorldY: worldY,
+      wasDown: false
+    };
   }
+  const st = context.state.globalPtr;
 
-  const deltaX = pointer.x - state.lastX;
-  const deltaY = pointer.y - state.lastY;
-  state.lastX = pointer.x;
-  state.lastY = pointer.y;
+  const isPressed = raw.pressed !== undefined ? Boolean(raw.pressed) : (isDown && !st.wasDown);
+  const isReleased = raw.released !== undefined ? Boolean(raw.released) : (!isDown && st.wasDown);
 
-  if (deltaX !== 0 || deltaY !== 0) {
-    outputs.x = pointer.x;
-    outputs.y = pointer.y;
-    outputs.deltaX = deltaX;
-    outputs.deltaY = deltaY;
+  const deltaX = isPressed ? 0 : (screenX - st.lastScreenX);
+  const deltaY = isPressed ? 0 : (screenY - st.lastScreenY);
+  const worldChanged = worldX !== st.lastWorldX || worldY !== st.lastWorldY;
+  const moved = deltaX !== 0 || deltaY !== 0 || worldChanged;
+
+  st.lastScreenX = screenX;
+  st.lastScreenY = screenY;
+  st.lastWorldX = worldX;
+  st.lastWorldY = worldY;
+  st.wasDown = isDown;
+
+  outputs.worldX = worldX;
+  outputs.worldY = worldY;
+  outputs.screenX = screenX;
+  outputs.screenY = screenY;
+  outputs.deltaX = deltaX;
+  outputs.deltaY = deltaY;
+  outputs.isDown = isDown;
+
+  outputs.execOut = true;
+  context.triggerFlow('execOut');
+
+  if (moved) {
+    outputs.onMove = true;
+    context.triggerFlow('onMove');
+  }
+  if (isPressed) {
+    outputs.onPressed = true;
+    context.triggerFlow('onPressed');
+  }
+  if (isDown) {
+    outputs.onHold = true;
+    context.triggerFlow('onHold');
+  }
+  if (isDown && !isPressed && (deltaX !== 0 || deltaY !== 0)) {
     outputs.onDrag = true;
     context.triggerFlow('onDrag');
+  }
+  if (isReleased) {
+    outputs.onReleased = true;
+    context.triggerFlow('onReleased');
   }
 });
 return;`

@@ -85,6 +85,33 @@ export default class InputManager {
         };
     }
 
+    getPointerWorld(contextEntity = null) {
+        const pointer = this.getPointer(contextEntity);
+        if (!pointer) return null;
+
+        const game = this.game;
+        const canvas = game?.renderer?.canvas || game?.renderer?.gl?.canvas || this.mouse?.canvas;
+        const canvasW = canvas?.width || 0;
+        const canvasH = canvas?.height || 0;
+        const camera = game?.camera;
+
+        let worldX = pointer.x;
+        let worldY = pointer.y;
+        if (camera && canvasW > 0 && canvasH > 0) {
+            const camScale = camera.scale || 1;
+            worldX = (camera.x || 0) + (pointer.x - canvasW / 2) / camScale;
+            worldY = (camera.y || 0) + (pointer.y - canvasH / 2) / camScale;
+        }
+
+        return {
+            ...pointer,
+            x: worldX,
+            y: worldY,
+            screenX: pointer.x,
+            screenY: pointer.y
+        };
+    }
+
     getMouse(contextEntity = null) {
         if (contextEntity) {
             if (contextEntity.active === false || contextEntity.visible === false) {

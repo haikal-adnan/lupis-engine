@@ -1,10 +1,22 @@
+import { normalizeStorageType } from './Context/StorageContextHandler.js';
+
 // Manages project-wide global variables across scenes and caches script variable schemas
 export default class VariableManager {
-    constructor() {
+    constructor(game = null) {
+        this.game = game;
         this.globals = new Map();
         this.nameToIdMap = new Map();
         this.scriptSchemas = new Map();
         this._initialGlobalsBackup = [];
+        this._varDefsById = new Map();
+    }
+
+    _getStorage() {
+        return this.game?.contextSystem?.storageHandler || null;
+    }
+
+    _getPersistKey(varId) {
+        return `var:${varId}`;
     }
 
     initGlobals(globalVarsArray = []) {
@@ -17,6 +29,9 @@ export default class VariableManager {
     resetGlobals() {
         this.globals.clear();
         this.nameToIdMap.clear();
+        this._varDefsById.clear();
+
+        const storage = this._getStorage();
 
         if (Array.isArray(this._initialGlobalsBackup)) {
             this._initialGlobalsBackup.forEach(v => {
@@ -27,6 +42,11 @@ export default class VariableManager {
                     val = JSON.parse(JSON.stringify(val));
                 }
 
+                if (v.persist && storage) {
+                    val = storage.get(this._getPersistKey(v.id), normalizeStorageType(v.type), val);
+                }
+
+                this._varDefsById.set(v.id, v);
                 this.nameToIdMap.set(v.name, v.id);
                 this.globals.set(v.id, val);
             });
@@ -55,6 +75,12 @@ export default class VariableManager {
         }
 
         this.globals.set(id, value);
+
+        const def = this._varDefsById.get(id);
+        const storage = this._getStorage();
+        if (def?.persist && storage) {
+            storage.set(this._getPersistKey(id), value);
+        }
     }
 
     hasGlobal(varNameOrId) {

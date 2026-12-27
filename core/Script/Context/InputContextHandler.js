@@ -15,6 +15,14 @@ export class InputContextHandler {
         return game.input ? game.input.getPointer(targetEntity || runner.owner) : null;
       },
 
+      getPointerWorld: (targetEntity = null) => {
+        if (!game.input) return null;
+        if (typeof game.input.getPointerWorld === 'function') {
+          return game.input.getPointerWorld(targetEntity || runner.owner);
+        }
+        return null;
+      },
+
       get pointer() {
         return this.getPointer();
       },

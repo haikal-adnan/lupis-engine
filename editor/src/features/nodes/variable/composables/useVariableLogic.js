@@ -66,7 +66,8 @@ export function useVariableLogic(scopeProps) {
       name: potentialName, 
       type: customType,
       defaultValue: sanitizeVariableValue(rawDefault, customType),
-      isExposed: false
+      isExposed: false,
+      ...(getScope() === 'Global' ? { persist: false } : {})
     };
 
     const newList = [...currentVars, newVar];

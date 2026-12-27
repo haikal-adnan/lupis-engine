@@ -153,15 +153,22 @@
                   </div>
 
                   <!-- Root Level: Variable Name -->
-                  <div v-if="isRootLevel" class="w-40 shrink-0" @dragstart.stop>
+                  <div v-if="isRootLevel" class="w-40 shrink-0 flex items-center gap-1.5" @dragstart.stop>
                     <input 
                       :value="item.name"
                       @change="e => handleUpdateField(item, 'name', e.target.value)"
                       @keydown.enter="$event.target.blur()"
                       data-testid="variable-modal-name-input"
                       placeholder="Var Name..."
-                      class="w-full bg-transparent border-b border-transparent hover:border-border focus:border-primary outline-none font-bold text-xs py-1 text-foreground select-text"
+                      class="w-full min-w-0 bg-transparent border-b border-transparent hover:border-border focus:border-primary outline-none font-bold text-xs py-1 text-foreground select-text"
                     />
+                    <span
+                      v-if="currentScope === 'Global' && item.persist"
+                      data-testid="variable-modal-persist-badge"
+                      class="shrink-0 px-1 py-0.5 rounded border border-border bg-muted text-[9px] font-mono uppercase tracking-wider text-foreground"
+                    >
+                      Persist
+                    </span>
                   </div>
 
                   <div v-else-if="currentType?.toLowerCase() === 'map'" class="w-36 shrink-0" @dragstart.stop>
@@ -244,6 +251,14 @@
                             <Copy class="w-3.5 h-3.5 mr-2 text-muted-foreground" /> Duplicate
                           </button>
                           <template v-if="isRootLevel">
+                            <button
+                              v-if="currentScope === 'Global'"
+                              @click="handleUpdateField(item, 'persist', !item.persist); close()"
+                              data-testid="variable-modal-persist-btn"
+                              class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left transition-colors"
+                            >
+                              {{ item.persist ? 'Disable Persist' : 'Set to Persist' }}
+                            </button>
                             <button @click="handleAddGetNode(item); close()" data-testid="variable-modal-add-get-btn" class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left transition-colors">
                               <ArrowDownRight class="w-3.5 h-3.5 mr-2 text-primary" /> Add Get to Graph
                             </button>

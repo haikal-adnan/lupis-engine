@@ -5,6 +5,7 @@ import { EntityContextHandler } from "./Context/EntityContextHandler.js";
 import { LayerContextHandler } from "./Context/LayerContextHandler.js";
 import { InputContextHandler } from "./Context/InputContextHandler.js";
 import { AudioContextHandler } from "./Context/AudioContextHandler.js";
+import { StorageContextHandler } from "./Context/StorageContextHandler.js";
 import { CameraContextHandler } from "./Context/CameraContextHandler.js";
 import { SceneContextHandler } from "./Context/SceneContextHandler.js";
 import { AssetContextHandler } from "./Context/AssetContextHandler.js";
@@ -26,6 +27,7 @@ export default class ContextSystem {
     this.layerHandler = new LayerContextHandler(this);
     this.inputHandler = new InputContextHandler(this);
     this.audioHandler = new AudioContextHandler(this);
+    this.storageHandler = new StorageContextHandler(this);
     this.cameraHandler = new CameraContextHandler(this);
     this.sceneHandler = new SceneContextHandler(this);
     this.assetHandler = new AssetContextHandler(this);
@@ -98,6 +100,7 @@ export default class ContextSystem {
       signal: this.lifecycleHandler.createSignalFacade(contextParams),
       lifecycle: this.lifecycleHandler.createLifecycleFacade(contextParams),
       audio: this.audioHandler.createFacade(contextParams),
+      storage: this.storageHandler.createFacade(contextParams),
 
       transition: {
         fade: (mode, duration, color, onComplete) => {

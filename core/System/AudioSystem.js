@@ -29,6 +29,7 @@ export default class AudioSystem {
         };
 
         this.activeNodes = new Map();
+        this.pausedNodes = new Map();
         this.pendingAutoplayAudio = [];
         this.isUnlocked = this.context.state === 'running';
 
@@ -247,7 +248,10 @@ export default class AudioSystem {
             }).catch(() => {});
         }
 
-        const audioData = overrideAudioData || entity.components?.Audio;
+        const baseAudio = entity?.components?.Audio || null;
+        const audioData = overrideAudioData && typeof overrideAudioData === 'object'
+            ? (baseAudio ? { ...baseAudio, ...overrideAudioData } : overrideAudioData)
+            : baseAudio;
         if (!audioData || !audioData.assetId) return null;
 
         if (this._needsUnlock() && !this.isUnlocked) {
@@ -270,8 +274,14 @@ export default class AudioSystem {
 
         const source = this.context.createBufferSource();
         source.buffer = audioBuffer;
-        source.playbackRate.value = audioData.pitch ?? 1.0;
-        source.loop = audioData.loop ?? false;
+        const now = this.context.currentTime || 0;
+        const playbackRate = Number(audioData.pitch ?? 1.0) || 1.0;
+        const isLoop = Boolean(audioData.loop ?? false);
+        const startWhen = audioData.when !== undefined ? Math.max(now, Number(audioData.when) || 0) : now;
+        const startOffset = this._normalizeOffset(audioBuffer, audioData.offset, isLoop);
+
+        source.playbackRate.value = playbackRate;
+        source.loop = isLoop;
 
         const gainNode = this.context.createGain();
         const rawVol = audioData.volume ?? 100;
@@ -280,8 +290,8 @@ export default class AudioSystem {
         const fadeInDuration = audioData.fadeIn || 0;
 
         if (fadeInDuration > 0) {
-            gainNode.gain.setValueAtTime(0, this.context.currentTime);
-            gainNode.gain.linearRampToValueAtTime(targetVolume, this.context.currentTime + fadeInDuration);
+            gainNode.gain.setValueAtTime(0, startWhen);
+            gainNode.gain.linearRampToValueAtTime(targetVolume, startWhen + fadeInDuration);
         } else {
             gainNode.gain.value = targetVolume;
         }
@@ -315,12 +325,32 @@ export default class AudioSystem {
         const targetBus = this.buses[channelType] || this.buses.sfx;
 
         finalNode.connect(targetBus.gain);
-        source.start();
+        source.start(startWhen, startOffset);
 
-        const nodeId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2));
-        this.activeNodes.set(nodeId, { entity, source, gainNode, pannerNode, targetVolume, audioData, channel: channelType });
+        const nodeId = audioData._reuseNodeId || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2)));
+        const entry = {
+            entity,
+            source,
+            gainNode,
+            pannerNode,
+            targetVolume,
+            audioData,
+            channel: channelType,
+            buffer: audioBuffer,
+            startedAt: startWhen,
+            offset: startOffset,
+            playbackRate,
+            loop: isLoop,
+            paused: false,
+            pausedOffset: 0
+        };
+        this.activeNodes.set(nodeId, entry);
 
-        source.onended = () => this.activeNodes.delete(nodeId);
+        source.onended = () => {
+            if (this.activeNodes.get(nodeId)?.source === source) {
+                this.activeNodes.delete(nodeId);
+            }
+        };
         return nodeId;
     }
 
@@ -361,8 +391,14 @@ export default class AudioSystem {
 
         const source = this.context.createBufferSource();
         source.buffer = audioBuffer;
-        source.playbackRate.value = options.pitch ?? 1.0;
-        source.loop = options.loop ?? false;
+        const now = this.context.currentTime || 0;
+        const playbackRate = Number(options.pitch ?? 1.0) || 1.0;
+        const isLoop = Boolean(options.loop ?? false);
+        const startWhen = options.when !== undefined ? Math.max(now, Number(options.when) || 0) : now;
+        const startOffset = this._normalizeOffset(audioBuffer, options.offset, isLoop);
+
+        source.playbackRate.value = playbackRate;
+        source.loop = isLoop;
 
         const gainNode = this.context.createGain();
         const rawVol = options.volume ?? 100;
@@ -376,24 +412,173 @@ export default class AudioSystem {
         const targetBus = this.buses[channelType] || this.buses.sfx;
 
         gainNode.connect(targetBus.gain);
-        source.start();
+        source.start(startWhen, startOffset);
 
-        const nodeId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2));
-        this.activeNodes.set(nodeId, { entity: null, source, gainNode, targetVolume, audioData: options, channel: channelType });
+        const nodeId = options._reuseNodeId || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2)));
+        const entry = {
+            entity: null,
+            source,
+            gainNode,
+            targetVolume,
+            audioData: options,
+            channel: channelType,
+            buffer: audioBuffer,
+            startedAt: startWhen,
+            offset: startOffset,
+            playbackRate,
+            loop: isLoop,
+            paused: false,
+            pausedOffset: 0
+        };
+        this.activeNodes.set(nodeId, entry);
 
-        source.onended = () => this.activeNodes.delete(nodeId);
+        source.onended = () => {
+            if (this.activeNodes.get(nodeId)?.source === source) {
+                this.activeNodes.delete(nodeId);
+            }
+        };
         return nodeId;
     }
 
-    // Stops all active audio nodes across all channels
+    _normalizeOffset(buffer, rawOffset, isLoop = false) {
+        let offset = Number(rawOffset);
+        if (!Number.isFinite(offset) || offset < 0) offset = 0;
+        const duration = Number(buffer?.duration);
+        if (Number.isFinite(duration) && duration > 0) {
+            offset = isLoop ? (offset % duration) : Math.min(offset, duration);
+        }
+        return offset;
+    }
+
+    _computePlaybackPosition(nodeData) {
+        if (!nodeData) return 0;
+        if (nodeData.paused) return nodeData.pausedOffset || 0;
+        const now = this.context?.currentTime ?? 0;
+        const elapsed = Math.max(0, now - (nodeData.startedAt ?? 0)) * (nodeData.playbackRate ?? 1);
+        let pos = (nodeData.offset || 0) + elapsed;
+        const duration = Number(nodeData.buffer?.duration);
+        if (Number.isFinite(duration) && duration > 0) {
+            pos = nodeData.loop ? (pos % duration) : Math.min(pos, duration);
+        }
+        return pos;
+    }
+
+    _findEntry(map, entityOrId) {
+        const targetId = typeof entityOrId === 'string' ? entityOrId : entityOrId?.id;
+        if (!targetId) return null;
+        if (map.has(targetId)) {
+            return { nodeId: targetId, nodeData: map.get(targetId) };
+        }
+        for (const [nodeId, nodeData] of map.entries()) {
+            if (nodeData.entity?.id === targetId) {
+                return { nodeId, nodeData };
+            }
+        }
+        return null;
+    }
+
+    getCurrentTime() {
+        return this.context?.currentTime ?? 0;
+    }
+
+    getPlaybackPosition(entityOrNodeId) {
+        const active = this._findEntry(this.activeNodes, entityOrNodeId);
+        if (active) return this._computePlaybackPosition(active.nodeData);
+        const paused = this._findEntry(this.pausedNodes, entityOrNodeId);
+        if (paused) return paused.nodeData.pausedOffset || 0;
+        return 0;
+    }
+
+    getDuration(entityOrNodeId) {
+        const active = this._findEntry(this.activeNodes, entityOrNodeId);
+        if (active) return Number(active.nodeData.buffer?.duration) || 0;
+        const paused = this._findEntry(this.pausedNodes, entityOrNodeId);
+        if (paused) return Number(paused.nodeData.buffer?.duration) || 0;
+        return 0;
+    }
+
+    playAt(entityOrAssetId, when, options = {}) {
+        const opts = { ...options, when };
+        if (entityOrAssetId && typeof entityOrAssetId === 'object' && entityOrAssetId.components?.Audio) {
+            return this.play(entityOrAssetId, opts);
+        }
+        return this.playSound(entityOrAssetId, opts);
+    }
+
+    pause(entityOrNodeId) {
+        const targetId = typeof entityOrNodeId === 'string' ? entityOrNodeId : entityOrNodeId?.id;
+        if (!targetId) return false;
+
+        let pausedAny = false;
+        for (const [nodeId, nodeData] of [...this.activeNodes.entries()]) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                const pos = this._computePlaybackPosition(nodeData);
+                this.activeNodes.delete(nodeId);
+                try { nodeData.source.stop(); } catch (e) {}
+                this.pausedNodes.set(nodeId, { ...nodeData, source: null, paused: true, pausedOffset: pos });
+                pausedAny = true;
+            }
+        }
+        return pausedAny;
+    }
+
+    resume(entityOrNodeId) {
+        const targetId = typeof entityOrNodeId === 'string' ? entityOrNodeId : entityOrNodeId?.id;
+        if (!targetId) return null;
+
+        let resumedId = null;
+        for (const [nodeId, nodeData] of [...this.pausedNodes.entries()]) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                this.pausedNodes.delete(nodeId);
+                const opts = { ...nodeData.audioData, offset: nodeData.pausedOffset || 0, when: this.getCurrentTime(), fadeIn: 0, _reuseNodeId: nodeId };
+                if (nodeData.entity) {
+                    resumedId = this.play(nodeData.entity, opts);
+                } else {
+                    resumedId = this.playSound(nodeData.buffer, opts);
+                }
+            }
+        }
+        return resumedId;
+    }
+
+    seek(entityOrNodeId, timeSec) {
+        const targetId = typeof entityOrNodeId === 'string' ? entityOrNodeId : entityOrNodeId?.id;
+        if (!targetId) return false;
+
+        let sought = false;
+        for (const [nodeId, nodeData] of [...this.activeNodes.entries()]) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                const nextOffset = this._normalizeOffset(nodeData.buffer, timeSec, nodeData.loop);
+                this.activeNodes.delete(nodeId);
+                try { nodeData.source.stop(); } catch (e) {}
+                const opts = { ...nodeData.audioData, offset: nextOffset, when: this.getCurrentTime(), fadeIn: 0, _reuseNodeId: nodeId };
+                if (nodeData.entity) {
+                    this.play(nodeData.entity, opts);
+                } else {
+                    this.playSound(nodeData.buffer, opts);
+                }
+                sought = true;
+            }
+        }
+        for (const [nodeId, nodeData] of this.pausedNodes.entries()) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                nodeData.pausedOffset = this._normalizeOffset(nodeData.buffer, timeSec, nodeData.loop);
+                sought = true;
+            }
+        }
+        return sought;
+    }
+
+    // Stops all active and paused audio nodes across all channels
     stopAll() {
         for (const [nodeId, nodeData] of this.activeNodes.entries()) {
             try { nodeData.source.stop(); } catch(e) {}
             this.activeNodes.delete(nodeId);
         }
+        this.pausedNodes.clear();
     }
 
-    // Stops active audio playback for a specific entity
+    // Stops active or paused audio playback for a specific entity or nodeId
     stop(entityOrId) {
         const targetId = typeof entityOrId === 'string' ? entityOrId : entityOrId?.id;
         if (!targetId) return;
@@ -401,7 +586,7 @@ export default class AudioSystem {
         const now = this.context.currentTime;
 
         for (const [nodeId, nodeData] of this.activeNodes.entries()) {
-            if (nodeData.entity?.id === targetId) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
                 const { source, gainNode, audioData } = nodeData;
                 const fadeOutDuration = audioData.fadeOut || 0;
 
@@ -417,6 +602,12 @@ export default class AudioSystem {
                 }
 
                 this.activeNodes.delete(nodeId);
+            }
+        }
+
+        for (const [nodeId, nodeData] of this.pausedNodes.entries()) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                this.pausedNodes.delete(nodeId);
             }
         }
     }
@@ -455,6 +646,12 @@ export default class AudioSystem {
                 }
                 
                 this.activeNodes.delete(nodeId);
+            }
+        }
+
+        for (const [nodeId, nodeData] of this.pausedNodes.entries()) {
+            if (!nodeData.audioData.persist) {
+                this.pausedNodes.delete(nodeId);
             }
         }
     }

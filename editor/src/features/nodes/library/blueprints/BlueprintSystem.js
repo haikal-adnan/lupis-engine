@@ -68,6 +68,118 @@ return;`
       }
     },
 {
+      type: 'pauseAudio',
+      label: 'Pause Audio',
+      description: 'Pauses active audio playback on the target entity or playback ID.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Pause Audio',
+          headerColor: '#D32F2F',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: { targetEntity: 'self' },
+          code:
+`context.audio.pause(inputs.targetEntity || 'self');
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'resumeAudio',
+      label: 'Resume Audio',
+      description: 'Resumes paused audio playback from where it stopped.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Resume Audio',
+          headerColor: '#2E7D32',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: { targetEntity: 'self' },
+          code:
+`context.audio.resume(inputs.targetEntity || 'self');
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'seekAudio',
+      label: 'Seek Audio',
+      description: 'Jumps audio playback to the specified time in seconds.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Seek Audio',
+          headerColor: '#0288D1',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
+          { id: 'timeSec', dataType: 'number', color: '#64B5F6', defaultValue: 0 }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: { targetEntity: 'self', timeSec: 0 },
+          code:
+`context.audio.seek(inputs.targetEntity || 'self', Number(inputs.timeSec) || 0);
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'getAudioPosition',
+      label: 'Get Audio Position',
+      description: 'Reads playback position, clip duration, and hardware AudioContext clock time.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Get Audio Position',
+          headerColor: '#0288D1',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' }
+        ],
+        outputs: [
+          { id: 'position', dataType: 'number', color: '#64B5F6' },
+          { id: 'duration', dataType: 'number', color: '#64B5F6' },
+          { id: 'currentTime', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { targetEntity: 'self' },
+          code:
+`const target = inputs.targetEntity || 'self';
+outputs.position = context.audio.getPlaybackPosition(target);
+outputs.duration = context.audio.getDuration(target);
+outputs.currentTime = context.audio.getCurrentTime();
+return;`
+        }
+      }
+    },
+{
       type: 'setAudioVolume',
       label: 'Set Volume',
       description: 'Sets the volume level (0–100) for a specified audio channel.',
@@ -575,7 +687,111 @@ if (target === 'number') {
 }
 return;`
         }
-      } 
+      }
+    },
+{
+      type: 'storageGet',
+      label: 'Storage Get',
+      description: 'Reads a persisted value from storage with safe type conversion and fallback default.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Storage Get',
+          headerColor: '#00796B',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'key', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'type', dataType: 'string', color: '#F48FB1', defaultValue: 'string' },
+          { id: 'defaultValue', dataType: 'any', color: '#B0BEC5' }
+        ],
+        outputs: [
+          { id: 'value', dataType: 'any', color: '#B0BEC5' },
+          { id: 'exists', dataType: 'boolean', color: '#81C784' }
+        ],
+        data: {
+          values: { key: '', type: 'string', defaultValue: '' },
+          options: {
+            type: [
+              { label: 'String', value: 'string' },
+              { label: 'Number', value: 'number' },
+              { label: 'Boolean', value: 'boolean' },
+              { label: 'JSON (Map / List)', value: 'json' }
+            ]
+          },
+          code:
+`const key = inputs.key;
+const type = inputs.type || 'string';
+const fallback = inputs.defaultValue;
+if (context.storage) {
+  outputs.exists = context.storage.has(key);
+  outputs.value = context.storage.get(key, type, fallback);
+} else {
+  outputs.exists = false;
+  outputs.value = fallback;
+}
+return;`
+        }
+      }
+    },
+{
+      type: 'storageSet',
+      label: 'Storage Set',
+      description: 'Writes a value to persistent storage under the active project namespace.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Storage Set',
+          headerColor: '#00796B',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'key', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'value', dataType: 'any', color: '#B0BEC5' }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: { key: '', value: '' },
+          code:
+`if (context.storage) {
+  context.storage.set(inputs.key, inputs.value);
+}
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+{
+      type: 'storageRemove',
+      label: 'Storage Remove',
+      description: 'Removes a saved key from persistent storage.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Storage Remove',
+          headerColor: '#00796B',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'key', dataType: 'string', color: '#F48FB1', defaultValue: '' }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: { key: '' },
+          code:
+`if (context.storage) {
+  context.storage.remove(inputs.key);
+}
+outputs.execOut = true;
+return;`
+        }
+      }
     },
 {
       type: 'actionEmitSignal',

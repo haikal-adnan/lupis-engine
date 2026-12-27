@@ -132,11 +132,15 @@ describe('Mobile Phase 1 — Input, Blueprints, Audio & Assets', () => {
   });
 
   describe('BlueprintInput pointer nodes', () => {
-    it('passes codePanelContract validation for eventPointerTap and eventPointerDrag', () => {
-      for (const type of ['eventPointerTap', 'eventPointerDrag']) {
+    it('passes codePanelContract validation for eventPointerTap and eventGlobalPointer', () => {
+      for (const type of ['eventPointerTap', 'eventGlobalPointer']) {
         const def = BlueprintInput.items.find((i) => i.type === type);
+        const allOutputs = [
+          ...def.defaultData.outputs,
+          ...(def.defaultData.data.propertyOptions || []).map((o) => ({ id: o.value, dataType: o.type, color: o.color }))
+        ];
         const result = validateCodePanelContract(def.defaultData.data.code, {
-          node: { inputs: def.defaultData.inputs, outputs: def.defaultData.outputs }
+          node: { inputs: def.defaultData.inputs, outputs: allOutputs }
         });
         expect(result.isValid, `${type}: ${result.issues.join(', ')}`).toBe(true);
       }
@@ -165,26 +169,34 @@ describe('Mobile Phase 1 — Input, Blueprints, Audio & Assets', () => {
       expect(runner.getTriggered()[1].outputs).toMatchObject({ x: 250, y: 300, onClick: true });
     });
 
-    it('eventPointerDrag resets origin on press and avoids initial jump from (0,0)', () => {
-      const def = BlueprintInput.items.find((i) => i.type === 'eventPointerDrag');
+    it('eventGlobalPointer resets origin on press and avoids initial jump from (0,0)', () => {
+      const def = BlueprintInput.items.find((i) => i.type === 'eventGlobalPointer');
       let current = { x: 0, y: 0, down: false, pressed: false };
       const runner = compileBlueprintTick(def, () => current);
 
       runner.tick();
-      expect(runner.getTriggerCount()).toBe(0);
+      expect(runner.getTriggered().filter((t) => t.port === 'onDrag').length).toBe(0);
 
       // New touch starts far from (0,0)
       current = { x: 400, y: 300, down: true, pressed: true };
       runner.tick();
-      expect(runner.getTriggerCount()).toBe(0);
+      const pressEvents = runner.getTriggered().filter((t) => t.port === 'onDrag');
+      expect(pressEvents.length).toBe(0);
+      expect(runner.getTriggered().find((t) => t.port === 'onPressed')?.outputs).toMatchObject({
+        deltaX: 0,
+        deltaY: 0,
+        screenX: 400,
+        screenY: 300
+      });
 
       // Drag moves by (+15, -10)
       current = { x: 415, y: 290, down: true, pressed: false };
       runner.tick();
-      expect(runner.getTriggerCount()).toBe(1);
-      expect(runner.getTriggered()[0].outputs).toMatchObject({
-        x: 415,
-        y: 290,
+      const dragEvents = runner.getTriggered().filter((t) => t.port === 'onDrag');
+      expect(dragEvents.length).toBe(1);
+      expect(dragEvents[0].outputs).toMatchObject({
+        screenX: 415,
+        screenY: 290,
         deltaX: 15,
         deltaY: -10
       });

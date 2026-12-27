@@ -109,29 +109,43 @@ export function processTopDownController(stateOrParams, inputsOrContext, outputs
   let facingDirection = cState.lastDirection || 'down';
   const faceMouse = Boolean(inputs.faceMouse === true || inputs.faceMouse === 'true');
 
-  if (faceMouse && context.input && context.input.mouse) {
-    const mousePos = typeof context.input.mouse.getPosition === 'function'
-      ? context.input.mouse.getPosition()
-      : (context.input.mouse.position || context.input.mouse);
-    if (mousePos && transform) {
-      let targetX = mousePos.x;
-      let targetY = mousePos.y;
-      const game = context.game;
-      if (game && game.camera) {
-        const canvas = game.renderer?.canvas || game.renderer?.gl?.canvas || context.input.mouse.canvas;
-        if (canvas && canvas.width && canvas.height) {
-          const camScale = game.camera.scale || 1;
-          targetX = (game.camera.x || 0) + (mousePos.x - canvas.width / 2) / camScale;
-          targetY = (game.camera.y || 0) + (mousePos.y - canvas.height / 2) / camScale;
-        }
-      }
-      const dx = targetX - transform.x;
-      const dy = targetY - transform.y;
+  if (faceMouse && context.input && (typeof context.input.getPointerWorld === 'function' || context.input.mouse)) {
+    const worldPtr = typeof context.input.getPointerWorld === 'function'
+      ? context.input.getPointerWorld(target)
+      : null;
+    if (worldPtr && transform) {
+      const dx = worldPtr.x - transform.x;
+      const dy = worldPtr.y - transform.y;
       if (dx !== 0 || dy !== 0) {
         const rad = Math.atan2(dy, dx);
         let deg = (rad * 180) / Math.PI;
         if (deg < 0) deg += 360;
         facingAngle = Math.round(deg);
+      }
+    } else if (context.input.mouse) {
+      const mousePos = typeof context.input.mouse.getPosition === 'function'
+        ? context.input.mouse.getPosition()
+        : (context.input.mouse.position || context.input.mouse);
+      if (mousePos && transform) {
+        let targetX = mousePos.x;
+        let targetY = mousePos.y;
+        const game = context.game;
+        if (game && game.camera) {
+          const canvas = game.renderer?.canvas || game.renderer?.gl?.canvas || context.input.mouse.canvas;
+          if (canvas && canvas.width && canvas.height) {
+            const camScale = game.camera.scale || 1;
+            targetX = (game.camera.x || 0) + (mousePos.x - canvas.width / 2) / camScale;
+            targetY = (game.camera.y || 0) + (mousePos.y - canvas.height / 2) / camScale;
+          }
+        }
+        const dx = targetX - transform.x;
+        const dy = targetY - transform.y;
+        if (dx !== 0 || dy !== 0) {
+          const rad = Math.atan2(dy, dx);
+          let deg = (rad * 180) / Math.PI;
+          if (deg < 0) deg += 360;
+          facingAngle = Math.round(deg);
+        }
       }
     }
   } else if (isMoving) {

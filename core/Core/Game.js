@@ -32,7 +32,7 @@ export default class Game {
         this.input = null; 
 
         this.colliderSystem = new ColliderSystem(this);
-        this.variables = new VariableManager();
+        this.variables = new VariableManager(this);
         this.scriptSystem = new ScriptSystem(this);
         this.physicsSystem = new PhysicsSystem(this);
         this.animatorSystem = new AnimatorSystem(this);

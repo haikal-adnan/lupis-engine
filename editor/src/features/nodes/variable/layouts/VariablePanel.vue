@@ -76,16 +76,25 @@
                     <span class="font-bold text-xs truncate text-foreground/90">{{ item.name }}</span>
                   </div>
                   
-                  <span 
-                    class="text-[9px] font-semibold px-1.5 py-0.2 rounded flex items-center gap-1 border"
-                    :class="item.scope === 'Global' 
-                      ? 'text-sky-500 border-sky-500' 
-                      : 'text-amber-500 border-amber-500'"
-                  >
-                    <Globe v-if="item.scope === 'Global'" class="w-2.5 h-2.5" />
-                    <FileCode v-else class="w-2.5 h-2.5" />
-                    {{ item.scope }}
-                  </span>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <span
+                      v-if="item.scope === 'Global' && item.persist"
+                      data-testid="variable-panel-persist-badge"
+                      class="text-[8px] font-mono uppercase tracking-wider px-1 py-0.2 rounded border border-border bg-muted text-foreground"
+                    >
+                      Persist
+                    </span>
+                    <span 
+                      class="text-[9px] font-semibold px-1.5 py-0.2 rounded flex items-center gap-1 border"
+                      :class="item.scope === 'Global' 
+                        ? 'text-sky-500 border-sky-500' 
+                        : 'text-amber-500 border-amber-500'"
+                    >
+                      <Globe v-if="item.scope === 'Global'" class="w-2.5 h-2.5" />
+                      <FileCode v-else class="w-2.5 h-2.5" />
+                      {{ item.scope }}
+                    </span>
+                  </div>
                 </div>
 
                 <div class="mt-0.5" @mousedown.stop>
