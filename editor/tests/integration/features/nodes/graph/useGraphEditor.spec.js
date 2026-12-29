@@ -378,5 +378,78 @@ describe('Graph Editor Integration', () => {
       expect(scriptStore.activeScript.nodes.length).toBe(1)
       expect(mockEvent.preventDefault).not.toHaveBeenCalled()
     })
+
+    it('marquee selects collapsed group cards and expanded group headers, and preserves multi-selection when dragging a group header', async () => {
+      await setupMockScriptEnvironment({
+        scriptId: 'script_group_marquee',
+        nodes: [
+          { id: 'c1', position: { x: 100, y: 100 } },
+          { id: 'c2', position: { x: 600, y: 600 } },
+          { id: 'e1', position: { x: 100, y: 300 } },
+          { id: 'e2', position: { x: 420, y: 300 } },
+          { id: 'solo', position: { x: 100, y: 500 } }
+        ],
+        edges: []
+      })
+
+      const active = scriptStore.getScriptById('script_group_marquee')
+      active.groups = [
+        { id: 'g_col', title: 'Collapsed', color: '#52525b', nodeIds: ['c1', 'c2'], collapsed: true },
+        { id: 'g_exp', title: 'Expanded', color: '#52525b', nodeIds: ['e1', 'e2'], collapsed: false }
+      ]
+      scriptStore.setActiveScript(active)
+
+      const editor = useGraphEditor()
+      editor.updateCachedRect({ left: 0, top: 0, width: 1000, height: 1000 })
+
+      // 1. Marquee over hidden node c2 only (outside collapsed card) selects nothing
+      editor.onCanvasMouseDown({ button: 0, ctrlKey: true, shiftKey: false, clientX: 590, clientY: 590 })
+      editor.handleGlobalMouseMove({ clientX: 820, clientY: 750, shiftKey: false })
+      expect(scriptStore.selectedNodeIds).toEqual([])
+      editor.handleGlobalMouseUp()
+
+      // 2. Marquee over collapsed card selects both c1 and c2
+      editor.onCanvasMouseDown({ button: 0, ctrlKey: true, shiftKey: false, clientX: 85, clientY: 60 })
+      editor.handleGlobalMouseMove({ clientX: 160, clientY: 110, shiftKey: false })
+      expect(new Set(scriptStore.selectedNodeIds)).toEqual(new Set(['c1', 'c2']))
+      expect(scriptStore.selectedGroupIds).toEqual(['g_col'])
+      editor.handleGlobalMouseUp()
+
+      // 3. Marquee touching expanded group header selects both e1 and e2
+      editor.onCanvasMouseDown({ button: 0, ctrlKey: true, shiftKey: false, clientX: 90, clientY: 260 })
+      editor.handleGlobalMouseMove({ clientX: 150, clientY: 280, shiftKey: false })
+      expect(new Set(scriptStore.selectedNodeIds)).toEqual(new Set(['e1', 'e2']))
+      expect(scriptStore.selectedGroupIds).toEqual(['g_exp'])
+      editor.handleGlobalMouseUp()
+
+      // 3b. Selecting an individual node inside a currently selected group switches to node selection
+      editor.startDragGroupHeader(
+        { button: 0, clientX: 120, clientY: 270, preventDefault: vi.fn(), stopPropagation: vi.fn() },
+        scriptStore.activeScript.groups[1]
+      )
+      editor.handleGlobalMouseUp()
+      expect(scriptStore.selectedGroupIds).toEqual(['g_exp'])
+      expect(new Set(scriptStore.selectedNodeIds)).toEqual(new Set(['e1', 'e2']))
+
+      editor.startDragNode(
+        { button: 0, clientX: 120, clientY: 320, preventDefault: vi.fn(), stopPropagation: vi.fn() },
+        scriptStore.activeScript.nodes.find(n => n.id === 'e1')
+      )
+      expect(scriptStore.selectedGroupIds).toEqual([])
+      expect(scriptStore.selectedNodeIds).toEqual(['e1'])
+      editor.handleGlobalMouseUp()
+
+      // 4. Dragging a selected group header preserves full multi-selection (including solo & collapsed group)
+      scriptStore.setSelectedNodes(['c1', 'c2', 'e1', 'e2', 'solo'])
+      scriptStore.setSelectedGroupIds(['g_col', 'g_exp'])
+      editor.startDragGroupHeader(
+        { button: 0, clientX: 120, clientY: 270, preventDefault: vi.fn(), stopPropagation: vi.fn() },
+        scriptStore.activeScript.groups[1]
+      )
+      expect(new Set(scriptStore.selectedNodeIds)).toEqual(new Set(['c1', 'c2', 'e1', 'e2', 'solo']))
+      expect(new Set(scriptStore.selectedGroupIds)).toEqual(new Set(['g_col', 'g_exp']))
+      expect(Object.keys(editor.interaction.initialNodePositions).sort()).toEqual(['c1', 'c2', 'e1', 'e2', 'solo'])
+      editor.handleGlobalMouseUp()
+    })
   })
 })

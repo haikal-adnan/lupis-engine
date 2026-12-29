@@ -49,7 +49,7 @@
           </div>
 
           <!-- Port Output Preview -->
-          <div class="flex items-center justify-between text-[10px] text-muted-foreground pt-1 border-t border-border/40">
+          <div class="flex items-center justify-between text-[10px] text-muted-foreground pt-1 border-t border-border">
             <span class="font-mono text-[9px] text-blue-600 dark:text-blue-400">Port: onKey{{ index }}</span>
             <span class="font-mono text-[9px] text-zinc-400">{{ map.key || '?' }} ({{ map.trigger }})</span>
           </div>

@@ -120,6 +120,7 @@ export const useScriptStore = defineStore('script', {
     activeScript: null, 
     selectedNodeId: null, 
     selectedNodeIds: [],  
+    selectedGroupIds: [],
     selectedEdgeId: null,
     isLoading: false,
     camera: { x: 0, y: 0, scale: 1 }, 
@@ -316,6 +317,7 @@ export const useScriptStore = defineStore('script', {
       this.activeScript = cloned;
       this.selectedNodeId = null; 
       this.selectedNodeIds = [];
+      this.selectedGroupIds = [];
       this.selectedEdgeId = null;
       this.resetCamera(); 
     },
@@ -324,9 +326,16 @@ export const useScriptStore = defineStore('script', {
       const ids = Array.isArray(nodeIds) ? nodeIds : (nodeIds ? [nodeIds] : []);
       this.selectedNodeIds = ids;
       this.selectedNodeId = ids.length === 1 ? ids[0] : null;
+      this.selectedGroupIds = [];
       if (ids.length > 0) {
         this.selectedEdgeId = null;
       }
+    },
+
+    setSelectedGroupIds(groupIds = []) {
+      this.selectedGroupIds = Array.isArray(groupIds)
+        ? [...new Set(groupIds.filter(Boolean))]
+        : [];
     },
 
     toggleNodeSelection(nodeId) {
@@ -337,6 +346,7 @@ export const useScriptStore = defineStore('script', {
         this.selectedNodeIds.splice(idx, 1);
       }
       this.selectedNodeId = this.selectedNodeIds.length === 1 ? this.selectedNodeIds[0] : null;
+      this.selectedGroupIds = [];
       if (this.selectedNodeIds.length > 0) {
         this.selectedEdgeId = null;
       }
@@ -351,6 +361,7 @@ export const useScriptStore = defineStore('script', {
       if (edgeId) {
         this.selectedNodeId = null; 
         this.selectedNodeIds = [];
+        this.selectedGroupIds = [];
       }
     },
 
@@ -502,6 +513,7 @@ export const useScriptStore = defineStore('script', {
       const prevLen = this.activeScript.groups.length;
       this.activeScript.groups = this.activeScript.groups.filter(g => g.id !== groupId);
       if (this.activeScript.groups.length === prevLen) return false;
+      this.selectedGroupIds = this.selectedGroupIds.filter(id => id !== groupId);
       this.saveActiveScript();
       return true;
     },
@@ -524,6 +536,34 @@ export const useScriptStore = defineStore('script', {
       if (!changed) return false;
       this.saveActiveScript();
       return true;
+    },
+
+    setAllGroupsCollapsedInActive(collapsed) {
+      if (!this.activeScript || !Array.isArray(this.activeScript.groups) || this.activeScript.groups.length === 0) {
+        return null;
+      }
+      const nextState = Boolean(collapsed);
+      const hasChange = this.activeScript.groups.some(g => Boolean(g.collapsed) !== nextState);
+      if (!hasChange) return null;
+
+      const previousGroups = clonePlain(this.activeScript.groups);
+      this.activeScript.groups = this.activeScript.groups.map(g => ({
+        ...g,
+        collapsed: nextState
+      }));
+      const nextGroups = clonePlain(this.activeScript.groups);
+      this.saveActiveScript();
+      return { previousGroups, nextGroups };
+    },
+
+    clearAllGroupsInActive() {
+      if (!this.activeScript || !Array.isArray(this.activeScript.groups) || this.activeScript.groups.length === 0) {
+        return null;
+      }
+      const previousGroups = clonePlain(this.activeScript.groups);
+      this.activeScript.groups = [];
+      this.saveActiveScript();
+      return { previousGroups, nextGroups: [] };
     },
 
     // Adds a dynamic input or output pin to a node

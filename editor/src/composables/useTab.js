@@ -76,8 +76,9 @@ export function useTab() {
       center: markRaw(GraphPanel),
       showBottom: false,
       overlay: {
-        showCoords: true,
+        showCoords: false,
         showGrid: false,
+        showGraphTools: true,
         showPlay: true
       }
     },

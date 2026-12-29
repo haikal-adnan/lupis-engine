@@ -287,21 +287,62 @@ export function useOPFSActions() {
     }
   };
 
-  // Extracts zip entries into an OPFS directory handle
-  const _writeZipEntryToOPFS = async (zipObject, targetDirHandle) => {
+  // Extracts zip entries into an OPFS directory handle, optionally remapping project metadata
+  const _writeZipEntryToOPFS = async (zipObject, targetDirHandle, remap = null) => {
     for (const relativePath of Object.keys(zipObject.files)) {
       const entry = zipObject.files[relativePath];
       if (entry.dir) continue;
 
       const parts = relativePath.split('/');
       const fileName = parts.pop();
-      
-      const currentDir = parts.length > 0 
-        ? await resolveDirectoryPath(targetDirHandle, parts) 
+
+      const currentDir = parts.length > 0
+        ? await resolveDirectoryPath(targetDirHandle, parts)
         : targetDirHandle;
+
+      if (remap && relativePath === remap.projectJsonPath) {
+        await writeFileToHandle(currentDir, fileName, JSON.stringify(remap.projectData, null, 2));
+        continue;
+      }
+
+      if (
+        remap &&
+        relativePath.startsWith(`${remap.basePrefix}workspaces/`) &&
+        relativePath.endsWith('.json')
+      ) {
+        const text = await entry.async('text');
+        const parsed = JSON.parse(text);
+        const updated = Array.isArray(parsed)
+          ? parsed.map((item) =>
+              item && typeof item === 'object' && 'projectId' in item
+                ? { ...item, projectId: remap.projectId }
+                : item
+            )
+          : parsed;
+        await writeFileToHandle(currentDir, fileName, JSON.stringify(updated, null, 2));
+        continue;
+      }
 
       const contentBlob = await entry.async('blob');
       await writeFileToHandle(currentDir, fileName, contentBlob);
+    }
+  };
+
+  const _getExistingProject = async (projectsRootDir, projectId) => {
+    let dirHandle;
+    try {
+      dirHandle = await projectsRootDir.getDirectoryHandle(projectId, { create: false });
+    } catch (err) {
+      if (err?.name === 'NotFoundError') return null;
+      throw err;
+    }
+
+    try {
+      const fileHandle = await dirHandle.getFileHandle('project.json');
+      const file = await fileHandle.getFile();
+      return JSON.parse(await file.text());
+    } catch {
+      return { id: projectId, name: projectId };
     }
   };
 
@@ -372,29 +413,78 @@ export function useOPFSActions() {
   };
 
   // Decodes and extracts a .lupisproject archive into OPFS storage
-  const importFromLupisProject = async (file) => {
+  const importFromLupisProject = async (file, options = {}) => {
     opfsStore.setLoading(true);
     try {
       const loadedZip = await decodeLupisProject(file);
 
-      const projectJsonFile = loadedZip.file('project.json') || 
-        loadedZip.file(Object.keys(loadedZip.files).find(k => k.endsWith('project.json')));
+      const projectJsonPath = loadedZip.file('project.json')
+        ? 'project.json'
+        : Object.keys(loadedZip.files).find((k) => k.endsWith('project.json'));
+      const projectJsonFile = projectJsonPath ? loadedZip.file(projectJsonPath) : null;
+
+      if (!projectJsonFile) {
+        throw new Error('Invalid .lupisproject file: missing project.json.');
+      }
 
       const projectData = JSON.parse(await projectJsonFile.async('text'));
-      const projectId = String(projectData.id);
+      const originalProjectId = String(projectData.id);
+      const basePrefix = projectJsonPath.slice(0, -'project.json'.length);
 
       const projectsRootDir = await getProjectsRootDirectory();
-      const targetProjectDir = await resolveDirectoryPath(projectsRootDir, projectId);
+      let finalProjectId = originalProjectId;
+      let finalProjectData = projectData;
+      let remap = null;
 
-      await _writeZipEntryToOPFS(loadedZip, targetProjectDir);
+      if (typeof options.onConflict === 'function') {
+        const existingProject = await _getExistingProject(projectsRootDir, originalProjectId);
+
+        if (existingProject) {
+          opfsStore.setLoading(false);
+          const action = await options.onConflict({
+            projectId: originalProjectId,
+            projectData,
+            existingProject
+          });
+          opfsStore.setLoading(true);
+
+          if (!action) {
+            return { success: false, cancelled: true };
+          }
+
+          if (action === 'override') {
+            await projectsRootDir.removeEntry(originalProjectId, { recursive: true });
+          } else if (action === 'create-new') {
+            const now = new Date().toISOString();
+            finalProjectId = 'proj_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+            finalProjectData = {
+              ...projectData,
+              id: finalProjectId,
+              projectId: finalProjectId,
+              name: projectData.name ? `${projectData.name} (Copy)` : 'Imported Project',
+              createdAt: now,
+              updatedAt: now
+            };
+            remap = {
+              projectId: finalProjectId,
+              projectData: finalProjectData,
+              projectJsonPath,
+              basePrefix
+            };
+          }
+        }
+      }
+
+      const targetProjectDir = await resolveDirectoryPath(projectsRootDir, finalProjectId);
+      await _writeZipEntryToOPFS(loadedZip, targetProjectDir, remap);
 
       showPop({
         title: 'Import Successful',
-        message: `Project "${projectData.name}" successfully imported.`,
+        message: `Project "${finalProjectData.name}" successfully imported.`,
         type: 'success'
       });
 
-      return { success: true, projectId, projectData };
+      return { success: true, projectId: finalProjectId, projectData: finalProjectData };
     } catch (error) {
       console.error('Failed to import .lupisproject:', error);
       showPop({ title: 'Failed to Import Project', message: error.message, type: 'error' });

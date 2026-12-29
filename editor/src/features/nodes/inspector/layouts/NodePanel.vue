@@ -130,7 +130,17 @@
       </div>
     </ScrollArea>
 
-    <!-- EMPTY STATE -->
+    <!-- EMPTY STATE / GRAPH SETTINGS -->
+    <ScrollArea
+      v-else-if="scriptStore.activeScript && !isCodeEditorTab"
+      class="flex-1"
+      data-testid="node-inspector-empty-selection-state"
+    >
+      <div class="p-2 space-y-1 pb-10">
+        <GraphSettings />
+      </div>
+    </ScrollArea>
+
     <div v-else class="flex-1 flex flex-col items-center justify-center text-muted-foreground p-4 text-center" data-testid="node-inspector-empty-selection-state">
       <div class="w-12 h-12 rounded-full bg-muted/30 flex items-center justify-center mb-3">
         <Workflow class="w-6 h-6 opacity-50" />
@@ -149,6 +159,7 @@ import {
   NodeData,
   NodePorts,
   NodeEdge,
+  GraphSettings,
   VariableInputGroup,
   useNodeLogic,
   useNodeInspector

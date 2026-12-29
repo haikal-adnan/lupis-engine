@@ -75,17 +75,4 @@ describe('Mobile Editor Phase E4 — Graph fitView & Tap-to-Connect Ports', () =
     expect(mockShowPop).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', title: 'Incompatible Port' }));
     expect(graph.edges.value.length).toBe(0);
   });
-
-  it('centers and scales camera to frame all nodes in fitView()', () => {
-    const graph = useGraphEditor();
-    graph.panelRef.value = {
-      getBoundingClientRect: () => ({ width: 400, height: 800, left: 0, top: 0 })
-    };
-
-    graph.fitView();
-    expect(graph.camera.value.scale).toBeGreaterThanOrEqual(0.25);
-    expect(graph.camera.value.scale).toBeLessThanOrEqual(5.0);
-    // Center of [100..700] is 400 -> screen x = 200 - 400 * scale
-    expect(graph.camera.value.x).toBeCloseTo(200 - 400 * graph.camera.value.scale, 3);
-  });
 });

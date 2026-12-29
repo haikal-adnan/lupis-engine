@@ -8,6 +8,8 @@ import { GenerateUUID } from '@utils/utils.js'
 import { usePopAlert } from '@composables/composables.js'
 import { useScriptHistory } from '@historys/historys.js'
 import { useVariableLogic, useNodePreferences } from '@nodes/nodes.js'
+import { useGraphPreferences } from './useGraphPreferences.js'
+import { computeGroupBounds, computeCollapsedCardBounds } from './useGroupFrames.js'
 
 export function isTypeCompatible(sourceType, targetType) {
   const s = String(sourceType || 'any').toLowerCase();
@@ -49,6 +51,225 @@ const MIN_ZOOM = 0.25
 const MAX_ZOOM = 5.0
 const ZOOM_SPEED = 0.1
 const SNAP_THRESHOLD = 20
+const OVERLAP_MARGIN = 24
+
+function snapStep(value, gridSize) {
+  if (value > 0) return Math.ceil(value / gridSize) * gridSize
+  if (value < 0) return Math.floor(value / gridSize) * gridSize
+  return 0
+}
+
+// Resolves AABB overlap between rigidly moved nodes and stationary nodes.
+export function resolveNodeOverlap(movedIds, targetPositions, allNodes, options = {}) {
+  const result = new Map()
+  const movedList = Array.isArray(movedIds) ? movedIds : []
+  if (movedList.length === 0) return result
+
+  const nodeWidth = options.nodeWidth ?? NODE_WIDTH
+  const margin = options.margin ?? OVERLAP_MARGIN
+  const snapToGrid = Boolean(options.snapToGrid)
+  const gridSize = options.gridSize ?? GRID_SIZE
+  const getHeight = typeof options.getNodeHeight === 'function' ? options.getNodeHeight : () => 140
+  const groups = Array.isArray(options.groups) ? options.groups : []
+  const movedSet = new Set(movedList)
+
+  const nodeById = new Map()
+  for (let i = 0; i < (allNodes?.length || 0); i++) {
+    const n = allNodes[i]
+    if (n?.id) nodeById.set(n.id, n)
+  }
+
+  const collapsedGroupByNode = new Map()
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    if (!g?.collapsed || !Array.isArray(g.nodeIds)) continue
+    for (let j = 0; j < g.nodeIds.length; j++) {
+      collapsedGroupByNode.set(g.nodeIds[j], g.id)
+    }
+  }
+
+  const movedItems = []
+  for (let i = 0; i < movedList.length; i++) {
+    const id = movedList[i]
+    const pos = targetPositions instanceof Map ? targetPositions.get(id) : targetPositions?.[id]
+    const node = nodeById.get(id)
+    if (!pos || !node) continue
+    movedItems.push({
+      id,
+      x: Math.round(pos.x),
+      y: Math.round(pos.y),
+      h: getHeight(node),
+      collapsedGroupId: collapsedGroupByNode.get(id) || null
+    })
+  }
+
+  if (movedItems.length === 0) return result
+
+  const stationary = []
+  for (let i = 0; i < (allNodes?.length || 0); i++) {
+    const n = allNodes[i]
+    if (!n?.id || movedSet.has(n.id)) continue
+    stationary.push({
+      id: n.id,
+      x: Number(n.position?.x) || 0,
+      y: Number(n.position?.y) || 0,
+      h: getHeight(n),
+      collapsedGroupId: collapsedGroupByNode.get(n.id) || null
+    })
+  }
+
+  const findFirstOverlap = (ox, oy) => {
+    for (let i = 0; i < movedItems.length; i++) {
+      const m = movedItems[i]
+      const mx = m.x + ox
+      const my = m.y + oy
+
+      for (let j = 0; j < stationary.length; j++) {
+        const s = stationary[j]
+        if (m.collapsedGroupId && m.collapsedGroupId === s.collapsedGroupId) continue
+
+        const overlapRight = (mx + nodeWidth + margin) - s.x
+        const overlapLeft = (s.x + nodeWidth + margin) - mx
+        const overlapBottom = (my + m.h + margin) - s.y
+        const overlapTop = (s.y + s.h + margin) - my
+
+        if (overlapRight > 0 && overlapLeft > 0 && overlapBottom > 0 && overlapTop > 0) {
+          return { overlapRight, overlapLeft, overlapBottom, overlapTop }
+        }
+      }
+    }
+    return null
+  }
+
+  let offsetX = 0
+  let offsetY = 0
+
+  if (findFirstOverlap(0, 0)) {
+    const visited = new Set(['0,0'])
+    const open = [{ ox: 0, oy: 0, distSq: 0 }]
+    const maxStates = 160
+    let solved = false
+    let expanded = 0
+
+    const pushCandidate = (ox, oy) => {
+      const key = `${ox},${oy}`
+      if (visited.has(key)) return
+      visited.add(key)
+      open.push({ ox, oy, distSq: ox * ox + oy * oy })
+    }
+
+    while (open.length > 0 && expanded < maxStates) {
+      let bestIdx = 0
+      for (let i = 1; i < open.length; i++) {
+        if (open[i].distSq < open[bestIdx].distSq) bestIdx = i
+      }
+      const current = open.splice(bestIdx, 1)[0]
+      const hit = findFirstOverlap(current.ox, current.oy)
+
+      if (!hit) {
+        offsetX = current.ox
+        offsetY = current.oy
+        solved = true
+        break
+      }
+
+      expanded++
+      const pushes = [
+        [hit.overlapRight, 0],
+        [-hit.overlapLeft, 0],
+        [0, hit.overlapBottom],
+        [0, -hit.overlapTop]
+      ]
+      for (let k = 0; k < pushes.length; k++) {
+        const dx = snapToGrid ? snapStep(pushes[k][0], gridSize) : Math.round(pushes[k][0])
+        const dy = snapToGrid ? snapStep(pushes[k][1], gridSize) : Math.round(pushes[k][1])
+        pushCandidate(current.ox + dx, current.oy + dy)
+      }
+    }
+
+    if (!solved) {
+      let mMinX = Infinity, mMinY = Infinity, mMaxX = -Infinity, mMaxY = -Infinity
+      for (let i = 0; i < movedItems.length; i++) {
+        const m = movedItems[i]
+        mMinX = Math.min(mMinX, m.x)
+        mMinY = Math.min(mMinY, m.y)
+        mMaxX = Math.max(mMaxX, m.x + nodeWidth)
+        mMaxY = Math.max(mMaxY, m.y + m.h)
+      }
+      let sMinX = Infinity, sMinY = Infinity, sMaxX = -Infinity, sMaxY = -Infinity
+      for (let j = 0; j < stationary.length; j++) {
+        const s = stationary[j]
+        sMinX = Math.min(sMinX, s.x)
+        sMinY = Math.min(sMinY, s.y)
+        sMaxX = Math.max(sMaxX, s.x + nodeWidth)
+        sMaxY = Math.max(sMaxY, s.y + s.h)
+      }
+      const escapes = [
+        [sMaxX + margin - mMinX, 0],
+        [sMinX - margin - mMaxX, 0],
+        [0, sMaxY + margin - mMinY],
+        [0, sMinY - margin - mMaxY]
+      ].map(([dx, dy]) => {
+        const sx = snapToGrid ? snapStep(dx, gridSize) : Math.round(dx)
+        const sy = snapToGrid ? snapStep(dy, gridSize) : Math.round(dy)
+        return { ox: sx, oy: sy, distSq: sx * sx + sy * sy }
+      })
+      escapes.sort((a, b) => a.distSq - b.distSq)
+      offsetX = escapes[0].ox
+      offsetY = escapes[0].oy
+    }
+  }
+
+  for (let i = 0; i < movedItems.length; i++) {
+    const m = movedItems[i]
+    result.set(m.id, {
+      x: Math.round(m.x + offsetX),
+      y: Math.round(m.y + offsetY)
+    })
+  }
+
+  return result
+}
+
+// Computes move entries to align nodes whose positions are off the grid.
+export function computeSnapAllMoves(nodes, gridSize = GRID_SIZE) {
+  const moves = []
+  const list = Array.isArray(nodes) ? nodes : []
+  for (let i = 0; i < list.length; i++) {
+    const n = list[i]
+    if (!n?.id || !n.position) continue
+    const oldX = Number(n.position.x) || 0
+    const oldY = Number(n.position.y) || 0
+    const newX = Math.round(oldX / gridSize) * gridSize
+    const newY = Math.round(oldY / gridSize) * gridSize
+    if (newX !== oldX || newY !== oldY) {
+      moves.push({
+        id: n.id,
+        oldPos: { x: oldX, y: oldY },
+        newPos: { x: newX, y: newY }
+      })
+    }
+  }
+  return moves
+}
+
+// Returns node IDs that have no incoming or outgoing edges.
+export function getOrphanNodeIds(nodes, edges) {
+  const connected = new Set()
+  const edgeList = Array.isArray(edges) ? edges : []
+  for (let i = 0; i < edgeList.length; i++) {
+    const e = edgeList[i]
+    if (e?.source) connected.add(e.source)
+    if (e?.target) connected.add(e.target)
+  }
+  const nodeList = Array.isArray(nodes) ? nodes : []
+  const orphans = []
+  for (let i = 0; i < nodeList.length; i++) {
+    const id = nodeList[i]?.id
+    if (id && !connected.has(id)) orphans.push(id)
+  }
+  return orphans
+}
 
 export function useGraphEditor() {
   const panelRef = ref(null)
@@ -70,6 +291,7 @@ export function useGraphEditor() {
   
   const { addNodeToCanvas } = useVariableLogic()
   const { addToRecent } = useNodePreferences()
+  const { graphPrefs } = useGraphPreferences()
 
   const { activeScript, selectedNodeId, selectedNodeIds, selectedEdgeId, camera: storeCamera } = storeToRefs(store)
 
@@ -271,7 +493,9 @@ export function useGraphEditor() {
     hasMoved: false          
   })
 
-  const snap = (val) => (val / GRID_SIZE | 0) * GRID_SIZE
+  const snap = (val) => graphPrefs.snapToGrid
+    ? Math.round(val / GRID_SIZE) * GRID_SIZE
+    : Math.round(val)
 
   // Calculates viewport center coordinates in graph space
   const getCenterPos = () => {
@@ -503,7 +727,13 @@ export function useGraphEditor() {
     if (isModifier) {
       store.toggleNodeSelection(node.id)
     } else {
-      if (!selectedNodeIdSet.value.has(node.id)) {
+      const selGroups = store.selectedGroupIds
+      const isSelectedAsGroupMember = Array.isArray(selGroups) &&
+        selGroups.length > 0 &&
+        (activeScript.value?.groups || []).some(
+          g => selGroups.includes(g.id) && Array.isArray(g.nodeIds) && g.nodeIds.includes(node.id)
+        )
+      if (!selectedNodeIdSet.value.has(node.id) || isSelectedAsGroupMember) {
         store.setSelectedNode(node.id)
       }
     }
@@ -527,7 +757,7 @@ export function useGraphEditor() {
     interaction.initialNodePositions = initialPositions
   }
 
-  // Selects and drags all existing member nodes of a visual group frame
+  // Selects and drags member nodes of a visual group frame, preserving existing multi-selection
   const startDragGroupHeader = (e, group) => {
     if (e.button !== 0 || !group) return
     e.preventDefault()
@@ -537,7 +767,27 @@ export function useGraphEditor() {
     const memberIds = (Array.isArray(group.nodeIds) ? group.nodeIds : []).filter(id => map.has(id))
     if (memberIds.length === 0) return
 
-    store.setSelectedNodes(memberIds)
+    const isModifier = e.ctrlKey || e.metaKey || e.shiftKey
+    const currentSet = selectedNodeIdSet.value
+    const allGroupSelected = memberIds.every(id => currentSet.has(id))
+    const prevGroupIds = Array.isArray(store.selectedGroupIds) ? [...store.selectedGroupIds] : []
+
+    if (isModifier) {
+      if (allGroupSelected) {
+        const memberSet = new Set(memberIds)
+        store.setSelectedNodes(selectedNodeIds.value.filter(id => !memberSet.has(id)))
+        store.setSelectedGroupIds(prevGroupIds.filter(id => id !== group.id))
+      } else {
+        store.setSelectedNodes(Array.from(new Set([...selectedNodeIds.value, ...memberIds])))
+        store.setSelectedGroupIds([...prevGroupIds, group.id])
+      }
+    } else if (!allGroupSelected) {
+      store.setSelectedNodes(memberIds)
+      store.setSelectedGroupIds([group.id])
+    }
+
+    const activeSel = selectedNodeIdSet.value
+    if (activeSel.size === 0) return
 
     interaction.mode = 'drag'
     interaction.activeId = group.id
@@ -545,7 +795,7 @@ export function useGraphEditor() {
     interaction.dragDelta = { x: 0, y: 0 }
 
     const initialPositions = {}
-    memberIds.forEach((id) => {
+    activeSel.forEach((id) => {
       const n = map.get(id)
       if (n) initialPositions[id] = { x: n.position.x, y: n.position.y }
     })
@@ -588,28 +838,63 @@ export function useGraphEditor() {
       const box = marqueeBox.value
       if (!box) return
 
-      const inBoxIds = []
+      const overlapsBox = (rx, ry, rw, rh) => !(
+        box.x + box.w < rx ||
+        box.x > rx + rw ||
+        box.y + box.h < ry ||
+        box.y > ry + rh
+      )
+
+      const map = nodeMap.value
+      const groups = Array.isArray(activeScript.value?.groups) ? activeScript.value.groups : []
+      const hiddenInCollapsed = new Set()
+      const selectedSet = new Set()
+      const hitGroupIds = []
+
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i]
+        if (!g?.collapsed || !Array.isArray(g.nodeIds)) continue
+        for (let j = 0; j < g.nodeIds.length; j++) {
+          hiddenInCollapsed.add(g.nodeIds[j])
+        }
+      }
+
       nodes.value.forEach(node => {
-        const nw = NODE_WIDTH
-        const nh = getNodeHeight(node)
-        const nx = node.position.x
-        const ny = node.position.y
-
-        const isOverlapping = !(
-          box.x + box.w < nx ||
-          box.x > nx + nw ||
-          box.y + box.h < ny ||
-          box.y > ny + nh
-        )
-
-        if (isOverlapping) inBoxIds.push(node.id)
+        if (hiddenInCollapsed.has(node.id)) return
+        if (overlapsBox(node.position.x, node.position.y, NODE_WIDTH, getNodeHeight(node))) {
+          selectedSet.add(node.id)
+        }
       })
 
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i]
+        const memberIds = Array.isArray(g?.nodeIds) ? g.nodeIds.filter(id => map.has(id)) : []
+        if (memberIds.length === 0) continue
+
+        if (g.collapsed) {
+          const card = computeCollapsedCardBounds(g, map, { getNodeHeight })
+          if (card && overlapsBox(card.x, card.y, card.w, card.h)) {
+            hitGroupIds.push(g.id)
+            memberIds.forEach(id => selectedSet.add(id))
+          }
+        } else if (!graphPrefs.hideGroups) {
+          const frame = computeGroupBounds(g, map, { getNodeHeight })
+          if (frame && overlapsBox(frame.x, frame.y, frame.w, frame.headerHeight)) {
+            hitGroupIds.push(g.id)
+            memberIds.forEach(id => selectedSet.add(id))
+          }
+        }
+      }
+
+      const inBoxIds = Array.from(selectedSet)
       if (e.shiftKey) {
+        const prevGroupIds = Array.isArray(store.selectedGroupIds) ? [...store.selectedGroupIds] : []
         const combined = Array.from(new Set([...selectedNodeIds.value, ...inBoxIds]))
         store.setSelectedNodes(combined)
+        store.setSelectedGroupIds([...prevGroupIds, ...hitGroupIds])
       } else {
         store.setSelectedNodes(inBoxIds)
+        store.setSelectedGroupIds(hitGroupIds)
       }
       return
     }
@@ -710,19 +995,41 @@ export function useGraphEditor() {
       const { x: dx, y: dy } = interaction.dragDelta
 
       if (dx !== 0 || dy !== 0) {
-        const movedNodes = []
+        const movedIds = []
+        const targetPositions = new Map()
         selectedNodeIds.value.forEach(id => {
           const initPos = interaction.initialNodePositions[id]
           if (initPos) {
-            const newPos = { x: initPos.x + dx, y: initPos.y + dy }
-            movedNodes.push({ id, oldPos: { ...initPos }, newPos })
+            movedIds.push(id)
+            targetPositions.set(id, { x: initPos.x + dx, y: initPos.y + dy })
+          }
+        })
 
+        const finalPositions = graphPrefs.preventOverlap
+          ? resolveNodeOverlap(movedIds, targetPositions, nodes.value, {
+              nodeWidth: NODE_WIDTH,
+              getNodeHeight,
+              margin: OVERLAP_MARGIN,
+              snapToGrid: graphPrefs.snapToGrid,
+              gridSize: GRID_SIZE,
+              groups: activeScript.value?.groups || []
+            })
+          : targetPositions
+
+        const movedNodes = []
+        movedIds.forEach(id => {
+          const initPos = interaction.initialNodePositions[id]
+          const newPos = finalPositions.get(id)
+          if (initPos && newPos && (newPos.x !== initPos.x || newPos.y !== initPos.y)) {
+            movedNodes.push({ id, oldPos: { ...initPos }, newPos })
             store.updateNodeInActive(id, { position: newPos }, { deferSave: true })
           }
         })
-        store.scheduleSaveActiveScript ? store.scheduleSaveActiveScript(250) : store.saveActiveScript()
 
-        scriptHistory.recordMoveNodes(movedNodes)
+        if (movedNodes.length > 0) {
+          store.scheduleSaveActiveScript ? store.scheduleSaveActiveScript(250) : store.saveActiveScript()
+          scriptHistory.recordMoveNodes(movedNodes)
+        }
       }
       interaction.dragDelta = { x: 0, y: 0 }
     }
@@ -808,11 +1115,41 @@ export function useGraphEditor() {
     const selSet = selectedNodeIdSet.value
     const selectedCount = selSet.size
     if (selectedCount >= 2) {
-      return selSet
+      const groups = activeScript.value?.groups
+      const hasSelectedGroup = Array.isArray(groups) && groups.some(g => {
+        const ids = Array.isArray(g?.nodeIds) ? g.nodeIds : []
+        return ids.length > 0 && ids.every(id => selSet.has(id))
+      })
+      if (!hasSelectedGroup) {
+        return selSet
+      }
+
+      const set = new Set(selSet)
+      const list = edges.value
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i]
+        const srcIn = selSet.has(e.source)
+        const tgtIn = selSet.has(e.target)
+        if (srcIn || tgtIn) {
+          set.add(e.id)
+          if (srcIn) set.add(e.target)
+          if (tgtIn) set.add(e.source)
+        }
+      }
+      return set
     }
 
     const subjectId = selectedCount === 1 ? selectedNodeIds.value[0] : selectedNodeId.value
-    if (!subjectId) return null
+    if (!subjectId) {
+      const selEdgeId = selectedEdgeId.value
+      if (!selEdgeId) return null
+      const edge = edges.value.find(e => e.id === selEdgeId)
+      if (!edge) return null
+      const set = new Set([edge.id])
+      if (edge.source) set.add(edge.source)
+      if (edge.target) set.add(edge.target)
+      return set
+    }
 
     const set = new Set([subjectId])
     const list = edges.value

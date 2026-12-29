@@ -24,7 +24,9 @@ export function createMockDirectoryHandle(fullPath = 'root', mockStoreRef = { st
         if (options.create) {
           mockStoreRef.store.set(childPath, createMockDirectoryHandle(childPath, mockStoreRef))
         } else {
-          throw new Error(`Directory '${name}' tidak ditemukan di OPFS.`)
+          const err = new Error(`Directory '${name}' tidak ditemukan di OPFS.`)
+          err.name = 'NotFoundError'
+          throw err
         }
       }
 
@@ -62,7 +64,9 @@ export function createMockDirectoryHandle(fullPath = 'root', mockStoreRef = { st
 
           mockStoreRef.store.set(filePath, fileHandleObj)
         } else {
-          throw new Error(`File '${fileName}' tidak ditemukan di OPFS.`)
+          const err = new Error(`File '${fileName}' tidak ditemukan di OPFS.`)
+          err.name = 'NotFoundError'
+          throw err
         }
       }
 

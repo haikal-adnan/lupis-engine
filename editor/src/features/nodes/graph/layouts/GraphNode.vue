@@ -4,13 +4,15 @@
     data-testid="graph-node"
     :data-node-id="data.id"
     :data-node-type="data.type"
-    class="node-container absolute w-[200px] flex flex-col select-none border-2 rounded-lg transition-[border-color] duration-150 ease-out" 
+    class="node-container absolute w-[200px] flex flex-col select-none border-2 rounded-lg transition-[border-color,opacity] duration-150 ease-out" 
     :class="[
       isDragging ? 'transition-none' : '',
       'bg-white dark:bg-[#252526]',
       isSelected 
         ? 'border-blue-500 z-50 shadow-md' 
-        : 'border-slate-200 dark:border-[#3f3f46] hover:border-slate-300 dark:hover:border-[#52525b] z-10',
+        : isRaised
+          ? 'border-slate-200 dark:border-[#3f3f46] hover:border-slate-300 dark:hover:border-[#52525b] z-40'
+          : 'border-slate-200 dark:border-[#3f3f46] hover:border-slate-300 dark:hover:border-[#52525b] z-10',
       isDimmed ? 'opacity-30' : 'opacity-100'
     ]"
     :style="{ 
@@ -20,7 +22,6 @@
     }"
     @pointerdown="$emit('drag-start',$event)"
     @contextmenu.stop.prevent="$emit('node-contextmenu',$event, data)"
-    @dblclick.stop="openEditor"
   >
     
     <div 
@@ -46,18 +47,6 @@
          >
            {{ validationBadge.label }}
          </span>
-         <button
-           v-if="data.data?.code"
-           type="button"
-           data-testid="graph-node-code-icon"
-           aria-label="Open code editor"
-           class="text-white/80 hover:text-white cursor-pointer flex items-center justify-center rounded"
-           :class="largeTouch ? 'w-7 h-7 -mr-1' : 'w-5 h-5'"
-           @pointerdown.stop
-           @click.stop="openEditor"
-         >
-           <Code class="w-3.5 h-3.5" />
-         </button>
          <button
            v-if="largeTouch"
            type="button"
@@ -175,14 +164,14 @@
 
 <script setup>
 import { computed } from 'vue'
-import { Code, MoreVertical } from 'lucide-vue-next'
+import { MoreVertical } from 'lucide-vue-next'
 import { usePrompt } from '@composables/composables.js'
-import { useWorkspaceStore } from '@workspaces/workspaces.js'
 
 const props = defineProps({ 
   data: Object, 
   position: { type: Object, default: () => ({ x: 0, y: 0 }) },
-  isSelected: Boolean, 
+  isSelected: Boolean,
+  isRaised: { type: Boolean, default: false },
   isDimmed: Boolean,
   isDragging: Boolean,
   pendingPort: { type: Object, default: null },
@@ -204,18 +193,7 @@ const isPortPending = (portId, direction) => {
 
 defineEmits(['drag-start', 'connect-start', 'connect-end', 'port-tap', 'port-hover', 'port-leave', 'node-contextmenu'])
 
-const workspaceStore = useWorkspaceStore()
 const { prompt } = usePrompt()
-
-const openEditor = () => {
-  const nodeTitle = props.data.settings?.headerTitle || 'Node'
-  workspaceStore.openTab({
-    id: `code_${props.data.id}`,
-    name: `${nodeTitle} (${props.data.id.slice(0, 4)})`,
-    type: 'code_editor',
-    nodeId: props.data.id
-  })
-}
 
 const headerBackground = computed(() => (props.data.settings?.headerColor || '#333') + 'CC')
 const visibleFields = computed(() => props.data.settings?.visibleDataFields || [])

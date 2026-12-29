@@ -131,7 +131,7 @@
               </div>
             </div>
 
-            <div v-else class="text-[10px] text-muted-foreground text-center py-4 italic border border-dashed border-border/40 rounded select-none">
+            <div v-else class="text-[10px] text-muted-foreground text-center py-4 italic border border-dashed border-border rounded select-none">
               No exposed {{ activeScope === 'All' ? '' : activeScope.toLowerCase() }} variables for quick edit.
             </div>
           </div>

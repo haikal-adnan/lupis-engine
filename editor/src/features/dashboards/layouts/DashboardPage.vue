@@ -6,7 +6,7 @@ import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useOPFSActions } from '@opfs/opfs.js';
 import { usePopAlert } from '@composables/composables.js';
 
-import { CreateNewProjectPop } from '@dashboards/dashboards.js';
+import { CreateNewProjectPop, ImportConflictPop } from '@dashboards/dashboards.js';
 import { BaseContextMenu } from '@components/components.js';
 import { Plus, Gamepad2, FolderOpen, Upload, AlertCircle, FileCode2, MoreVertical } from 'lucide-vue-next';
 
@@ -29,6 +29,11 @@ const projects = ref([]);
 const isLoading = ref(true);
 const errorMessage = ref('');
 const isCreatePopupOpen = ref(false);
+const importConflict = ref({
+  isOpen: false,
+  projectName: ''
+});
+let resolveImportConflict = null;
 
 const fileInputRef = ref(null);
 const isDraggingOver = ref(false);
@@ -190,8 +195,29 @@ const handleFileSelect = async (e) => {
   e.target.value = '';
 };
 
+const promptImportConflict = ({ existingProject, projectData }) => {
+  importConflict.value = {
+    isOpen: true,
+    projectName: existingProject?.name || projectData?.name || 'Untitled'
+  };
+  return new Promise((resolve) => {
+    resolveImportConflict = resolve;
+  });
+};
+
+const resolveConflictChoice = (action) => {
+  importConflict.value.isOpen = false;
+  if (resolveImportConflict) {
+    const resolve = resolveImportConflict;
+    resolveImportConflict = null;
+    resolve(action);
+  }
+};
+
 const processImport = async (file) => {
-  const res = await importFromLupisProject(file);
+  const res = await importFromLupisProject(file, {
+    onConflict: promptImportConflict
+  });
   if (res.success) {
     await fetchProjects();
   }
@@ -496,6 +522,14 @@ const processImport = async (file) => {
       :is-open="isCreatePopupOpen"
       @close="isCreatePopupOpen = false"
       @create="handleCreateProject"
+    />
+
+    <!-- Popup Import Conflict -->
+    <ImportConflictPop
+      :is-open="importConflict.isOpen"
+      :project-name="importConflict.projectName"
+      @close="resolveConflictChoice(null)"
+      @select="resolveConflictChoice"
     />
 
     <!-- Context Menu -->

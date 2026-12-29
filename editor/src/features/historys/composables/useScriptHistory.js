@@ -469,6 +469,28 @@ export function useScriptHistory() {
     });
   };
 
+  const recordBulkUpdateGroups = (previousGroups, nextGroups, description = 'Update groups') => {
+    const targetScriptId = scriptStore.activeScript?.id;
+    if (!targetScriptId) return;
+    const prevCloned = deepClone(Array.isArray(previousGroups) ? previousGroups : []);
+    const nextCloned = deepClone(Array.isArray(nextGroups) ? nextGroups : []);
+
+    record({
+      type: 'BULK_UPDATE_GROUPS',
+      description,
+      undo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        scriptStore.activeScript.groups = deepClone(prevCloned);
+        scheduleSave();
+      },
+      redo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        scriptStore.activeScript.groups = deepClone(nextCloned);
+        scheduleSave();
+      }
+    });
+  };
+
   const recordLocalVariableChange = (oldVariables, newVariables, transactionKey = null) => {
     const targetScriptId = scriptStore.activeScript?.id;
     if (!targetScriptId) return;
@@ -540,6 +562,7 @@ export function useScriptHistory() {
     recordAddGroup,
     recordUpdateGroup,
     recordRemoveGroup,
+    recordBulkUpdateGroups,
     recordNodeDataChange,
     recordAddEdge,
     recordRemoveEdge,

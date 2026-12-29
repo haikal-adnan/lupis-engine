@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import JSZip from 'jszip'
 import { DashboardPage } from '@dashboards/dashboards.js'
@@ -229,6 +229,62 @@ describe('Project Management and CRUD Operations System', () => {
 
       expect(projects.length).toBe(1)
       expect(projects[0].id).toBe('proj_imported_select_456')
+    })
+
+    it('shows conflict popup when importing existing project and supports Override and Create as New', async () => {
+      const wrapper = mount(DashboardPage, {
+        ...globalMountOptions,
+        attachTo: document.body
+      })
+      await flushPromises()
+
+      const originalProject = await createMockEmptyProject({
+        projectName: 'Existing Game',
+        description: 'Original'
+      })
+
+      const updatedFile = await createValidLupisProjectFile(
+        {
+          id: originalProject.id,
+          projectId: originalProject.id,
+          name: 'Existing Game Updated',
+          description: 'Updated'
+        },
+        'existing.lupisproject'
+      )
+
+      const dropEvent = {
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+        dataTransfer: { files: [updatedFile] }
+      }
+
+      // First import: choose Create as New
+      const createNewPromise = wrapper.vm.handleDrop(dropEvent)
+      await vi.waitFor(() => {
+        expect(wrapper.find('[data-testid="import-conflict-create-new-btn"]').exists()).toBe(true)
+      })
+      await wrapper.find('[data-testid="import-conflict-create-new-btn"]').trigger('click')
+      await createNewPromise
+
+      let projects = await projectActions.getProjects()
+      expect(projects.length).toBe(2)
+      expect(projects.some((p) => p.id === originalProject.id && p.name === 'Existing Game')).toBe(true)
+      expect(projects.some((p) => p.id !== originalProject.id && p.name === 'Existing Game Updated (Copy)')).toBe(true)
+
+      // Second import: choose Override
+      const overridePromise = wrapper.vm.handleDrop(dropEvent)
+      await vi.waitFor(() => {
+        expect(wrapper.find('[data-testid="import-conflict-override-btn"]').exists()).toBe(true)
+      })
+      await wrapper.find('[data-testid="import-conflict-override-btn"]').trigger('click')
+      await overridePromise
+
+      projects = await projectActions.getProjects()
+      expect(projects.length).toBe(2)
+      expect(projects.find((p) => p.id === originalProject.id)?.name).toBe('Existing Game Updated')
+
+      wrapper.unmount()
     })
   })
 

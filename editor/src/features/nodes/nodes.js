@@ -3,9 +3,18 @@
 export { 
   useGraphEditor,
   isTypeCompatible,
-  validatePayloadShape
+  validatePayloadShape,
+  resolveNodeOverlap,
+  computeSnapAllMoves,
+  getOrphanNodeIds
 } from '@nodes/graph/composables/useGraphEditor.js'
 export { useNodeMenu } from '@nodes/graph/composables/useNodeMenu.js'
+export {
+  useGraphPreferences,
+  resetGraphPrefs,
+  DEFAULT_GRAPH_PREFS,
+  GRAPH_PREFS_STORAGE_KEY
+} from '@nodes/graph/composables/useGraphPreferences.js'
 export {
   computeGroupBounds,
   computeCollapsedCardBounds,
@@ -64,6 +73,7 @@ export { useNodeInspector } from '@nodes/inspector/composables/useNodeInspector.
 export { default as VariableSelect } from '@nodes/inspector/layouts/VariableSelect.vue'
 export { default as VariableInputGroup } from '@nodes/inspector/layouts/VariableInputGroup.vue'
 export { default as NodePanel } from '@nodes/inspector/layouts/NodePanel.vue'
+export { default as GraphSettings } from '@nodes/inspector/layouts/GraphSettings.vue'
 export { default as NodeHeader } from '@nodes/inspector/layouts/NodeHeader.vue'
 export { default as NodeData } from '@nodes/inspector/layouts/NodeData.vue'
 export { default as NodeEdge } from '@nodes/inspector/layouts/NodeEdge.vue'

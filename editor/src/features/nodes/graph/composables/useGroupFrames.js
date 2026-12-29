@@ -1,5 +1,5 @@
 export const GROUP_NODE_WIDTH = 200;
-export const GROUP_HEADER_HEIGHT = 28;
+export const GROUP_HEADER_HEIGHT = 32;
 export const GROUP_PADDING_X = 20;
 export const GROUP_PADDING_TOP = 16;
 export const GROUP_PADDING_BOTTOM = 20;

@@ -14,6 +14,7 @@
     @drop="onDrop"
   >
     <div 
+      v-show="!graphPrefs.hideGrid"
       ref="gridLayerRef"
       class="absolute pointer-events-none graph-grid-layer"
       :class="selectedNodeIds.length || selectedEdgeId ? 'opacity-5' : 'opacity-10'"
@@ -30,51 +31,50 @@
       class="absolute top-0 left-0 w-full h-full origin-top-left gpu-layer"
       :class="{ 'is-interacting': interaction.mode !== null }"
     >
-      <div class="absolute inset-0 pointer-events-none z-0">
+      <div class="absolute inset-0 pointer-events-none">
         <div
           v-for="frame in renderedGroups"
           :key="frame.group.id"
           data-testid="graph-group-frame"
           :data-group-id="frame.group.id"
           :data-collapsed="frame.isCollapsed ? 'true' : 'false'"
-          class="absolute rounded-md border"
-          :class="frame.isCollapsed ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''"
+          :data-active="frame.isActive ? 'true' : 'false'"
+          :data-selected="frame.isSelected ? 'true' : 'false'"
+          class="absolute rounded-md border transition-opacity duration-150 ease-out"
+          :class="[
+            frame.isCollapsed ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none',
+            frame.isSelected ? 'border-blue-500' : '',
+            frame.isDimmed ? 'opacity-30' : 'opacity-100'
+          ]"
           :style="{
+            zIndex: frame.isActive ? 30 : 1,
             transform: `translate(${frame.bounds.x}px, ${frame.bounds.y}px)`,
             width: `${frame.bounds.w}px`,
             height: `${frame.bounds.h}px`,
-            borderColor: frame.borderColor,
+            borderColor: frame.isSelected ? undefined : frame.borderColor,
             backgroundColor: frame.bgColor
           }"
           @pointerdown="frame.isCollapsed && handleGroupHeaderPointerDown($event, frame.group)"
+          @dblclick.stop="frame.isCollapsed && toggleGroupCollapsed(frame.group)"
           @contextmenu="frame.isCollapsed && handleGroupContextMenu($event, frame.group)"
         >
           <div
             data-testid="graph-group-header"
             class="pointer-events-auto flex items-center justify-between gap-2 px-2.5 select-none cursor-grab active:cursor-grabbing"
-            :class="frame.isCollapsed ? 'rounded-t-md border-b' : 'rounded-t-md border-b'"
+            :class="[
+              'rounded-t-md border-b',
+              frame.isSelected ? 'border-blue-500' : ''
+            ]"
             :style="{
               height: `${frame.bounds.headerHeight}px`,
-              borderColor: frame.borderColor,
+              borderColor: frame.isSelected ? undefined : frame.borderColor,
               backgroundColor: frame.headerBgColor
             }"
             @pointerdown.stop="handleGroupHeaderPointerDown($event, frame.group)"
-            @dblclick.stop="startRenameGroup(frame.group)"
+            @dblclick.stop="toggleGroupCollapsed(frame.group)"
             @contextmenu.prevent.stop="openGroupMenu($event, frame.group)"
           >
-            <input
-              v-if="editingGroupId === frame.group.id"
-              ref="groupRenameInputRef"
-              v-model="editingGroupTitle"
-              type="text"
-              class="w-full bg-transparent text-[11px] font-medium outline-none text-foreground"
-              @pointerdown.stop
-              @keydown.enter.prevent="commitRenameGroup(frame.group)"
-              @keydown.esc.prevent="cancelRenameGroup"
-              @blur="commitRenameGroup(frame.group)"
-            />
             <span
-              v-else
               class="text-[11px] font-medium truncate"
               :class="isDark ? 'text-zinc-200' : 'text-zinc-700'"
             >
@@ -114,7 +114,7 @@
       </div>
 
       <svg class="absolute inset-0 w-full h-full overflow-visible pointer-events-none z-10">
-        <g v-for="item in renderedEdges" :key="item.edge.id">
+        <g v-for="item in baseEdges" :key="item.edge.id">
           <path 
             v-if="!item.isCollapsedProxy"
             :d="item.path"
@@ -134,7 +134,7 @@
             :stroke-width="item.isCollapsedProxy ? 1.5 : 2.5"
             :stroke-dasharray="item.isCollapsedProxy ? '4,3' : undefined"
             fill="none"
-            class="pointer-events-none"
+            class="pointer-events-none transition-opacity duration-150 ease-out"
             :class="[
               item.strokeClass,
               item.isDimmed ? 'opacity-20' : 'opacity-100'
@@ -144,7 +144,8 @@
           <g 
             v-if="item.hasBadge && !item.isCollapsedProxy" 
             :transform="`translate(${item.center.x}, ${item.center.y})`"
-            class="pointer-events-none select-none"
+            class="pointer-events-none select-none transition-opacity duration-150 ease-out"
+            :class="item.isDimmed ? 'opacity-20' : 'opacity-100'"
           >
             <rect 
               :x="-item.badgeWidth / 2" 
@@ -164,7 +165,69 @@
             </text>
           </g>
         </g>
+      </svg>
 
+      <svg
+        v-if="raisedEdges.length > 0"
+        class="absolute inset-0 w-full h-full overflow-visible pointer-events-none z-[35]"
+      >
+        <g v-for="item in raisedEdges" :key="item.edge.id">
+          <path 
+            v-if="!item.isCollapsedProxy"
+            :d="item.path"
+            stroke="transparent" 
+            stroke-width="20" 
+            fill="none"
+            class="pointer-events-auto cursor-pointer"
+            @mouseenter="interaction.hoveredId = item.edge.id"
+            @mouseleave="interaction.hoveredId = null"
+            @pointerdown.stop="handleEdgePointerDown($event, item.edge)"
+          />
+
+          <path 
+            data-testid="graph-canvas-edge"
+            :data-edge-id="item.edge.id"
+            :d="item.path"
+            :stroke-width="item.isCollapsedProxy ? 1.5 : 2.5"
+            :stroke-dasharray="item.isCollapsedProxy ? '4,3' : undefined"
+            fill="none"
+            class="pointer-events-none transition-opacity duration-150 ease-out"
+            :class="[
+              item.strokeClass,
+              item.isDimmed ? 'opacity-20' : 'opacity-100'
+            ]"
+          />
+
+          <g 
+            v-if="item.hasBadge && !item.isCollapsedProxy" 
+            :transform="`translate(${item.center.x}, ${item.center.y})`"
+            class="pointer-events-none select-none transition-opacity duration-150 ease-out"
+            :class="item.isDimmed ? 'opacity-20' : 'opacity-100'"
+          >
+            <rect 
+              :x="-item.badgeWidth / 2" 
+              y="-9" 
+              :width="item.badgeWidth" 
+              height="18" 
+              rx="4" 
+              class="fill-background stroke-primary border shadow-sm"
+              stroke-width="1"
+            />
+            <text 
+              text-anchor="middle" 
+              dominant-baseline="central" 
+              class="text-[9px] font-mono font-bold fill-foreground"
+            >
+              {{ item.badgeText }}
+            </text>
+          </g>
+        </g>
+      </svg>
+
+      <svg
+        v-if="(interaction.mode === 'connect' && interaction.tempParams) || marqueeBox"
+        class="absolute inset-0 w-full h-full overflow-visible pointer-events-none z-[60]"
+      >
         <g v-if="interaction.mode === 'connect' && interaction.tempParams">
           <path 
             :d="getPathD(interaction.tempParams.p1, interaction.tempParams.p2)"
@@ -200,7 +263,7 @@
         </g>
       </svg>
 
-      <div class="relative z-20 pointer-events-auto">
+      <div class="relative pointer-events-auto">
         <GraphNode 
           v-for="node in visibleNodes" 
           :key="node.id"
@@ -211,14 +274,15 @@
                 y: node.position.y + interaction.dragDelta.y 
               } 
             : node.position"
-          :is-selected="selectedNodeIdSet.has(node.id) || selectedNodeId === node.id"
-          :is-dimmed="relatedIdSet ? !relatedIdSet.has(node.id) : false" 
+          :is-selected="!selectedGroupMemberIdSet.has(node.id) && (selectedNodeIdSet.has(node.id) || selectedNodeId === node.id)"
+          :is-raised="activeGroupNodeIdSet.has(node.id)"
+          :is-dimmed="!graphPrefs.muteSelectionDimming && relatedIdSet ? !relatedIdSet.has(node.id) : false" 
           :is-dragging="interaction.mode === 'drag' && selectedNodeIdSet.has(node.id)"
           :pending-port="pendingPort"
           :large-touch="largeTouchActive"
           :is-exec-in-connected="connectedInputPortSet.has(`${node.id}:execIn`)"
           :variable-name-map="variableNameMap"
-          :validation-issues="validationByNodeId.get(node.id) || []"
+          :validation-issues="graphPrefs.hideValidationBadges ? EMPTY_ISSUES : (validationByNodeId.get(node.id) || EMPTY_ISSUES)"
           :is-touch-device="isTouchMode"
           @drag-start="handleNodeDragStart($event, node)"
           @connect-start="(e, portId, portType) => handlePortStart(e, node.id, portId, portType)"
@@ -262,9 +326,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { BaseContextMenu } from "@components/components.js";
-import { useGraphEditor, useNodeMenu, GraphNode, computeGroupBounds, computeCollapsedCardBounds } from '@nodes/nodes.js'
+import { useGraphEditor, useNodeMenu, useGraphPreferences, GraphNode, computeGroupBounds, computeCollapsedCardBounds } from '@nodes/nodes.js'
 import { useTheme, useMobileEditor } from '@composables/composables.js';
 import { useScriptHistory } from '@historys/historys.js';
 import { useProjectStore } from '@projects/projects.js';
@@ -272,6 +336,8 @@ import { useSceneStore } from '@scenes/scenes.js';
 import { validateScriptGraph } from '@core/Script/ScriptValidator.js';
 
 const { isDark } = useTheme()
+const { graphPrefs } = useGraphPreferences()
+const EMPTY_ISSUES = []
 const { mobilePrefs, activeMobileTool, isPhoneDevice, showFloatingToolbar } = useMobileEditor()
 const scriptHistory = useScriptHistory()
 const projectStore = useProjectStore()
@@ -352,10 +418,6 @@ const {
 
 const { contextMenu, openMenu, openGroupMenu, openBackgroundMenu, closeMenu } = useNodeMenu()
 
-const editingGroupId = ref(null)
-const editingGroupTitle = ref('')
-const groupRenameInputRef = ref(null)
-
 const hiddenNodeIdSet = computed(() => {
   const groups = store.activeScript?.groups
   const set = new Set()
@@ -370,35 +432,95 @@ const hiddenNodeIdSet = computed(() => {
   return set
 })
 
+const activeGroupInfo = computed(() => {
+  const sel = selectedNodeIdSet.value
+  const groupIds = new Set()
+  const nodeIds = new Set()
+  if (sel.size === 0) return { groupIds, nodeIds }
+  const groups = store.activeScript?.groups
+  if (!Array.isArray(groups)) return { groupIds, nodeIds }
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    if (!Array.isArray(g?.nodeIds)) continue
+    if (g.nodeIds.some(id => sel.has(id))) {
+      groupIds.add(g.id)
+      for (let j = 0; j < g.nodeIds.length; j++) {
+        nodeIds.add(g.nodeIds[j])
+      }
+    }
+  }
+  return { groupIds, nodeIds }
+})
+
+const activeGroupNodeIdSet = computed(() => activeGroupInfo.value.nodeIds)
+
+const selectedGroupMemberIdSet = computed(() => {
+  const set = new Set()
+  const selGroups = store.selectedGroupIds
+  const groups = store.activeScript?.groups
+  if (!Array.isArray(selGroups) || selGroups.length === 0 || !Array.isArray(groups)) {
+    return set
+  }
+  const selGroupSet = new Set(selGroups)
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    if (!selGroupSet.has(g.id) || !Array.isArray(g.nodeIds)) continue
+    for (let j = 0; j < g.nodeIds.length; j++) {
+      set.add(g.nodeIds[j])
+    }
+  }
+  return set
+})
+
 const renderedGroups = computed(() => {
   const groups = store.activeScript?.groups
   if (!Array.isArray(groups) || groups.length === 0) return []
   const map = nodeMap.value
   const isDragging = interaction.mode === 'drag'
   const dark = isDark.value
+  const activeIds = activeGroupInfo.value.groupIds
+  const selGroupSet = new Set(store.selectedGroupIds || [])
   const dragOpts = {
     getNodeHeight,
     dragDelta: isDragging ? interaction.dragDelta : null,
     selectedNodeIdSet: isDragging ? selectedNodeIdSet.value : null
   }
+  const hideOpenGroups = graphPrefs.hideGroups
+  const relSet = relatedIdSet.value
+  const muteDimming = graphPrefs.muteSelectionDimming
   const out = []
 
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i]
     const isCollapsed = Boolean(group.collapsed)
+    if (hideOpenGroups && !isCollapsed) continue
     const bounds = isCollapsed
       ? computeCollapsedCardBounds(group, map, dragOpts)
       : computeGroupBounds(group, map, dragOpts)
     if (!bounds) continue
     const baseColor = group.color || '#52525b'
+    const isActive = activeIds.has(group.id)
+    const memberIds = Array.isArray(group.nodeIds) ? group.nodeIds.filter(id => map.has(id)) : []
+    const isSelected = selGroupSet.has(group.id) || isActive
+    const isDimmed = Boolean(
+      !muteDimming &&
+      relSet &&
+      !isActive &&
+      !memberIds.some(id => relSet.has(id))
+    )
     out.push({
       group,
       bounds,
       isCollapsed,
-      borderColor: `${baseColor}${dark ? '66' : '55'}`,
+      isActive,
+      isSelected,
+      isDimmed,
+      borderColor: `${baseColor}${isActive ? (dark ? '99' : '88') : (dark ? '66' : '55')}`,
       bgColor: isCollapsed
-        ? (dark ? 'rgba(39, 39, 42, 0.94)' : 'rgba(250, 250, 250, 0.96)')
-        : `${baseColor}${dark ? '14' : '0c'}`,
+        ? (dark ? 'rgba(39, 39, 42, 0.96)' : 'rgba(250, 250, 250, 0.96)')
+        : isActive
+          ? (dark ? 'rgba(32, 32, 35, 0.96)' : 'rgba(249, 250, 251, 0.96)')
+          : `${baseColor}${dark ? '14' : '0c'}`,
       headerBgColor: `${baseColor}${dark ? '26' : '1a'}`
     })
   }
@@ -429,10 +551,17 @@ const toggleGroupCollapsed = (group) => {
   const next = !prev
   store.updateGroupInActive(group.id, { collapsed: next })
   scriptHistory.recordUpdateGroup(group.id, { collapsed: prev }, { collapsed: next })
+  if (!next && Array.isArray(group.nodeIds) && group.nodeIds.length > 0) {
+    const map = nodeMap.value
+    const memberIds = group.nodeIds.filter(id => map.has(id))
+    if (memberIds.length > 0) {
+      store.setSelectedNodes(memberIds)
+      store.setSelectedGroupIds([group.id])
+    }
+  }
 }
 
 const handleGroupHeaderPointerDown = (e, group) => {
-  if (editingGroupId.value === group.id) return
   if (activeMobileTool.value === 'pan') {
     startPan(e)
     return
@@ -441,34 +570,6 @@ const handleGroupHeaderPointerDown = (e, group) => {
     pendingPort.value = null
     startDragGroupHeader(e, group)
   }
-}
-
-const startRenameGroup = async (group) => {
-  editingGroupId.value = group.id
-  editingGroupTitle.value = group.title || 'Group'
-  await nextTick()
-  const el = Array.isArray(groupRenameInputRef.value)
-    ? groupRenameInputRef.value[0]
-    : groupRenameInputRef.value
-  if (el && typeof el.focus === 'function') {
-    el.focus()
-    el.select()
-  }
-}
-
-const commitRenameGroup = (group) => {
-  if (editingGroupId.value !== group.id) return
-  const nextTitle = editingGroupTitle.value.trim()
-  const prevTitle = group.title || 'Group'
-  editingGroupId.value = null
-  if (nextTitle && nextTitle !== prevTitle) {
-    store.updateGroupInActive(group.id, { title: nextTitle })
-    scriptHistory.recordUpdateGroup(group.id, { title: prevTitle }, { title: nextTitle })
-  }
-}
-
-const cancelRenameGroup = () => {
-  editingGroupId.value = null
 }
 
 // Multi-pointer tracking for touch pinch zoom + 2-finger pan
@@ -770,6 +871,7 @@ const visibleEdges = computed(() => {
 
 // Precompute path, center, badge metrics, and dim/stroke state once per visible edge
 const renderedEdges = computed(() => {
+  if (graphPrefs.hideWires) return []
   const list = visibleEdges.value
   const selEdge = selectedEdgeId.value
   const hovered = interaction.hoveredId
@@ -777,7 +879,10 @@ const renderedEdges = computed(() => {
   const multiSelect = selSet.size >= 2
   const relSet = relatedIdSet.value
   const dark = isDark.value
+  const hideBadges = graphPrefs.hideWireBadges
+  const muteDimming = graphPrefs.muteSelectionDimming
   const collapsedMap = collapsedFrameByNodeId.value
+  const hasSelectedGroup = renderedGroups.value.some(f => f.isSelected)
   const out = []
 
   for (let i = 0; i < list.length; i++) {
@@ -802,7 +907,7 @@ const renderedEdges = computed(() => {
         path: getPathD(p1, p2),
         center: { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 },
         isSelected: false,
-        isDimmed: false,
+        isDimmed: Boolean(!muteDimming && relSet && !relSet.has(edge.id)),
         isCollapsedProxy: true,
         strokeClass: dark ? 'stroke-zinc-500' : 'stroke-zinc-400',
         hasBadge: false,
@@ -817,8 +922,8 @@ const renderedEdges = computed(() => {
     const isHovered = hovered === edge.id && !isSelected
 
     let isDimmed = false
-    if (!isHovered && !isSelected) {
-      if (multiSelect) {
+    if (!muteDimming && !isHovered && !isSelected) {
+      if (multiSelect && !hasSelectedGroup) {
         isDimmed = !(selSet.has(edge.source) && selSet.has(edge.target))
       } else if (relSet) {
         isDimmed = !relSet.has(edge.id)
@@ -837,7 +942,7 @@ const renderedEdges = computed(() => {
     }
 
     const mod = edge.modifier
-    const hasBadge = Boolean(mod && mod.type && mod.type !== 'none')
+    const hasBadge = !hideBadges && Boolean(mod && mod.type && mod.type !== 'none')
     let badgeText = ''
     let badgeWidth = 28
     if (hasBadge) {
@@ -860,6 +965,32 @@ const renderedEdges = computed(() => {
   }
   return out
 })
+
+const splitEdges = computed(() => {
+  const list = renderedEdges.value
+  const raisedNodes = activeGroupNodeIdSet.value
+  if (raisedNodes.size === 0) {
+    return { base: list, raised: [] }
+  }
+  const base = []
+  const raised = []
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i]
+    if (
+      !item.isCollapsedProxy &&
+      raisedNodes.has(item.edge.source) &&
+      raisedNodes.has(item.edge.target)
+    ) {
+      raised.push(item)
+    } else {
+      base.push(item)
+    }
+  }
+  return { base, raised }
+})
+
+const baseEdges = computed(() => splitEdges.value.base)
+const raisedEdges = computed(() => splitEdges.value.raised)
 
 watch(
   () => interaction.mode,

@@ -665,5 +665,150 @@ describe('Integration Test: useOPFSActions with Pinia Store, UI Alert, and Stora
         expect.objectContaining({ title: 'Import Successful', type: 'success' })
       );
     });
+
+    it('cancels import when project exists and onConflict returns null', async () => {
+      const projectData = { id: 'proj-99', name: 'Existing Project' };
+      const mockZipFile = {
+        async: vi.fn().mockResolvedValue(JSON.stringify(projectData)),
+      };
+      const mockZip = {
+        file: vi.fn().mockImplementation((path) => (path === 'project.json' ? mockZipFile : null)),
+        files: {
+          'project.json': { dir: false, async: vi.fn().mockResolvedValue(new Blob(['{}'])) },
+        },
+      };
+      vi.mocked(decodeLupisProject).mockResolvedValue(mockZip);
+
+      const existingProjectDir = createMockDirectoryHandle('proj-99');
+      existingProjectDir.getFileHandle.mockResolvedValue(
+        createMockFileHandle('project.json', JSON.stringify(projectData))
+      );
+      const mockProjectsDir = createMockDirectoryHandle('projects');
+      mockProjectsDir.getDirectoryHandle.mockResolvedValue(existingProjectDir);
+      const mockAppDir = createMockDirectoryHandle('lupis-engine');
+      mockAppDir.getDirectoryHandle.mockResolvedValue(mockProjectsDir);
+      const mockRoot = createMockDirectoryHandle('root');
+      mockRoot.getDirectoryHandle.mockResolvedValue(mockAppDir);
+      global.navigator.storage.getDirectory.mockResolvedValue(mockRoot);
+
+      const onConflict = vi.fn().mockResolvedValue(null);
+      const { importFromLupisProject } = useOPFSActions();
+      const result = await importFromLupisProject(new File(['x'], 'p.lupisproject'), { onConflict });
+
+      expect(onConflict).toHaveBeenCalledWith({
+        projectId: 'proj-99',
+        projectData,
+        existingProject: projectData,
+      });
+      expect(result).toEqual({ success: false, cancelled: true });
+      expect(mockProjectsDir.removeEntry).not.toHaveBeenCalled();
+      expect(mockShowPop).not.toHaveBeenCalled();
+    });
+
+    it('overrides existing project when onConflict returns override', async () => {
+      const projectData = { id: 'proj-99', name: 'Existing Project' };
+      const mockZipFile = {
+        async: vi.fn().mockResolvedValue(JSON.stringify(projectData)),
+      };
+      const mockZip = {
+        file: vi.fn().mockImplementation((path) => (path === 'project.json' ? mockZipFile : null)),
+        files: {
+          'project.json': { dir: false, async: vi.fn().mockResolvedValue(new Blob(['{}'])) },
+        },
+      };
+      vi.mocked(decodeLupisProject).mockResolvedValue(mockZip);
+
+      const mockWritable = { write: vi.fn(), close: vi.fn() };
+      const mockTargetDir = createMockDirectoryHandle('proj-99');
+      mockTargetDir.getFileHandle.mockImplementation(async (name, opts) => {
+        if (opts?.create) return { createWritable: vi.fn().mockResolvedValue(mockWritable) };
+        return createMockFileHandle(name, JSON.stringify(projectData));
+      });
+      const mockProjectsDir = createMockDirectoryHandle('projects');
+      mockProjectsDir.getDirectoryHandle.mockResolvedValue(mockTargetDir);
+      const mockAppDir = createMockDirectoryHandle('lupis-engine');
+      mockAppDir.getDirectoryHandle.mockResolvedValue(mockProjectsDir);
+      const mockRoot = createMockDirectoryHandle('root');
+      mockRoot.getDirectoryHandle.mockResolvedValue(mockAppDir);
+      global.navigator.storage.getDirectory.mockResolvedValue(mockRoot);
+
+      const onConflict = vi.fn().mockResolvedValue('override');
+      const { importFromLupisProject } = useOPFSActions();
+      const result = await importFromLupisProject(new File(['x'], 'p.lupisproject'), { onConflict });
+
+      expect(mockProjectsDir.removeEntry).toHaveBeenCalledWith('proj-99', { recursive: true });
+      expect(result).toEqual({
+        success: true,
+        projectId: 'proj-99',
+        projectData,
+      });
+    });
+
+    it('creates a new project with remapped IDs when onConflict returns create-new', async () => {
+      const projectData = { id: 'proj-99', projectId: 'proj-99', name: 'My Game' };
+      const sceneMetas = [{ id: 'scene_1', projectId: 'proj-99', scriptId: 'Main' }];
+      const mockZipFile = {
+        async: vi.fn().mockResolvedValue(JSON.stringify(projectData)),
+      };
+      const mockZip = {
+        file: vi.fn().mockImplementation((path) => (path === 'project.json' ? mockZipFile : null)),
+        files: {
+          'project.json': { dir: false, async: vi.fn().mockResolvedValue(JSON.stringify(projectData)) },
+          'workspaces/scenes.json': { dir: false, async: vi.fn().mockResolvedValue(JSON.stringify(sceneMetas)) },
+        },
+      };
+      vi.mocked(decodeLupisProject).mockResolvedValue(mockZip);
+
+      const writtenFiles = {};
+      const makeDir = () => {
+        const dir = createMockDirectoryHandle('dir');
+        dir.getFileHandle.mockImplementation(async (name, opts) => {
+          if (opts?.create) {
+            return {
+              createWritable: vi.fn().mockResolvedValue({
+                write: vi.fn().mockImplementation(async (content) => {
+                  writtenFiles[name] = content;
+                }),
+                close: vi.fn().mockResolvedValue(true),
+              }),
+            };
+          }
+          return createMockFileHandle(name, JSON.stringify(projectData));
+        });
+        dir.getDirectoryHandle.mockImplementation(async () => makeDir());
+        return dir;
+      };
+
+      const existingDir = makeDir();
+      const newDir = makeDir();
+      const mockProjectsDir = createMockDirectoryHandle('projects');
+      mockProjectsDir.getDirectoryHandle.mockImplementation(async (id, opts) => {
+        if (opts?.create === false) return existingDir;
+        return newDir;
+      });
+      const mockAppDir = createMockDirectoryHandle('lupis-engine');
+      mockAppDir.getDirectoryHandle.mockResolvedValue(mockProjectsDir);
+      const mockRoot = createMockDirectoryHandle('root');
+      mockRoot.getDirectoryHandle.mockResolvedValue(mockAppDir);
+      global.navigator.storage.getDirectory.mockResolvedValue(mockRoot);
+
+      const onConflict = vi.fn().mockResolvedValue('create-new');
+      const { importFromLupisProject } = useOPFSActions();
+      const result = await importFromLupisProject(new File(['x'], 'p.lupisproject'), { onConflict });
+
+      expect(result.success).toBe(true);
+      expect(result.projectId).not.toBe('proj-99');
+      expect(result.projectData.id).toBe(result.projectId);
+      expect(result.projectData.projectId).toBe(result.projectId);
+      expect(result.projectData.name).toBe('My Game (Copy)');
+      expect(mockProjectsDir.removeEntry).not.toHaveBeenCalled();
+
+      const savedProjectJson = JSON.parse(writtenFiles['project.json']);
+      expect(savedProjectJson.id).toBe(result.projectId);
+      expect(savedProjectJson.name).toBe('My Game (Copy)');
+
+      const savedScenesJson = JSON.parse(writtenFiles['scenes.json']);
+      expect(savedScenesJson[0].projectId).toBe(result.projectId);
+    });
   });
 });

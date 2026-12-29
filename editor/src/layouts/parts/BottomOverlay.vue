@@ -3,7 +3,7 @@
     v-if="overlayConfig"
     data-testid="viewport-overlay-container"
     class="absolute left-0 right-0 pointer-events-none flex items-center justify-center z-50 px-2"
-    :class="{ 'translate-y-10 opacity-0': !overlayConfig.showGrid && !overlayConfig.showPlay && !showFloatingToolbar }"
+    :class="{ 'translate-y-10 opacity-0': !overlayConfig.showGrid && !overlayConfig.showGraphTools && !overlayConfig.showPlay && !showFloatingToolbar }"
   >
     <div class="flex items-center p-1 bg-background rounded-xl border border-border shadow-lg pointer-events-auto gap-1 max-w-full overflow-x-auto no-scrollbar">
       
@@ -131,7 +131,39 @@
         <Grid3X3 class="w-4 h-4" />
       </IconButton>
 
-      <div v-if="overlayConfig.showPlay && overlayConfig.showGrid" class="h-4 w-[1px] bg-border mx-1 shrink-0"></div>
+      <template v-if="overlayConfig.showGraphTools && !showFloatingToolbar">
+        <IconButton
+          data-testid="viewport-overlay-graph-snap-button"
+          @click="graphPrefs.snapToGrid = !graphPrefs.snapToGrid"
+          :active="graphPrefs.snapToGrid"
+          :tooltip="graphPrefs.snapToGrid ? 'Snap On' : 'Snap Off'"
+          class="w-8 h-8 shrink-0"
+        >
+          <Magnet class="w-4 h-4" />
+        </IconButton>
+
+        <IconButton
+          data-testid="viewport-overlay-graph-wires-button"
+          @click="graphPrefs.hideWires = !graphPrefs.hideWires"
+          :active="!graphPrefs.hideWires"
+          :tooltip="graphPrefs.hideWires ? 'Show Wires' : 'Hide Wires'"
+          class="w-8 h-8 shrink-0"
+        >
+          <Spline class="w-4 h-4" />
+        </IconButton>
+
+        <IconButton
+          data-testid="viewport-overlay-graph-overlap-button"
+          @click="graphPrefs.preventOverlap = !graphPrefs.preventOverlap"
+          :active="graphPrefs.preventOverlap"
+          :tooltip="graphPrefs.preventOverlap ? 'Prevent Overlap On' : 'Prevent Overlap Off'"
+          class="w-8 h-8 shrink-0"
+        >
+          <CopyX class="w-4 h-4" />
+        </IconButton>
+      </template>
+
+      <div v-if="overlayConfig.showPlay && (overlayConfig.showGrid || (overlayConfig.showGraphTools && !showFloatingToolbar))" class="h-4 w-[1px] bg-border mx-1 shrink-0"></div>
       <BaseButton 
         v-if="overlayConfig.showPlay"
         @click="openOrUpdatePreview"
@@ -150,7 +182,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue';
 import {
-  Magnet, Grid3X3, Play, RefreshCw,
+  Magnet, Grid3X3, Play, RefreshCw, Spline, CopyX,
   Hand, Move, Scaling, Link2, BoxSelect, Plus, Trash2
 } from 'lucide-vue-next';
 import { bus } from "@core/Util/EventBus.js";
@@ -165,6 +197,7 @@ import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useProjectStore } from '@projects/projects.js';
 import { useSceneStore } from '@scenes/scenes.js';
 import { useScriptStore } from '@scripts/scripts.js';
+import { useGraphPreferences } from '@nodes/graph/composables/useGraphPreferences.js';
 
 import { IconButton, BaseButton } from '@components/components.js';
 
@@ -175,6 +208,7 @@ const workspaceStore = useWorkspaceStore();
 const projectStore = useProjectStore();
 const sceneStore = useSceneStore();
 const scriptStore = useScriptStore();
+const { graphPrefs } = useGraphPreferences();
 
 const overlayConfig = computed(() => currentLayout.value.overlay || null);
 const isDiagram = computed(() => workspaceStore.activeTab?.type === 'diagram');

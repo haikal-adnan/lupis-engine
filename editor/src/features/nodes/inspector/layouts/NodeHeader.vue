@@ -122,6 +122,17 @@
         data-testid="node-inspector-header-description-textarea"
       />
     </PropertyRow>
+
+    <div v-if="selectedNode.data?.code" class="pt-1">
+      <BaseButton
+        height-class="h-7"
+        class="w-full"
+        @click="handleOpenCodePanel"
+        data-testid="node-inspector-header-script-btn"
+      >
+        Open Script Code
+      </BaseButton>
+    </div>
   </PropertySection>
 </template>
 
@@ -140,7 +151,8 @@ import {
   BaseInput,
   BaseSelect,
   BaseTextArea,
-  BaseColor
+  BaseColor,
+  BaseButton
 } from '@components/components.js';
 
 const { selectedNode, scriptStore, bindNodeProp, deleteSelectedNode } = useNodeLogic();
