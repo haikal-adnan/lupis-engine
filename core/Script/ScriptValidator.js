@@ -238,6 +238,43 @@ export function validateScriptGraph(script, options = {}) {
     }
   }
 
+  const groups = Array.isArray(script?.groups) ? script.groups : [];
+  if (groups.length > 0) {
+    const ownerByNodeId = new Map();
+    for (const group of groups) {
+      if (!group) continue;
+      const memberIds = Array.isArray(group.nodeIds) ? group.nodeIds : [];
+      if (memberIds.length === 0) {
+        addIssue(issues, byNodeId, {
+          severity: 'info',
+          code: 'EMPTY_GROUP',
+          nodeId: null,
+          message: `Group '${group.title || group.id}' has no member nodes.`
+        });
+        continue;
+      }
+      for (const nid of memberIds) {
+        if (!nodeMap.has(nid)) {
+          addIssue(issues, byNodeId, {
+            severity: 'warn',
+            code: 'GROUP_ORPHAN_NODE',
+            nodeId: null,
+            message: `Group '${group.title || group.id}' references missing node '${nid}'.`
+          });
+        } else if (ownerByNodeId.has(nid)) {
+          addIssue(issues, byNodeId, {
+            severity: 'warn',
+            code: 'GROUP_DUPLICATE_NODE',
+            nodeId: nid,
+            message: `Node '${nid}' belongs to multiple groups ('${ownerByNodeId.get(nid)}' and '${group.id}').`
+          });
+        } else {
+          ownerByNodeId.set(nid, group.id);
+        }
+      }
+    }
+  }
+
   const errors = issues.filter(i => i.severity === 'error');
   const warnings = issues.filter(i => i.severity === 'warn');
   const infos = issues.filter(i => i.severity === 'info');

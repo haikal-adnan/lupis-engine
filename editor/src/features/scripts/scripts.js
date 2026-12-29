@@ -4,6 +4,7 @@ export {
   createScriptNode, 
   createScriptEdge,
   createScriptPort,
+  createScriptGroup,
   scriptSchema
 } from '@scripts/scriptSchema.js';
 

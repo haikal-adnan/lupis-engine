@@ -84,7 +84,18 @@ export const createScriptEdge = (data = {}) => ({
   modifier: data.modifier ? { ...data.modifier } : {}
 });
 
-// Constructs and normalizes blueprint graphs containing variables, nodes, and edges
+// Visual group frame factory referencing member node IDs
+export const createScriptGroup = (data = {}) => ({
+  id: data.id || `grp_${GenerateUUID()}`,
+  title: String(data.title || 'Group').trim() || 'Group',
+  color: data.color || '#52525b',
+  nodeIds: Array.isArray(data.nodeIds)
+    ? [...new Set(data.nodeIds.filter(Boolean))]
+    : [],
+  collapsed: Boolean(data.collapsed)
+});
+
+// Constructs and normalizes blueprint graphs containing variables, nodes, edges, and groups
 export const scriptSchema = (data = {}) => {
   const scriptId = sanitizeScriptId(
     data.scriptId || `script_${GenerateUUID().slice(0, 8)}`,
@@ -105,6 +116,9 @@ export const scriptSchema = (data = {}) => {
       : [],
     edges: Array.isArray(data.edges)
       ? data.edges.map(createScriptEdge)
+      : [],
+    groups: Array.isArray(data.groups)
+      ? data.groups.map(createScriptGroup)
       : [],
   };
 

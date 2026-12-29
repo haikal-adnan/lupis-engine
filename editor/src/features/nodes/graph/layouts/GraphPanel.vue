@@ -30,9 +30,93 @@
       class="absolute top-0 left-0 w-full h-full origin-top-left gpu-layer"
       :class="{ 'is-interacting': interaction.mode !== null }"
     >
+      <div class="absolute inset-0 pointer-events-none z-0">
+        <div
+          v-for="frame in renderedGroups"
+          :key="frame.group.id"
+          data-testid="graph-group-frame"
+          :data-group-id="frame.group.id"
+          :data-collapsed="frame.isCollapsed ? 'true' : 'false'"
+          class="absolute rounded-md border"
+          :class="frame.isCollapsed ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''"
+          :style="{
+            transform: `translate(${frame.bounds.x}px, ${frame.bounds.y}px)`,
+            width: `${frame.bounds.w}px`,
+            height: `${frame.bounds.h}px`,
+            borderColor: frame.borderColor,
+            backgroundColor: frame.bgColor
+          }"
+          @pointerdown="frame.isCollapsed && handleGroupHeaderPointerDown($event, frame.group)"
+          @contextmenu="frame.isCollapsed && handleGroupContextMenu($event, frame.group)"
+        >
+          <div
+            data-testid="graph-group-header"
+            class="pointer-events-auto flex items-center justify-between gap-2 px-2.5 select-none cursor-grab active:cursor-grabbing"
+            :class="frame.isCollapsed ? 'rounded-t-md border-b' : 'rounded-t-md border-b'"
+            :style="{
+              height: `${frame.bounds.headerHeight}px`,
+              borderColor: frame.borderColor,
+              backgroundColor: frame.headerBgColor
+            }"
+            @pointerdown.stop="handleGroupHeaderPointerDown($event, frame.group)"
+            @dblclick.stop="startRenameGroup(frame.group)"
+            @contextmenu.prevent.stop="openGroupMenu($event, frame.group)"
+          >
+            <input
+              v-if="editingGroupId === frame.group.id"
+              ref="groupRenameInputRef"
+              v-model="editingGroupTitle"
+              type="text"
+              class="w-full bg-transparent text-[11px] font-medium outline-none text-foreground"
+              @pointerdown.stop
+              @keydown.enter.prevent="commitRenameGroup(frame.group)"
+              @keydown.esc.prevent="cancelRenameGroup"
+              @blur="commitRenameGroup(frame.group)"
+            />
+            <span
+              v-else
+              class="text-[11px] font-medium truncate"
+              :class="isDark ? 'text-zinc-200' : 'text-zinc-700'"
+            >
+              {{ frame.group.title }}
+            </span>
+            <button
+              type="button"
+              data-testid="graph-group-toggle"
+              class="shrink-0 w-4 h-4 flex items-center justify-center rounded text-[11px] leading-none font-mono border-0 bg-transparent cursor-pointer"
+              :class="isDark ? 'text-zinc-300 hover:bg-white/10' : 'text-zinc-600 hover:bg-black/10'"
+              :aria-label="frame.isCollapsed ? 'Expand group' : 'Collapse group'"
+              @pointerdown.stop
+              @click.stop="toggleGroupCollapsed(frame.group)"
+            >
+              {{ frame.isCollapsed ? '+' : '-' }}
+            </button>
+          </div>
+          <div
+            v-if="frame.isCollapsed"
+            class="px-2.5 py-1.5 text-[10px] font-mono select-none flex flex-col gap-0.5"
+            :class="isDark ? 'text-zinc-400' : 'text-zinc-600'"
+          >
+            <div>{{ frame.bounds.memberCount }} node</div>
+            <div
+              v-for="trig in frame.bounds.triggers.slice(0, 4)"
+              :key="trig"
+              class="truncate"
+              :class="isDark ? 'text-zinc-300' : 'text-zinc-700'"
+            >
+              {{ trig }}
+            </div>
+            <div v-if="frame.bounds.triggers.length > 4" class="opacity-70">
+              +{{ frame.bounds.triggers.length - 4 }} more
+            </div>
+          </div>
+        </div>
+      </div>
+
       <svg class="absolute inset-0 w-full h-full overflow-visible pointer-events-none z-10">
         <g v-for="item in renderedEdges" :key="item.edge.id">
           <path 
+            v-if="!item.isCollapsedProxy"
             :d="item.path"
             stroke="transparent" 
             stroke-width="20" 
@@ -47,7 +131,8 @@
             data-testid="graph-canvas-edge"
             :data-edge-id="item.edge.id"
             :d="item.path"
-            stroke-width="2.5" 
+            :stroke-width="item.isCollapsedProxy ? 1.5 : 2.5"
+            :stroke-dasharray="item.isCollapsedProxy ? '4,3' : undefined"
             fill="none"
             class="pointer-events-none"
             :class="[
@@ -57,7 +142,7 @@
           />
 
           <g 
-            v-if="item.hasBadge" 
+            v-if="item.hasBadge && !item.isCollapsedProxy" 
             :transform="`translate(${item.center.x}, ${item.center.y})`"
             class="pointer-events-none select-none"
           >
@@ -177,9 +262,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { BaseContextMenu } from "@components/components.js";
-import { useGraphEditor, useNodeMenu, GraphNode } from '@nodes/nodes.js'
+import { useGraphEditor, useNodeMenu, GraphNode, computeGroupBounds, computeCollapsedCardBounds } from '@nodes/nodes.js'
 import { useTheme, useMobileEditor } from '@composables/composables.js';
 import { useScriptHistory } from '@historys/historys.js';
 import { useProjectStore } from '@projects/projects.js';
@@ -238,6 +323,7 @@ const {
   handleWheel, 
   startPan, 
   startDragNode, 
+  startDragGroupHeader,
   startConnect, 
   startMoveEdge,
   setLocalCamera,
@@ -253,6 +339,7 @@ const {
   onCanvasMouseDown, 
   onDrop,
   getEdgeData, 
+  getPortPos,
   getPathD, 
   getModifierBadgeText, 
   getModifierBadgeWidth,
@@ -263,7 +350,126 @@ const {
   handleKeyDown
 } = useGraphEditor()
 
-const { contextMenu, openMenu, openBackgroundMenu, closeMenu } = useNodeMenu()
+const { contextMenu, openMenu, openGroupMenu, openBackgroundMenu, closeMenu } = useNodeMenu()
+
+const editingGroupId = ref(null)
+const editingGroupTitle = ref('')
+const groupRenameInputRef = ref(null)
+
+const hiddenNodeIdSet = computed(() => {
+  const groups = store.activeScript?.groups
+  const set = new Set()
+  if (!Array.isArray(groups)) return set
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    if (!g?.collapsed || !Array.isArray(g.nodeIds)) continue
+    for (let j = 0; j < g.nodeIds.length; j++) {
+      set.add(g.nodeIds[j])
+    }
+  }
+  return set
+})
+
+const renderedGroups = computed(() => {
+  const groups = store.activeScript?.groups
+  if (!Array.isArray(groups) || groups.length === 0) return []
+  const map = nodeMap.value
+  const isDragging = interaction.mode === 'drag'
+  const dark = isDark.value
+  const dragOpts = {
+    getNodeHeight,
+    dragDelta: isDragging ? interaction.dragDelta : null,
+    selectedNodeIdSet: isDragging ? selectedNodeIdSet.value : null
+  }
+  const out = []
+
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i]
+    const isCollapsed = Boolean(group.collapsed)
+    const bounds = isCollapsed
+      ? computeCollapsedCardBounds(group, map, dragOpts)
+      : computeGroupBounds(group, map, dragOpts)
+    if (!bounds) continue
+    const baseColor = group.color || '#52525b'
+    out.push({
+      group,
+      bounds,
+      isCollapsed,
+      borderColor: `${baseColor}${dark ? '66' : '55'}`,
+      bgColor: isCollapsed
+        ? (dark ? 'rgba(39, 39, 42, 0.94)' : 'rgba(250, 250, 250, 0.96)')
+        : `${baseColor}${dark ? '14' : '0c'}`,
+      headerBgColor: `${baseColor}${dark ? '26' : '1a'}`
+    })
+  }
+  return out
+})
+
+const collapsedFrameByNodeId = computed(() => {
+  const map = new Map()
+  const frames = renderedGroups.value
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i]
+    if (!f.isCollapsed || !Array.isArray(f.group.nodeIds)) continue
+    for (let j = 0; j < f.group.nodeIds.length; j++) {
+      map.set(f.group.nodeIds[j], f)
+    }
+  }
+  return map
+})
+
+const handleGroupContextMenu = (e, group) => {
+  e.preventDefault()
+  e.stopPropagation()
+  openGroupMenu(e, group)
+}
+
+const toggleGroupCollapsed = (group) => {
+  const prev = Boolean(group.collapsed)
+  const next = !prev
+  store.updateGroupInActive(group.id, { collapsed: next })
+  scriptHistory.recordUpdateGroup(group.id, { collapsed: prev }, { collapsed: next })
+}
+
+const handleGroupHeaderPointerDown = (e, group) => {
+  if (editingGroupId.value === group.id) return
+  if (activeMobileTool.value === 'pan') {
+    startPan(e)
+    return
+  }
+  if (e.button === 0) {
+    pendingPort.value = null
+    startDragGroupHeader(e, group)
+  }
+}
+
+const startRenameGroup = async (group) => {
+  editingGroupId.value = group.id
+  editingGroupTitle.value = group.title || 'Group'
+  await nextTick()
+  const el = Array.isArray(groupRenameInputRef.value)
+    ? groupRenameInputRef.value[0]
+    : groupRenameInputRef.value
+  if (el && typeof el.focus === 'function') {
+    el.focus()
+    el.select()
+  }
+}
+
+const commitRenameGroup = (group) => {
+  if (editingGroupId.value !== group.id) return
+  const nextTitle = editingGroupTitle.value.trim()
+  const prevTitle = group.title || 'Group'
+  editingGroupId.value = null
+  if (nextTitle && nextTitle !== prevTitle) {
+    store.updateGroupInActive(group.id, { title: nextTitle })
+    scriptHistory.recordUpdateGroup(group.id, { title: prevTitle }, { title: nextTitle })
+  }
+}
+
+const cancelRenameGroup = () => {
+  editingGroupId.value = null
+}
 
 // Multi-pointer tracking for touch pinch zoom + 2-finger pan
 const activePointers = new Map()
@@ -487,16 +693,23 @@ const getCullBounds = () => {
 
 const visibleNodes = computed(() => {
   const list = nodes.value
-  if (list.length <= 30 || viewportSize.width <= 0 || viewportSize.height <= 0) {
+  const hidden = hiddenNodeIdSet.value
+  const useCull = list.length > 30 && viewportSize.width > 0 && viewportSize.height > 0
+  if (!useCull && hidden.size === 0) {
     return list
   }
-  const b = getCullBounds()
+  const b = useCull ? getCullBounds() : null
   const dx = interaction.mode === 'drag' ? (interaction.dragDelta.x || 0) : 0
   const dy = interaction.mode === 'drag' ? (interaction.dragDelta.y || 0) : 0
   const selectedSet = selectedNodeIdSet.value
   const out = []
   for (let i = 0; i < list.length; i++) {
     const n = list[i]
+    if (hidden.has(n.id)) continue
+    if (!useCull) {
+      out.push(n)
+      continue
+    }
     if (
       selectedSet.has(n.id) ||
       selectedNodeId.value === n.id ||
@@ -518,6 +731,7 @@ const visibleNodes = computed(() => {
 
 const visibleEdges = computed(() => {
   const list = edges.value
+  const collapsedMap = collapsedFrameByNodeId.value
   if (list.length <= 40 || viewportSize.width <= 0 || viewportSize.height <= 0) {
     return list
   }
@@ -530,7 +744,13 @@ const visibleEdges = computed(() => {
   const out = []
   for (let i = 0; i < list.length; i++) {
     const e = list[i]
-    if (selectedEdgeId.value === e.id || visNodeIds.has(e.source) || visNodeIds.has(e.target)) {
+    if (
+      selectedEdgeId.value === e.id ||
+      visNodeIds.has(e.source) ||
+      visNodeIds.has(e.target) ||
+      collapsedMap.has(e.source) ||
+      collapsedMap.has(e.target)
+    ) {
       out.push(e)
       continue
     }
@@ -557,10 +777,41 @@ const renderedEdges = computed(() => {
   const multiSelect = selSet.size >= 2
   const relSet = relatedIdSet.value
   const dark = isDark.value
-  const out = new Array(list.length)
+  const collapsedMap = collapsedFrameByNodeId.value
+  const out = []
 
   for (let i = 0; i < list.length; i++) {
     const edge = list[i]
+    const srcFrame = collapsedMap.get(edge.source)
+    const tgtFrame = collapsedMap.get(edge.target)
+
+    if (srcFrame && tgtFrame && srcFrame.group.id === tgtFrame.group.id) {
+      continue
+    }
+
+    if (srcFrame || tgtFrame) {
+      const p1 = srcFrame
+        ? { x: srcFrame.bounds.x + srcFrame.bounds.w, y: srcFrame.bounds.y + srcFrame.bounds.h * 0.5 }
+        : getPortPos(edge.source, edge.sourceHandle, 'output')
+      const p2 = tgtFrame
+        ? { x: tgtFrame.bounds.x, y: tgtFrame.bounds.y + tgtFrame.bounds.h * 0.5 }
+        : getPortPos(edge.target, edge.targetHandle, 'input')
+      if (!p1 || !p2) continue
+      out.push({
+        edge,
+        path: getPathD(p1, p2),
+        center: { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 },
+        isSelected: false,
+        isDimmed: false,
+        isCollapsedProxy: true,
+        strokeClass: dark ? 'stroke-zinc-500' : 'stroke-zinc-400',
+        hasBadge: false,
+        badgeText: '',
+        badgeWidth: 28
+      })
+      continue
+    }
+
     const data = getEdgeData(edge)
     const isSelected = selEdge === edge.id
     const isHovered = hovered === edge.id && !isSelected
@@ -594,17 +845,18 @@ const renderedEdges = computed(() => {
       badgeWidth = badgeText ? Math.max(28, badgeText.length * 6.5 + 12) : 28
     }
 
-    out[i] = {
+    out.push({
       edge,
       path: data.path,
       center: data.center,
       isSelected,
       isDimmed,
+      isCollapsedProxy: false,
       strokeClass,
       hasBadge,
       badgeText,
       badgeWidth
-    }
+    })
   }
   return out
 })

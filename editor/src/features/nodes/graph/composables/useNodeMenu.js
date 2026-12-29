@@ -9,6 +9,7 @@ import { usePopAlert, usePrompt, useConfirm } from '@composables/composables.js'
 import { resetNodeToDefault, overrideNodeFromBlueprint } from '@nodes/library/composables/useNodeOverride.js'
 import { createCustomNodeInstance } from '@nodes/library/composables/useNodeBlueprint.js'
 import { isUserCustomNode, saveCustomBlueprintToLibrary } from '../../inspector/layouts/custom/index.js'
+import { findGroupForNode } from '@nodes/graph/composables/useGroupFrames.js'
 
 // Manages context menus for canvas nodes and background actions
 export function useNodeMenu() {
@@ -121,6 +122,115 @@ export function useNodeMenu() {
         name: `${nodeTitle}`,
         type: 'code_editor'
       })
+    },
+
+    groupSelectedNodes: async () => {
+      if (!store.activeScript) return
+      const targetIds = [...store.selectedNodeIds]
+      if (targetIds.length < 2) return
+
+      const rawTitle = await prompt({
+        title: 'Group Selection',
+        message: 'Group name',
+        defaultValue: 'Group'
+      })
+      if (rawTitle === null) return
+
+      const targetSet = new Set(targetIds)
+      const prevAffected = Array.isArray(store.activeScript.groups)
+        ? JSON.parse(JSON.stringify(
+            store.activeScript.groups.filter(g => g.nodeIds.some(id => targetSet.has(id)))
+          ))
+        : []
+
+      const created = store.createGroupInActive(targetIds, rawTitle.trim() || 'Group')
+      if (created && scriptHistory?.recordAddGroup) {
+        scriptHistory.recordAddGroup(created, prevAffected)
+      }
+    },
+
+    renameGroup: async (group) => {
+      if (!group) return
+      const rawTitle = await prompt({
+        title: 'Rename Group',
+        message: 'Group name',
+        defaultValue: group.title || 'Group'
+      })
+      if (rawTitle === null) return
+      const nextTitle = rawTitle.trim()
+      const prevTitle = group.title || 'Group'
+      if (!nextTitle || nextTitle === prevTitle) return
+
+      store.updateGroupInActive(group.id, { title: nextTitle })
+      if (scriptHistory?.recordUpdateGroup) {
+        scriptHistory.recordUpdateGroup(group.id, { title: prevTitle }, { title: nextTitle })
+      }
+    },
+
+    ungroupKeepNodes: (group) => {
+      if (!group) return
+      const snapshot = JSON.parse(JSON.stringify(group))
+      const removed = store.deleteGroupInActive(group.id)
+      if (removed && scriptHistory?.recordRemoveGroup) {
+        scriptHistory.recordRemoveGroup(snapshot)
+      }
+    },
+
+    deleteGroupAndNodes: async (group) => {
+      if (!group || !store.activeScript) return
+      const ok = await confirm({
+        title: 'Delete Group & Nodes',
+        message: `Delete "${group.title || 'Group'}" and its nodes?`,
+        confirmText: 'Delete'
+      })
+      if (!ok) return
+
+      const memberSet = new Set(Array.isArray(group.nodeIds) ? group.nodeIds : [])
+      const nodesToDelete = store.activeScript.nodes.filter(n => memberSet.has(n.id))
+      if (nodesToDelete.length === 0) {
+        handlers.ungroupKeepNodes(group)
+        return
+      }
+      const connectedEdges = store.activeScript.edges.filter(e =>
+        memberSet.has(e.source) || memberSet.has(e.target)
+      )
+
+      scriptHistory.recordRemoveNodes(nodesToDelete, connectedEdges)
+      store.removeNodeFromActive(nodesToDelete.map(n => n.id))
+      store.setSelectedNodes([])
+      store.setSelectedNode(null)
+    },
+
+    removeNodeFromGroup: (nodeId) => {
+      if (!store.activeScript || !Array.isArray(store.activeScript.groups)) return
+      const targetIds = store.selectedNodeIds.includes(nodeId)
+        ? [...store.selectedNodeIds]
+        : [nodeId]
+      const targetSet = new Set(targetIds)
+
+      const affectedBefore = store.activeScript.groups
+        .filter(g => g.nodeIds.some(id => targetSet.has(id)))
+        .map(g => JSON.parse(JSON.stringify(g)))
+
+      if (affectedBefore.length === 0) return
+
+      const changed = store.ungroupNodeIdsInActive(targetIds)
+      if (!changed) return
+
+      affectedBefore.forEach(before => {
+        const after = store.activeScript.groups.find(g => g.id === before.id)
+        if (!after) {
+          if (scriptHistory?.recordRemoveGroup) {
+            scriptHistory.recordRemoveGroup(before)
+          }
+        } else if (scriptHistory?.recordUpdateGroup) {
+          scriptHistory.recordUpdateGroup(
+            before.id,
+            { nodeIds: before.nodeIds },
+            { nodeIds: [...after.nodeIds] }
+          )
+        }
+      })
     }
   }
 
@@ -171,7 +281,27 @@ export function useNodeMenu() {
         icon: Copy, 
         shortcut: 'Ctrl+D', 
         action: () => handlers.duplicateNode(node.id) 
-      },
+      }
+    )
+
+    const inGroup = Boolean(findGroupForNode(store.activeScript?.groups, node.id))
+    if (count >= 2 || inGroup) {
+      items.push({ separator: true })
+      if (count >= 2) {
+        items.push({
+          label: 'Group Selection',
+          action: () => handlers.groupSelectedNodes()
+        })
+      }
+      if (inGroup) {
+        items.push({
+          label: 'Remove from Group',
+          action: () => handlers.removeNodeFromGroup(node.id)
+        })
+      }
+    }
+
+    items.push(
       { separator: true },
       { 
         label: deleteLabel, 
@@ -219,6 +349,34 @@ export function useNodeMenu() {
     }
   }
 
+  const openGroupMenu = (event, group) => {
+    if (!group) return
+    const items = [
+      {
+        label: 'Rename Group',
+        action: () => handlers.renameGroup(group)
+      },
+      {
+        label: 'Ungroup (Keep Nodes)',
+        action: () => handlers.ungroupKeepNodes(group)
+      },
+      { separator: true },
+      {
+        label: 'Delete Group & Nodes',
+        icon: Trash2,
+        action: () => handlers.deleteGroupAndNodes(group)
+      }
+    ]
+
+    contextMenu.value = {
+      visible: true,
+      x: event.clientX,
+      y: event.clientY,
+      items,
+      nodeId: null
+    }
+  }
+
   const closeMenu = () => {
     contextMenu.value.visible = false
   }
@@ -226,6 +384,7 @@ export function useNodeMenu() {
   return {
     contextMenu,
     openMenu,
+    openGroupMenu,
     openBackgroundMenu,
     closeMenu
   }

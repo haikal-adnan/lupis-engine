@@ -154,7 +154,7 @@ export function useScriptHistory() {
     });
   };
 
-  const recordRemoveNodes = (deletedNodes, connectedEdges) => {
+  const recordRemoveNodes = (deletedNodes, connectedEdges, affectedGroups = null) => {
     const targetScriptId = scriptStore.activeScript?.id;
     if (!targetScriptId) return;
 
@@ -164,6 +164,13 @@ export function useScriptHistory() {
     const nodeIdSet = new Set(nodeIds);
     const edgeIdSet = new Set(clonedEdges.map(e => e.id));
 
+    const sourceGroups = Array.isArray(affectedGroups)
+      ? affectedGroups
+      : (Array.isArray(scriptStore.activeScript?.groups)
+          ? scriptStore.activeScript.groups.filter(g => Array.isArray(g.nodeIds) && g.nodeIds.some(id => nodeIdSet.has(id)))
+          : []);
+    const clonedAffectedGroups = deepClone(sourceGroups);
+
     record({
       type: 'REMOVE_NODES',
       description: `Remove ${clonedNodes.length} node(s)`,
@@ -171,6 +178,19 @@ export function useScriptHistory() {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes.push(...deepClone(clonedNodes));
         scriptStore.activeScript.edges.push(...deepClone(clonedEdges));
+        if (clonedAffectedGroups.length > 0) {
+          if (!Array.isArray(scriptStore.activeScript.groups)) {
+            scriptStore.activeScript.groups = [];
+          }
+          clonedAffectedGroups.forEach(saved => {
+            const idx = scriptStore.activeScript.groups.findIndex(g => g.id === saved.id);
+            if (idx !== -1) {
+              scriptStore.activeScript.groups[idx] = deepClone(saved);
+            } else {
+              scriptStore.activeScript.groups.push(deepClone(saved));
+            }
+          });
+        }
         scheduleSave();
         restoreSelection(nodeIds);
       },
@@ -178,8 +198,107 @@ export function useScriptHistory() {
         if (scriptStore.activeScript?.id !== targetScriptId) return;
         scriptStore.activeScript.nodes = scriptStore.activeScript.nodes.filter(n => !nodeIdSet.has(n.id));
         scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => !edgeIdSet.has(e.id));
+        if (Array.isArray(scriptStore.activeScript.groups)) {
+          scriptStore.activeScript.groups = scriptStore.activeScript.groups
+            .map(g => ({ ...g, nodeIds: g.nodeIds.filter(id => !nodeIdSet.has(id)) }))
+            .filter(g => g.nodeIds.length > 0);
+        }
         scheduleSave();
         restoreSelection([]);
+      }
+    });
+  };
+
+  const recordAddGroup = (group, removedFromOtherGroups = []) => {
+    const targetScriptId = scriptStore.activeScript?.id;
+    if (!targetScriptId || !group) return;
+    const clonedGroup = deepClone(group);
+    const memberSet = new Set(clonedGroup.nodeIds || []);
+    const clonedPrevGroups = deepClone(removedFromOtherGroups);
+
+    record({
+      type: 'ADD_GROUP',
+      description: `Add group ${clonedGroup.title || clonedGroup.id}`,
+      undo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        if (!Array.isArray(scriptStore.activeScript.groups)) {
+          scriptStore.activeScript.groups = [];
+        }
+        scriptStore.activeScript.groups = scriptStore.activeScript.groups.filter(g => g.id !== clonedGroup.id);
+        clonedPrevGroups.forEach(prev => {
+          const idx = scriptStore.activeScript.groups.findIndex(g => g.id === prev.id);
+          if (idx !== -1) {
+            scriptStore.activeScript.groups[idx] = deepClone(prev);
+          } else {
+            scriptStore.activeScript.groups.push(deepClone(prev));
+          }
+        });
+        scheduleSave();
+      },
+      redo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        if (!Array.isArray(scriptStore.activeScript.groups)) {
+          scriptStore.activeScript.groups = [];
+        }
+        scriptStore.activeScript.groups = scriptStore.activeScript.groups
+          .filter(g => g.id !== clonedGroup.id)
+          .map(g => ({ ...g, nodeIds: g.nodeIds.filter(id => !memberSet.has(id)) }))
+          .filter(g => g.nodeIds.length > 0);
+        scriptStore.activeScript.groups.push(deepClone(clonedGroup));
+        scheduleSave();
+      }
+    });
+  };
+
+  const recordUpdateGroup = (groupId, oldPatch, newPatch) => {
+    if (valuesEqual(oldPatch, newPatch)) return;
+    const targetScriptId = scriptStore.activeScript?.id;
+    if (!targetScriptId || !groupId) return;
+    const oldCloned = deepClone(oldPatch);
+    const newCloned = deepClone(newPatch);
+
+    record({
+      type: 'UPDATE_GROUP',
+      description: `Update group ${groupId}`,
+      undo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        const g = scriptStore.activeScript.groups?.find(item => item.id === groupId);
+        if (g) Object.assign(g, deepClone(oldCloned));
+        scheduleSave();
+      },
+      redo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        const g = scriptStore.activeScript.groups?.find(item => item.id === groupId);
+        if (g) Object.assign(g, deepClone(newCloned));
+        scheduleSave();
+      }
+    });
+  };
+
+  const recordRemoveGroup = (group) => {
+    const targetScriptId = scriptStore.activeScript?.id;
+    if (!targetScriptId || !group) return;
+    const clonedGroup = deepClone(group);
+
+    record({
+      type: 'REMOVE_GROUP',
+      description: `Remove group ${clonedGroup.title || clonedGroup.id}`,
+      undo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        if (!Array.isArray(scriptStore.activeScript.groups)) {
+          scriptStore.activeScript.groups = [];
+        }
+        if (!scriptStore.activeScript.groups.some(g => g.id === clonedGroup.id)) {
+          scriptStore.activeScript.groups.push(deepClone(clonedGroup));
+        }
+        scheduleSave();
+      },
+      redo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        if (Array.isArray(scriptStore.activeScript.groups)) {
+          scriptStore.activeScript.groups = scriptStore.activeScript.groups.filter(g => g.id !== clonedGroup.id);
+        }
+        scheduleSave();
       }
     });
   };
@@ -418,6 +537,9 @@ export function useScriptHistory() {
     recordMoveNodes,
     recordAddNode,
     recordRemoveNodes,
+    recordAddGroup,
+    recordUpdateGroup,
+    recordRemoveGroup,
     recordNodeDataChange,
     recordAddEdge,
     recordRemoveEdge,

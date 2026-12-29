@@ -6,6 +6,13 @@ export {
   validatePayloadShape
 } from '@nodes/graph/composables/useGraphEditor.js'
 export { useNodeMenu } from '@nodes/graph/composables/useNodeMenu.js'
+export {
+  computeGroupBounds,
+  computeCollapsedCardBounds,
+  summarizeGroupTriggers,
+  findGroupForNode,
+  estimateNodeHeight
+} from '@nodes/graph/composables/useGroupFrames.js'
 
 export { default as GraphNode } from '@nodes/graph/layouts/GraphNode.vue'
 export { default as GraphPanel } from '@nodes/graph/layouts/GraphPanel.vue'

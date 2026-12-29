@@ -6,7 +6,8 @@ import {
   scriptSchema, 
   createScriptNode, 
   createScriptEdge,
-  createScriptPort 
+  createScriptPort,
+  createScriptGroup 
 } from '@scripts/scripts.js';
 import { useNodeBlueprint } from '@nodes/nodes.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
@@ -306,7 +307,13 @@ export const useScriptStore = defineStore('script', {
 
     setActiveScript(scriptData) {
       this.flushActiveScriptSave();
-      this.activeScript = clonePlain(scriptData);
+      const cloned = clonePlain(scriptData);
+      if (cloned) {
+        cloned.groups = Array.isArray(cloned.groups)
+          ? cloned.groups.map(createScriptGroup)
+          : [];
+      }
+      this.activeScript = cloned;
       this.selectedNodeId = null; 
       this.selectedNodeIds = [];
       this.selectedEdgeId = null;
@@ -434,11 +441,89 @@ export const useScriptStore = defineStore('script', {
       this.activeScript.edges = this.activeScript.edges.filter(edge => 
         !idSet.has(edge.source) && !idSet.has(edge.target)
       );
+      if (Array.isArray(this.activeScript.groups)) {
+        this.activeScript.groups = this.activeScript.groups
+          .map(g => ({ ...g, nodeIds: g.nodeIds.filter(id => !idSet.has(id)) }))
+          .filter(g => g.nodeIds.length > 0);
+      }
       this.selectedNodeIds = this.selectedNodeIds.filter(id => !idSet.has(id));
       if (idSet.has(this.selectedNodeId)) {
         this.selectedNodeId = null;
       }
       this.saveActiveScript();
+    },
+
+    // Creates a flat visual group frame; enforces single-group ownership per node
+    createGroupInActive(nodeIds, title = 'Group', options = {}) {
+      if (!this.activeScript) return null;
+      const existingIds = new Set(this.activeScript.nodes.map(n => n.id));
+      const uniqueIds = [...new Set((Array.isArray(nodeIds) ? nodeIds : []).filter(id => existingIds.has(id)))];
+      if (uniqueIds.length < 2) return null;
+
+      const idSet = new Set(uniqueIds);
+      const currentGroups = Array.isArray(this.activeScript.groups) ? this.activeScript.groups : [];
+      this.activeScript.groups = currentGroups
+        .map(g => ({ ...g, nodeIds: g.nodeIds.filter(id => !idSet.has(id)) }))
+        .filter(g => g.nodeIds.length > 0);
+
+      const newGroup = createScriptGroup({
+        title,
+        color: options.color,
+        nodeIds: uniqueIds,
+        collapsed: options.collapsed
+      });
+      this.activeScript.groups.push(newGroup);
+      this.saveActiveScript();
+      return newGroup;
+    },
+
+    updateGroupInActive(groupId, patch = {}) {
+      if (!this.activeScript || !Array.isArray(this.activeScript.groups)) return null;
+      const group = this.activeScript.groups.find(g => g.id === groupId);
+      if (!group) return null;
+
+      if (patch.title !== undefined) {
+        const cleanTitle = String(patch.title).trim();
+        if (cleanTitle) group.title = cleanTitle;
+      }
+      if (patch.color !== undefined && typeof patch.color === 'string') {
+        group.color = patch.color;
+      }
+      if (patch.collapsed !== undefined) {
+        group.collapsed = Boolean(patch.collapsed);
+      }
+
+      this.saveActiveScript();
+      return group;
+    },
+
+    deleteGroupInActive(groupId) {
+      if (!this.activeScript || !Array.isArray(this.activeScript.groups)) return false;
+      const prevLen = this.activeScript.groups.length;
+      this.activeScript.groups = this.activeScript.groups.filter(g => g.id !== groupId);
+      if (this.activeScript.groups.length === prevLen) return false;
+      this.saveActiveScript();
+      return true;
+    },
+
+    ungroupNodeIdsInActive(nodeIds) {
+      if (!this.activeScript || !Array.isArray(this.activeScript.groups)) return false;
+      const ids = Array.isArray(nodeIds) ? nodeIds : [nodeIds];
+      const idSet = new Set(ids.filter(Boolean));
+      if (idSet.size === 0) return false;
+
+      let changed = false;
+      this.activeScript.groups = this.activeScript.groups
+        .map(g => {
+          const filtered = g.nodeIds.filter(id => !idSet.has(id));
+          if (filtered.length !== g.nodeIds.length) changed = true;
+          return { ...g, nodeIds: filtered };
+        })
+        .filter(g => g.nodeIds.length > 0);
+
+      if (!changed) return false;
+      this.saveActiveScript();
+      return true;
     },
 
     // Adds a dynamic input or output pin to a node
@@ -622,7 +707,8 @@ export const useScriptStore = defineStore('script', {
       this.updateScriptInList(cleanScript.id, {
         nodes: cleanScript.nodes,
         edges: cleanScript.edges,
-        localVariables: cleanScript.localVariables
+        localVariables: cleanScript.localVariables,
+        groups: Array.isArray(cleanScript.groups) ? cleanScript.groups : []
       });
 
       projectStore.markAsDirty();

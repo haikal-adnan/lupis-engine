@@ -527,6 +527,31 @@ export function useGraphEditor() {
     interaction.initialNodePositions = initialPositions
   }
 
+  // Selects and drags all existing member nodes of a visual group frame
+  const startDragGroupHeader = (e, group) => {
+    if (e.button !== 0 || !group) return
+    e.preventDefault()
+    if (e.stopPropagation) e.stopPropagation()
+
+    const map = nodeMap.value
+    const memberIds = (Array.isArray(group.nodeIds) ? group.nodeIds : []).filter(id => map.has(id))
+    if (memberIds.length === 0) return
+
+    store.setSelectedNodes(memberIds)
+
+    interaction.mode = 'drag'
+    interaction.activeId = group.id
+    interaction.startMouse = getClientPos(e)
+    interaction.dragDelta = { x: 0, y: 0 }
+
+    const initialPositions = {}
+    memberIds.forEach((id) => {
+      const n = map.get(id)
+      if (n) initialPositions[id] = { x: n.position.x, y: n.position.y }
+    })
+    interaction.initialNodePositions = initialPositions
+  }
+
   // Handles background mouse down to initiate panning or marquee selection
   const onCanvasMouseDown = (e, options = {}) => {
     if (e.button === 0) {
@@ -1081,6 +1106,7 @@ export function useGraphEditor() {
     handleWheel,
     startPan,
     startDragNode,
+    startDragGroupHeader,
     startConnect,
     startMoveEdge,
     setLocalCamera,
@@ -1099,6 +1125,7 @@ export function useGraphEditor() {
     onDrop,
     store,
     getEdgeData,
+    getPortPos,
     getPathD,
     isRelated,
     GRID_SIZE,
