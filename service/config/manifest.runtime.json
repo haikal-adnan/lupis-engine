@@ -88,14 +88,6 @@
     "System/TilemapSystem/index.js",
     "System/TransitionSystem.js",
 
-    "Toolkit/ToolkitContextHandler.js",
-    "Toolkit/AI/AIHelper.js",
-    "Toolkit/Collectable/CollectableHelper.js",
-    "Toolkit/Combat/CombatHelper.js",
-    "Toolkit/Dialogue/DialogueRunnerHelper.js",
-    "Toolkit/Platformer/PlatformerHelper.js",
-    "Toolkit/TopDown/TopDownHelper.js",
-
     "Util/ApplyResizeToEntity.js",
     "Util/calculateQuadVertices.js",
     "Util/Camera.js",

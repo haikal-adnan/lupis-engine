@@ -21,7 +21,8 @@ export const BlueprintPhysics = {
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
           { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
           { id: 'velocityX', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
-          { id: 'velocityY', dataType: 'number', color: '#64B5F6', defaultValue: 0 }
+          { id: 'velocityY', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'oneWayTag', dataType: 'string', color: '#F48FB1', defaultValue: '' }
         ],
         outputs: [
           { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
@@ -36,12 +37,19 @@ export const BlueprintPhysics = {
           values: {
             targetEntity: 'self',
             velocityX: 0,
-            velocityY: 0
+            velocityY: 0,
+            oneWayTag: ''
           },
           code: 
 `const targetId = inputs.targetEntity || 'self';
 const entity = context.assert.exists(context.entity.get(targetId));
 const phys = entity.components && entity.components.Physics;
+
+const oneWayTag = typeof inputs.oneWayTag === 'string' ? inputs.oneWayTag.trim() : '';
+if (oneWayTag !== '') {
+  entity._oneWayTag = oneWayTag;
+  if (phys) phys._oneWayTag = oneWayTag;
+}
 
 if (phys && phys.isFrozen) {
   outputs.execOut = true;
@@ -244,7 +252,6 @@ return;`
             { value: 'velocityY', label: 'Velocity Y', type: 'number', color: '#64B5F6' },
             { value: 'isGrounded', label: 'Is Grounded', type: 'boolean', color: '#E57373' },
             { value: 'movementState', label: 'Movement State', type: 'string', color: '#F48FB1' },
-            { value: 'facingDirection', label: 'Facing Direction', type: 'string', color: '#F48FB1' },
             { value: 'mass', label: 'Mass', type: 'number', color: '#64B5F6' },
             { value: 'gravityScale', label: 'Gravity Scale', type: 'number', color: '#64B5F6' },
             { value: 'drag', label: 'Drag', type: 'number', color: '#64B5F6' },
@@ -260,7 +267,6 @@ outputs.velocityX = phys.velocityX;
 outputs.velocityY = phys.velocityY;
 outputs.isGrounded = phys.isGrounded;
 outputs.movementState = phys.movementState;
-outputs.facingDirection = phys.facingDirection;
 outputs.mass = phys.mass;
 outputs.gravityScale = phys.gravityScale;
 outputs.drag = phys.drag;
@@ -327,178 +333,6 @@ if ('isFrozen' in inputs && inputs.isFrozen !== '') {
 }
 
 outputs.execOut = true;
-return;`
-        }
-      }
-    },
-{
-      type: 'setFaceDirection',
-      label: 'Set Face Direction',
-      description: 'Sets entity horizontal or vertical facing direction based on 2D axis movement.',
-      dynamicMode: 'none',
-      defaultData: {
-        settings: {
-          headerTitle: 'Set Face Direction',
-          headerColor: '#2E7D32',
-          category: 'Physics & Collision'
-        },
-        inputs: [
-          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
-          { id: 'axisX', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
-          { id: 'axisY', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
-          { id: 'mode', dataType: 'string', color: '#F48FB1', defaultValue: 'horizontal' }
-        ],
-        outputs: [
-          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
-        ],
-        data: {
-          values: {
-            targetEntity: 'self',
-            axisX: 0,
-            axisY: 0,
-            mode: 'horizontal'
-          },
-          options: {
-            mode: [
-              { label: 'Horizontal Only', value: 'horizontal' },
-              { label: 'Vertical Only', value: 'vertical' },
-              { label: '4-Direction (Top/Side)', value: '4-way' },
-              { label: '8-Direction (Diagonal)', value: '8-way' }
-            ]
-          },
-          code: 
-`const targetId = inputs.targetEntity;
-const target = context.assert.exists(context.entity.get(targetId));
-const phys = context.assert.hasComponent(target, 'Physics');
-const axisX = inputs.axisX;
-const axisY = inputs.axisY;
-const mode = inputs.mode;
-
-phys.customFacing = true;
-
-if (mode === 'horizontal') {
-  if (axisX > 0) phys.facingDirection = 'right';
-  else if (axisX < 0) phys.facingDirection = 'left';
-} else if (mode === 'vertical') {
-  if (axisY > 0) phys.facingDirection = 'down';
-  else if (axisY < 0) phys.facingDirection = 'up';
-} else if (mode === '4-way') {
-  if (Math.abs(axisX) > Math.abs(axisY)) {
-    phys.facingDirection = axisX > 0 ? 'right' : 'left';
-  } else if (Math.abs(axisY) > 0) {
-    phys.facingDirection = axisY > 0 ? 'down' : 'up';
-  }
-} else if (mode === '8-way') {
-  if (axisX > 0 && axisY < 0) phys.facingDirection = 'up-right';
-  else if (axisX > 0 && axisY > 0) phys.facingDirection = 'down-right';
-  else if (axisX < 0 && axisY < 0) phys.facingDirection = 'up-left';
-  else if (axisX < 0 && axisY > 0) phys.facingDirection = 'down-left';
-  else if (axisX > 0) phys.facingDirection = 'right';
-  else if (axisX < 0) phys.facingDirection = 'left';
-  else if (axisY < 0) phys.facingDirection = 'up';
-  else if (axisY > 0) phys.facingDirection = 'down';
-}
-
-outputs.execOut = true;
-return;`
-        }
-      }
-    }
-,
-    {
-      type: 'applyKnockback',
-      label: 'Apply Knockback',
-      description: 'Applies an impulse knockback force to an entity with configurable friction decay.',
-      dynamicMode: 'none',
-      defaultData: {
-        settings: {
-          headerTitle: 'Apply Knockback',
-          headerColor: '#EF5350',
-          category: 'Physics & Collision'
-        },
-        inputs: [
-          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
-          { id: 'forceX', dataType: 'number', color: '#64B5F6', defaultValue: 200 },
-          { id: 'forceY', dataType: 'number', color: '#64B5F6', defaultValue: -100 },
-          { id: 'duration', dataType: 'number', color: '#64B5F6', defaultValue: 0.3 },
-          { id: 'friction', dataType: 'number', color: '#64B5F6', defaultValue: 0.9 }
-        ],
-        outputs: [
-          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'onFinished', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'isKnocked', dataType: 'boolean', color: '#81C784' }
-        ],
-        data: {
-          values: {
-            targetEntity: 'self',
-            forceX: 200,
-            forceY: -100,
-            duration: 0.3,
-            friction: 0.9
-          },
-          code:
-`const targetId = inputs.targetEntity || 'self';
-const entity = context.assert.exists(context.entity.get(targetId));
-const phys = entity.components && entity.components.Physics;
-
-const forceX = Number(inputs.forceX) || 0;
-const forceY = Number(inputs.forceY) || 0;
-const rawDuration = Number(inputs.duration);
-const duration = isNaN(rawDuration) ? 0.3 : Math.max(0, rawDuration);
-const friction = Number(inputs.friction) || 0.9;
-
-if (phys) {
-  phys.velocityX = forceX;
-  phys.velocityY = forceY;
-  phys._knockbackActive = true;
-  phys._skipDragX = true;
-  phys._skipDragY = true;
-}
-
-outputs.isKnocked = true;
-outputs.execOut = true;
-
-if (duration <= 0) {
-  outputs.isKnocked = false;
-  outputs.onFinished = true;
-  if (typeof context.triggerFlow === 'function') context.triggerFlow('onFinished');
-  return;
-}
-
-context.state.knockbackRemaining = duration;
-context.state.knockbackVx = forceX;
-context.state.knockbackVy = forceY;
-context.state.isKnocked = true;
-
-if (typeof context.onTick === 'function') {
-  context.onTick((dt) => {
-    if (!context.state.isKnocked) return;
-    const deltaSec = typeof dt === 'number' ? dt : Number(context.dt || (1 / 60));
-    const decay = Math.pow(Math.max(0, Math.min(1, friction)), deltaSec * 60);
-    context.state.knockbackRemaining -= deltaSec;
-    context.state.knockbackVx *= decay;
-    context.state.knockbackVy *= decay;
-
-    if (phys) {
-      phys.velocityX = context.state.knockbackVx;
-      phys.velocityY = context.state.knockbackVy;
-      phys._skipDragX = true;
-      phys._skipDragY = true;
-    }
-
-    if (context.state.knockbackRemaining <= 0) {
-      context.state.isKnocked = false;
-      if (phys) {
-        phys._knockbackActive = false;
-      }
-      outputs.isKnocked = false;
-      outputs.onFinished = true;
-      if (typeof context.triggerFlow === 'function') context.triggerFlow('onFinished');
-    }
-  });
-}
 return;`
         }
       }
@@ -863,6 +697,131 @@ outputs.entities = entities;
 outputs.nearest = best ? best.entity : null;
 outputs.nearestId = best && best.entity ? (best.entity.scriptId || best.entity.id || '') : '';
 outputs.count = entities.length;
+return;`
+        }
+      }
+    },
+    {
+      type: 'applyImpulse',
+      label: 'Apply Impulse',
+      description: 'Adds an instantaneous velocity impulse to an entity Physics component (optionally divided by mass).',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Apply Impulse',
+          headerColor: '#2E7D32',
+          category: 'Physics & Collision'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'targetEntity', dataType: 'string', color: '#F48FB1', defaultValue: 'self' },
+          { id: 'impulseX', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'impulseY', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'useMass', dataType: 'boolean', color: '#E57373', defaultValue: false }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' }
+        ],
+        data: {
+          values: {
+            targetEntity: 'self',
+            impulseX: 0,
+            impulseY: 0,
+            useMass: false
+          },
+          code:
+`const targetId = inputs.targetEntity || 'self';
+const entity = context.assert.exists(context.entity.get(targetId));
+const phys = context.assert.hasComponent(entity, 'Physics');
+const ix = Number(inputs.impulseX) || 0;
+const iy = Number(inputs.impulseY) || 0;
+const divisor = inputs.useMass ? Math.max(0.0001, Number(phys.mass) || 1) : 1;
+
+phys.velocityX = (Number(phys.velocityX) || 0) + (ix / divisor);
+phys.velocityY = (Number(phys.velocityY) || 0) + (iy / divisor);
+
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+    {
+      type: 'overlapArea',
+      label: 'Overlap Area',
+      description: 'Queries entities overlapping a box or circle area filtered by optional tag.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Overlap Area',
+          headerColor: '#8BC34A',
+          category: 'Physics & Collision'
+        },
+        inputs: [
+          { id: 'originX', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'originY', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'shape', dataType: 'string', color: '#F48FB1', defaultValue: 'circle' },
+          { id: 'width', dataType: 'number', color: '#64B5F6', defaultValue: 64 },
+          { id: 'height', dataType: 'number', color: '#64B5F6', defaultValue: 64 },
+          { id: 'radius', dataType: 'number', color: '#64B5F6', defaultValue: 50 },
+          { id: 'tag', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'excludeEntity', dataType: 'string', color: '#F48FB1', defaultValue: '' }
+        ],
+        outputs: [
+          { id: 'entities', dataType: 'list', color: '#4DD0E1' },
+          { id: 'entityIds', dataType: 'list', color: '#4DD0E1' },
+          { id: 'count', dataType: 'number', color: '#64B5F6' },
+          { id: 'hasHit', dataType: 'boolean', color: '#81C784' }
+        ],
+        data: {
+          values: {
+            originX: 0,
+            originY: 0,
+            shape: 'circle',
+            width: 64,
+            height: 64,
+            radius: 50,
+            tag: '',
+            excludeEntity: ''
+          },
+          options: {
+            shape: [
+              { label: 'Circle', value: 'circle' },
+              { label: 'Box', value: 'box' }
+            ]
+          },
+          code:
+`const ox = Number(inputs.originX) || 0;
+const oy = Number(inputs.originY) || 0;
+const shape = String(inputs.shape || 'circle');
+const tag = inputs.tag ? String(inputs.tag).trim() : null;
+const excludeRef = inputs.excludeEntity ? String(inputs.excludeEntity).trim() : '';
+const excludeEntity = excludeRef && context.entity && typeof context.entity.get === 'function'
+  ? context.entity.get(excludeRef)
+  : null;
+const opts = excludeEntity ? { exclude: excludeEntity } : {};
+
+let entities = [];
+if (shape === 'box') {
+  const w = Math.max(0, Number(inputs.width) || 0);
+  const h = Math.max(0, Number(inputs.height) || 0);
+  if (context.collider && typeof context.collider.findInBox === 'function') {
+    entities = context.collider.findInBox(ox, oy, w, h, tag, opts) || [];
+  }
+} else {
+  const r = Math.max(0, Number(inputs.radius) || 0);
+  if (context.collider && typeof context.collider.findInRadius === 'function') {
+    const hits = context.collider.findInRadius(ox, oy, r, tag, opts) || [];
+    for (let i = 0; i < hits.length; i++) {
+      if (hits[i] && hits[i].entity) entities.push(hits[i].entity);
+    }
+  }
+}
+
+const entityIds = entities.map(e => e.scriptId || e.id || '');
+outputs.entities = entities;
+outputs.entityIds = entityIds;
+outputs.count = entities.length;
+outputs.hasHit = entities.length > 0;
 return;`
         }
       }

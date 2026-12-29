@@ -139,7 +139,6 @@ describe('SettingsTabPublish & Unified Export Architecture (Development vs Relea
     expect(classifyEngineChunk('Renderer/RendererManager.js')).toBe('lupis.renderer.js');
     expect(classifyEngineChunk('Assets/Fonts/defaultFont.js')).toBe('lupis.renderer.js');
     expect(classifyEngineChunk('Script/ScriptRunner.js')).toBe('lupis.vm.js');
-    expect(classifyEngineChunk('Toolkit/Platformer/PlatformerHelper.js')).toBe('lupis.vm.js');
   });
 
   it('generates Source Maps (.map) and readable modules in development mode vs obfuscated chunks in release mode', async () => {

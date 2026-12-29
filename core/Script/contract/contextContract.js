@@ -15,7 +15,8 @@ export const CONTEXT_NAMESPACES = Object.freeze([
   'console',
   'assert',
   'audio',
-  'toolkit',
+  'storage',
+  'shape',
   'asset',
   'global',
   'local'

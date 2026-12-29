@@ -38,36 +38,70 @@ export class UIContextHandler {
     return true;
   }
 
-  // Computes cumulative global pixel coordinates for a UI entity
+  // Computes cumulative global pixel coordinates for a UI entity matching RenderUtils anchor/pivot math
   getGlobalTransform(entity, context) {
     if (!entity) return { x: 0, y: 0 };
     const game = this.game;
-    const uiWidth = (game.world && game.world.settings && game.world.settings.ui && game.world.settings.ui.width) || 1920;
-    const uiHeight = (game.world && game.world.settings && game.world.settings.ui && game.world.settings.ui.height) || 1080;
+    const uiSettings = (game.world && game.world.settings && game.world.settings.ui) || { width: 1920, height: 1080 };
+    const activeUI = (uiSettings.scaleMode === 'expand' && game.world && game.world._uiViewport)
+      ? game.world._uiViewport
+      : uiSettings;
+    const uiWidth = activeUI.width || 1920;
+    const uiHeight = activeUI.height || 1080;
 
+    const chain = [];
     let cur = entity;
-    let gx = 0;
-    let gy = 0;
-    while (cur) {
-      const t = cur.components && (cur.components.UITransform || cur.components.Transform);
-      if (t) {
-        gx += (typeof t.x === 'number' ? t.x : 0);
-        gy += (typeof t.y === 'number' ? t.y : 0);
-      }
-      if (cur.parentId && context && context.entity && typeof context.entity.get === 'function') {
+    while (cur && chain.length < 32) {
+      chain.push(cur);
+      if (!cur.parentId) break;
+      if (context && context.entity && typeof context.entity.get === 'function') {
         cur = context.entity.get(cur.parentId);
-      } else if (cur.parentId && game.world && game.world.entities) {
+      } else if (game.world && game.world.entities) {
         cur = game.world.entities.find(e => e.id === cur.parentId || e.scriptId === cur.parentId) || null;
       } else {
-        if (t) {
-          const aX = typeof t.anchorX === 'number' ? t.anchorX : 0.5;
-          const aY = typeof t.anchorY === 'number' ? t.anchorY : 0.5;
-          gx += (uiWidth * aX);
-          gy += (uiHeight * aY);
-        }
-        break;
+        cur = null;
       }
     }
+
+    let gx = 0;
+    let gy = 0;
+    let prevW = uiWidth;
+    let prevH = uiHeight;
+    let prevPivotX = 0;
+    let prevPivotY = 0;
+
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const node = chain[i];
+      const t = node.components && (node.components.UITransform || node.components.Transform);
+      if (!t) continue;
+
+      const isUI = Boolean(node.components && node.components.UITransform);
+      const lx = typeof t.x === 'number' ? t.x : 0;
+      const ly = typeof t.y === 'number' ? t.y : 0;
+      const w = typeof t.width === 'number' ? t.width : 0;
+      const h = typeof t.height === 'number' ? t.height : 0;
+      const pX = typeof t.pivotX === 'number' ? t.pivotX : 0.5;
+      const pY = typeof t.pivotY === 'number' ? t.pivotY : 0.5;
+      const aX = typeof t.anchorX === 'number' ? t.anchorX : 0.5;
+      const aY = typeof t.anchorY === 'number' ? t.anchorY : 0.5;
+
+      if (i === chain.length - 1) {
+        gx = isUI ? (uiWidth * aX) + lx : lx;
+        gy = isUI ? (uiHeight * aY) + ly : ly;
+      } else if (isUI) {
+        gx += prevW * (aX - prevPivotX) + w * (pX - aX) + lx;
+        gy += prevH * (aY - prevPivotY) + h * (pY - aY) + ly;
+      } else {
+        gx += lx;
+        gy += ly;
+      }
+
+      prevW = w;
+      prevH = h;
+      prevPivotX = pX;
+      prevPivotY = pY;
+    }
+
     return { x: gx, y: gy };
   }
 
@@ -1650,7 +1684,7 @@ export class UIContextHandler {
       if (ent.components.Audio && ['audiotype', 'volume', 'ismute', 'pitch', 'loop', 'autoplay', 'spatial', 'fadein', 'fadeout', 'refdistance', 'maxdistance'].includes(p)) {
         return 'Audio';
       }
-      if (ent.components.Physics && ['motionmode', 'gravityscale', 'isfrozen', 'drag', 'velocityx', 'velocityy', 'isgrounded', 'movementstate', 'facingdirection', 'aligntoslope', 'mass'].includes(p)) {
+      if (ent.components.Physics && ['motionmode', 'gravityscale', 'isfrozen', 'drag', 'velocityx', 'velocityy', 'isgrounded', 'movementstate', 'aligntoslope', 'mass'].includes(p)) {
         return 'Physics';
       }
       if (ent.components.SpriteAnimator && ['currentclip', 'clip', 'isplaying'].includes(p)) {
@@ -1921,7 +1955,6 @@ export class UIContextHandler {
           else if (prop === 'velocityY') comp.velocityY = Number(val);
           else if (prop === 'isGrounded') comp.isGrounded = Boolean(val);
           else if (prop === 'movementState') comp.movementState = String(val);
-          else if (prop === 'facingDirection') comp.facingDirection = String(val);
           else if (prop === 'alignToSlope') comp.alignToSlope = Boolean(val);
           else if (prop === 'slopeAdaptSpeed') comp.slopeAdaptSpeed = Number(val);
           else if (prop === 'maxSlopeAngle') comp.maxSlopeAngle = Number(val);
@@ -1986,6 +2019,363 @@ export class UIContextHandler {
     };
   }
 
+  // Processes a multi-touch virtual analog joystick controlling base/knob UITransform
+  processVirtualAnalog(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
+    const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
+    const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
+    const context = isDirect ? inputsOrContext : contextMaybe;
+    const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
+    const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
+
+    const baseName = typeof inputs.baseEntity === 'string' ? inputs.baseEntity.trim() : '';
+    const knobName = typeof inputs.knobEntity === 'string' ? inputs.knobEntity.trim() : '';
+
+    const resolveEntity = (name) => {
+      if (!name || !context?.entity || typeof context.entity.get !== 'function') return null;
+      return context.entity.get(name) || null;
+    };
+
+    const baseEnt = resolveEntity(baseName);
+    const knobEnt = resolveEntity(knobName);
+
+    if (!baseEnt || !knobEnt) {
+      if (context?.console?.warn) {
+        if (!baseEnt && baseName) context.console.warn('[VirtualAnalog] Base entity not found: ' + baseName);
+        if (!knobEnt && knobName) context.console.warn('[VirtualAnalog] Knob entity not found: ' + knobName);
+      }
+      outputs.execOut = true;
+      return {
+        execOut: true,
+        onStart: false,
+        onChange: false,
+        onEnd: false,
+        axisX: 0,
+        axisY: 0,
+        magnitude: 0,
+        angle: 0,
+        isActive: false
+      };
+    }
+
+    const tBase = baseEnt.components && (baseEnt.components.UITransform || baseEnt.components.Transform);
+    const tKnob = knobEnt.components && (knobEnt.components.UITransform || knobEnt.components.Transform);
+    if (!tBase || !tKnob) {
+      outputs.execOut = true;
+      return {
+        execOut: true,
+        onStart: false,
+        onChange: false,
+        onEnd: false,
+        axisX: 0,
+        axisY: 0,
+        magnitude: 0,
+        angle: 0,
+        isActive: false
+      };
+    }
+
+    const defaultRadius = Math.min(tBase.width || 0, tBase.height || 0) * 0.5 || 80;
+    const rawRadius = Number(inputs.maxRadius);
+    const maxRadius = (Number.isFinite(rawRadius) && rawRadius > 0) ? rawRadius : defaultRadius;
+    const rawDeadZone = Number(inputs.deadZone);
+    const deadZone = Number.isFinite(rawDeadZone) ? Math.max(0, Math.min(0.99, rawDeadZone)) : 0.15;
+    const mode = inputs.mode === 'floating' ? 'floating' : 'fixed';
+    const isInteractive = inputs.isInteractive !== false;
+
+    state.config = { maxRadius, deadZone, mode, isInteractive };
+
+    const getEntityCenter = (entity, t) => {
+      const gt = this.getGlobalTransform(entity, context);
+      const w = t.width || 0;
+      const h = t.height || 0;
+      const px = typeof t.pivotX === 'number' ? t.pivotX : 0.5;
+      const py = typeof t.pivotY === 'number' ? t.pivotY : 0.5;
+      return {
+        x: gt.x + (0.5 - px) * w,
+        y: gt.y + (0.5 - py) * h
+      };
+    };
+
+    const toUICoords = (px, py) => {
+      const game = this.game || context?.game;
+      const input = (context && context.input) || (game && game.input);
+      const canvas = game?.renderer?.canvas || game?.renderer?.gl?.canvas || input?.mouse?.canvas;
+      const canvasW = canvas?.width || 1920;
+      const canvasH = canvas?.height || 1080;
+      const uiSettings = game?.world?.settings?.ui || { width: 1920, height: 1080 };
+      const activeUI = (uiSettings.scaleMode === 'expand' && game?.world?._uiViewport)
+        ? game.world._uiViewport
+        : uiSettings;
+      const uiW = activeUI.width || 1920;
+      const uiH = activeUI.height || 1080;
+      return {
+        x: canvasW === uiW ? px : (px / canvasW) * uiW,
+        y: canvasH === uiH ? py : (py / canvasH) * uiH
+      };
+    };
+
+    if (!state.isInitialized || state.baseId !== baseEnt.id || state.knobId !== knobEnt.id) {
+      if (state.pointerId !== null && state.pointerId !== 'mouse') {
+        const prevInput = (context && context.input) || (this.game && this.game.input);
+        if (prevInput && typeof prevInput.releaseTouch === 'function') {
+          prevInput.releaseTouch(state.pointerId, state.ownerKey);
+        }
+      }
+      state.isInitialized = true;
+      state.baseId = baseEnt.id;
+      state.knobId = knobEnt.id;
+      state.ownerKey = `virtualAnalog:${context?.node?.id || baseEnt.id}:${knobEnt.id}:${Math.random().toString(36).slice(2, 8)}`;
+      state.pointerId = null;
+      state.isActive = false;
+      state.floatingActive = false;
+      state.axisX = 0;
+      state.axisY = 0;
+      state.magnitude = 0;
+      state.angle = 0;
+      state.mouseWasDown = false;
+      state.isChild = Boolean(
+        knobEnt.parentId &&
+        (knobEnt.parentId === baseEnt.id || knobEnt.parentId === baseEnt.scriptId)
+      );
+      state.baseHomeX = typeof tBase.x === 'number' ? tBase.x : 0;
+      state.baseHomeY = typeof tBase.y === 'number' ? tBase.y : 0;
+      state.knobHomeX = typeof tKnob.x === 'number' ? tKnob.x : 0;
+      state.knobHomeY = typeof tKnob.y === 'number' ? tKnob.y : 0;
+      const initCenter = getEntityCenter(baseEnt, tBase);
+      state.homeCenterX = initCenter.x;
+      state.homeCenterY = initCenter.y;
+      state.activeCenterX = initCenter.x;
+      state.activeCenterY = initCenter.y;
+    }
+
+    const self = this;
+
+    const resetVisual = () => {
+      if (state.floatingActive) {
+        tBase.x = state.baseHomeX;
+        tBase.y = state.baseHomeY;
+        state.floatingActive = false;
+      }
+      tKnob.x = state.knobHomeX;
+      tKnob.y = state.knobHomeY;
+      state.activeCenterX = state.homeCenterX;
+      state.activeCenterY = state.homeCenterY;
+    };
+
+    const setOutputValues = (axisX, axisY, magnitude, angle, isActive, onStart, onChange, onEnd) => {
+      outputs.axisX = axisX;
+      outputs.axisY = axisY;
+      outputs.magnitude = magnitude;
+      outputs.angle = angle;
+      outputs.isActive = isActive;
+      outputs.onStart = onStart;
+      outputs.onChange = onChange;
+      outputs.onEnd = onEnd;
+    };
+
+    const releasePointer = (input) => {
+      const prevId = state.pointerId;
+      if (prevId !== null && prevId !== 'mouse' && input && typeof input.releaseTouch === 'function') {
+        input.releaseTouch(prevId, state.ownerKey);
+      }
+      const wasActive = state.isActive;
+      state.pointerId = null;
+      state.isActive = false;
+      state.axisX = 0;
+      state.axisY = 0;
+      state.magnitude = 0;
+      state.angle = 0;
+      resetVisual();
+      setOutputValues(0, 0, 0, 0, false, false, false, wasActive);
+      if (wasActive && typeof context?.triggerFlow === 'function') {
+        context.triggerFlow('onEnd');
+      }
+    };
+
+    const processInput = () => {
+      const cfg = state.config;
+      const input = (context && context.input) || (self.game && self.game.input);
+      let onStart = false;
+      let onChange = false;
+      let onEnd = false;
+
+      if (!cfg.isInteractive || !self.isEntityInteractable(baseEnt, context)) {
+        if (state.pointerId !== null || state.isActive) {
+          releasePointer(input);
+        } else {
+          setOutputValues(0, 0, 0, 0, false, false, false, false);
+        }
+        return;
+      }
+
+      if (!input) {
+        setOutputValues(state.axisX, state.axisY, state.magnitude, state.angle, state.isActive, false, false, false);
+        return;
+      }
+
+      const touches = typeof input.getTouches === 'function' ? input.getTouches(baseEnt) : [];
+      const mouse = typeof input.getMouse === 'function' ? input.getMouse(baseEnt) : input.mouse;
+      const mouseIsDown = Boolean(mouse && typeof mouse.isDown === 'function' && (mouse.isDown(0) || mouse.isDown('left')));
+      const mouseIsPressed = Boolean(mouse && typeof mouse.isPressed === 'function' && (mouse.isPressed(0) || mouse.isPressed('left')));
+      const mouseJustPressed = mouseIsPressed || (mouseIsDown && !state.mouseWasDown);
+      state.mouseWasDown = mouseIsDown;
+
+      let activePoint = null;
+
+      if (state.pointerId !== null) {
+        if (state.pointerId === 'mouse') {
+          if (mouseIsDown && mouse) {
+            activePoint = toUICoords(mouse.x, mouse.y);
+          } else {
+            releasePointer(input);
+            return;
+          }
+        } else {
+          const found = touches.find(t => t.id === state.pointerId);
+          if (found) {
+            activePoint = toUICoords(found.x, found.y);
+          } else {
+            releasePointer(input);
+            return;
+          }
+        }
+      } else {
+        const hitBase = (uiPt) => {
+          const center = getEntityCenter(baseEnt, tBase);
+          if (cfg.mode === 'floating') {
+            const halfW = (tBase.width || cfg.maxRadius * 2) * 0.5;
+            const halfH = (tBase.height || cfg.maxRadius * 2) * 0.5;
+            return Math.abs(uiPt.x - center.x) <= halfW && Math.abs(uiPt.y - center.y) <= halfH;
+          }
+          return Math.hypot(uiPt.x - center.x, uiPt.y - center.y) <= cfg.maxRadius;
+        };
+
+        for (let i = 0; i < touches.length; i++) {
+          const t = touches[i];
+          const claimed = typeof input.isTouchClaimed === 'function'
+            ? input.isTouchClaimed(t.id, state.ownerKey)
+            : false;
+          if (claimed) continue;
+
+          const uiPt = toUICoords(t.x, t.y);
+          if (hitBase(uiPt)) {
+            const ok = typeof input.claimTouch === 'function'
+              ? input.claimTouch(t.id, state.ownerKey)
+              : true;
+            if (ok) {
+              state.pointerId = t.id;
+              activePoint = uiPt;
+              break;
+            }
+          }
+        }
+
+        if (state.pointerId === null && touches.length === 0 && mouse && mouseJustPressed) {
+          const uiPt = toUICoords(mouse.x, mouse.y);
+          if (hitBase(uiPt)) {
+            state.pointerId = 'mouse';
+            activePoint = uiPt;
+          }
+        }
+
+        if (state.pointerId !== null && activePoint) {
+          state.isActive = true;
+          onStart = true;
+          const prevCenter = getEntityCenter(baseEnt, tBase);
+          state.homeCenterX = prevCenter.x - ((typeof tBase.x === 'number' ? tBase.x : 0) - state.baseHomeX);
+          state.homeCenterY = prevCenter.y - ((typeof tBase.y === 'number' ? tBase.y : 0) - state.baseHomeY);
+
+          if (cfg.mode === 'floating') {
+            tBase.x = state.baseHomeX + (activePoint.x - state.homeCenterX);
+            tBase.y = state.baseHomeY + (activePoint.y - state.homeCenterY);
+            state.activeCenterX = activePoint.x;
+            state.activeCenterY = activePoint.y;
+            state.floatingActive = true;
+          } else {
+            state.activeCenterX = prevCenter.x;
+            state.activeCenterY = prevCenter.y;
+          }
+        }
+      }
+
+      if (!state.isActive || !activePoint) {
+        setOutputValues(0, 0, 0, 0, false, false, false, false);
+        return;
+      }
+
+      const dx = activePoint.x - state.activeCenterX;
+      const dy = activePoint.y - state.activeCenterY;
+      const dist = Math.hypot(dx, dy);
+      const clampedDist = Math.min(dist, cfg.maxRadius);
+      const nx = dist > 0 ? dx / dist : 0;
+      const ny = dist > 0 ? dy / dist : 0;
+
+      const offsetX = nx * clampedDist;
+      const offsetY = ny * clampedDist;
+      if (state.isChild) {
+        tKnob.x = state.knobHomeX + offsetX;
+        tKnob.y = state.knobHomeY + offsetY;
+      } else {
+        tKnob.x = state.knobHomeX + (state.activeCenterX - state.homeCenterX) + offsetX;
+        tKnob.y = state.knobHomeY + (state.activeCenterY - state.homeCenterY) + offsetY;
+      }
+
+      const rawMag = cfg.maxRadius > 0 ? (clampedDist / cfg.maxRadius) : 0;
+      let nextX = 0;
+      let nextY = 0;
+      let nextMag = 0;
+      let nextAngle = 0;
+
+      if (rawMag > cfg.deadZone) {
+        const scaledMag = (rawMag - cfg.deadZone) / (1 - cfg.deadZone);
+        nextX = Number((nx * scaledMag).toFixed(4));
+        nextY = Number((ny * scaledMag).toFixed(4));
+        nextMag = Number(Math.min(1, scaledMag).toFixed(4));
+        nextAngle = Number(Math.atan2(ny, nx).toFixed(4));
+      }
+
+      if (nextX !== state.axisX || nextY !== state.axisY || nextMag !== state.magnitude) {
+        onChange = true;
+      }
+
+      state.axisX = nextX;
+      state.axisY = nextY;
+      state.magnitude = nextMag;
+      state.angle = nextAngle;
+
+      setOutputValues(nextX, nextY, nextMag, nextAngle, true, onStart, onChange, onEnd);
+
+      if (typeof context?.triggerFlow === 'function') {
+        if (onStart) context.triggerFlow('onStart');
+        if (onChange) context.triggerFlow('onChange');
+      }
+    };
+
+    processInput();
+
+    if (!state.hasTickListener && typeof context?.onTick === 'function') {
+      state.hasTickListener = true;
+      context.onTick(() => {
+        processInput();
+      });
+    }
+
+    outputs.execOut = true;
+    const result = {
+      execOut: true,
+      onStart: Boolean(outputs.onStart),
+      onChange: Boolean(outputs.onChange),
+      onEnd: Boolean(outputs.onEnd),
+      axisX: state.axisX,
+      axisY: state.axisY,
+      magnitude: state.magnitude,
+      angle: state.angle,
+      isActive: state.isActive
+    };
+    Object.assign(outputs, result);
+    return result;
+  }
+
   createFacade(contextParams) {
     const game = this.game;
     const getCtx = (ctx) => ctx || contextParams.context;
@@ -2019,7 +2409,8 @@ export class UIContextHandler {
       processAtomicSlider: (state, inputs, outputs, ctx) => this.processAtomicSlider(state, inputs, outputs, getCtx(ctx)),
       processSwitchButton: (state, inputs, outputs, isImage, ctx) => this.processSwitchButton(state, inputs, outputs, isImage, getCtx(ctx)),
       processGridSpawner: (state, inputs, outputs, ctx) => this.processGridSpawner(state, inputs, outputs, getCtx(ctx)),
-      processPrefabBinder: (state, inputs, outputs, ctx) => this.processPrefabBinder(state, inputs, outputs, getCtx(ctx))
+      processPrefabBinder: (state, inputs, outputs, ctx) => this.processPrefabBinder(state, inputs, outputs, getCtx(ctx)),
+      processVirtualAnalog: (state, inputs, outputs, ctx) => this.processVirtualAnalog(state, inputs, outputs, getCtx(ctx))
     };
   }
 }

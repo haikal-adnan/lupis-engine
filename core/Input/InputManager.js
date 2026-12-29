@@ -11,12 +11,56 @@ export default class InputManager {
         this.keyboard = new Keyboard(this.eventManager, this.game);
         this.mouse    = new Mouse(canvas, this.eventManager, onActivity);
         this.touch    = new Touch(canvas, this.eventManager, onActivity);
+        this.claimedTouches = new Map();
     }
 
     destroy() {
+        this.claimedTouches.clear();
         this.mouse.destroy();
         this.touch.destroy();
         this.keyboard.destroy();
+    }
+
+    getTouches(contextEntity = null) {
+        if (contextEntity) {
+            if (contextEntity.active === false || contextEntity.visible === false) {
+                return [];
+            }
+            if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'pointer')) {
+                return [];
+            }
+        }
+
+        const active = this.touch?.touches || [];
+        if (this.claimedTouches.size > 0) {
+            const activeIds = new Set(active.map(t => t.id));
+            for (const id of this.claimedTouches.keys()) {
+                if (!activeIds.has(id)) {
+                    this.claimedTouches.delete(id);
+                }
+            }
+        }
+        return active.slice();
+    }
+
+    claimTouch(id, owner) {
+        if (id === null || id === undefined || !owner) return false;
+        const currentOwner = this.claimedTouches.get(id);
+        if (currentOwner !== undefined && currentOwner !== owner) return false;
+        this.claimedTouches.set(id, owner);
+        return true;
+    }
+
+    releaseTouch(id, owner = null) {
+        if (id === null || id === undefined) return;
+        if (owner === null || owner === undefined || this.claimedTouches.get(id) === owner) {
+            this.claimedTouches.delete(id);
+        }
+    }
+
+    isTouchClaimed(id, exceptOwner = null) {
+        const owner = this.claimedTouches.get(id);
+        return owner !== undefined && owner !== exceptOwner;
     }
 
     isPointerOver(entity, useRaycast = true) {

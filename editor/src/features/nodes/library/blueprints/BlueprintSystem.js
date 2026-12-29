@@ -620,6 +620,101 @@ return;`
         }
       } 
     },
+    {
+      type: 'stringSubstring',
+      label: 'Substring',
+      description: 'Extracts a section of a string from start index up to optional end index (-1 for end).',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Substring',
+          headerColor: '#F57C00',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'value', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'start', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'end', dataType: 'number', color: '#64B5F6', defaultValue: -1 }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'string', color: '#F48FB1' }
+        ],
+        data: {
+          values: { value: '', start: 0, end: -1 },
+          code:
+`const str = String(inputs.value ?? '');
+const start = Math.max(0, Number(inputs.start) || 0);
+const rawEnd = inputs.end;
+const hasEnd = rawEnd !== undefined && rawEnd !== null && rawEnd !== '' && Number(rawEnd) >= 0;
+outputs.result = hasEnd ? str.slice(start, Number(rawEnd)) : str.slice(start);
+return;`
+        }
+      }
+    },
+    {
+      type: 'stringSplit',
+      label: 'Split String',
+      description: 'Splits a string into a list using a specified separator.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Split String',
+          headerColor: '#F57C00',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'value', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'separator', dataType: 'string', color: '#F48FB1', defaultValue: ',' }
+        ],
+        outputs: [
+          { id: 'items', dataType: 'list', color: '#4DD0E1' },
+          { id: 'count', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { value: '', separator: ',' },
+          code:
+`const str = String(inputs.value ?? '');
+const sep = inputs.separator !== undefined && inputs.separator !== null ? String(inputs.separator) : ',';
+const items = str.length === 0 ? [] : str.split(sep);
+outputs.items = items;
+outputs.count = items.length;
+return;`
+        }
+      }
+    },
+    {
+      type: 'stringContains',
+      label: 'String Contains',
+      description: 'Checks if a string contains a search substring and returns its index.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'String Contains',
+          headerColor: '#F57C00',
+          category: 'Audio & System'
+        },
+        inputs: [
+          { id: 'value', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'search', dataType: 'string', color: '#F48FB1', defaultValue: '' },
+          { id: 'caseSensitive', dataType: 'boolean', color: '#E57373', defaultValue: false }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'boolean', color: '#E57373' },
+          { id: 'index', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { value: '', search: '', caseSensitive: false },
+          code:
+`const str = String(inputs.value ?? '');
+const search = String(inputs.search ?? '');
+const cs = Boolean(inputs.caseSensitive);
+const idx = cs ? str.indexOf(search) : str.toLowerCase().indexOf(search.toLowerCase());
+outputs.index = idx;
+outputs.result = idx !== -1;
+return;`
+        }
+      }
+    },
 { 
       type: 'convertType', 
       label: 'Convert Type', 

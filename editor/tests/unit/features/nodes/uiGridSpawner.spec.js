@@ -11,7 +11,7 @@ describe('UI Grid Spawner Blueprint & Execution Tests', () => {
   it('is registered in BlueprintUI and BlueprintHelperTool with correct metadata', () => {
     expect(gridSpawnerDef).toBeDefined();
     expect(gridSpawnerDef.label).toBe('UI Grid Spawner');
-    expect(gridSpawnerDef.defaultData.settings.category).toBe('Helper & Tool');
+    expect(gridSpawnerDef.defaultData.settings.category).toBe('UI Widgets');
     expect(gridSpawnerDef.defaultData.inputs.map(i => i.id)).toEqual([
       'execIn', 'prefabName', 'totalCount', 'columns', 'spacingX', 'spacingY', 'startX', 'startY', 'parentEntity', 'layerId', 'dataList'
     ]);

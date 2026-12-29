@@ -470,6 +470,274 @@ outputs.result = Number(res.toFixed(6));
 return;`
         }
       }
+    },
+    {
+      type: 'mathUnary',
+      label: 'Unary Math',
+      description: 'Applies a single-input math operation (abs, sign, floor, ceil, sqrt, negate).',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Unary Math',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'value', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'operation', dataType: 'string', color: '#F48FB1', defaultValue: 'abs' }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { value: 0, operation: 'abs' },
+          options: {
+            operation: [
+              { label: 'Abs', value: 'abs' },
+              { label: 'Sign', value: 'sign' },
+              { label: 'Floor', value: 'floor' },
+              { label: 'Ceil', value: 'ceil' },
+              { label: 'Sqrt', value: 'sqrt' },
+              { label: 'Negate', value: 'negate' }
+            ]
+          },
+          code:
+`const v = Number(inputs.value) || 0;
+const op = String(inputs.operation || 'abs');
+let res = v;
+if (op === 'abs') res = Math.abs(v);
+else if (op === 'sign') res = Math.sign(v);
+else if (op === 'floor') res = Math.floor(v);
+else if (op === 'ceil') res = Math.ceil(v);
+else if (op === 'sqrt') res = v >= 0 ? Math.sqrt(v) : 0;
+else if (op === 'negate') res = -v;
+outputs.result = res;
+return;`
+        }
+      }
+    },
+    {
+      type: 'mathMinMax',
+      label: 'Min / Max',
+      description: 'Returns either the smaller or larger of two numbers.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Min / Max',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'a', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'b', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'mode', dataType: 'string', color: '#F48FB1', defaultValue: 'min' }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { a: 0, b: 0, mode: 'min' },
+          options: {
+            mode: [
+              { label: 'Min', value: 'min' },
+              { label: 'Max', value: 'max' }
+            ]
+          },
+          code:
+`const a = Number(inputs.a) || 0;
+const b = Number(inputs.b) || 0;
+const mode = String(inputs.mode || 'min');
+outputs.result = mode === 'max' ? Math.max(a, b) : Math.min(a, b);
+return;`
+        }
+      }
+    },
+    {
+      type: 'mathMod',
+      label: 'Modulo (%)',
+      description: 'Computes the remainder of dividing A by B (returns 0 if B is 0).',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Modulo',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'a', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'b', dataType: 'number', color: '#64B5F6', defaultValue: 1 }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { a: 0, b: 1 },
+          code:
+`const a = Number(inputs.a) || 0;
+const b = Number(inputs.b) || 0;
+outputs.result = b !== 0 ? (a % b) : 0;
+return;`
+        }
+      }
+    },
+    {
+      type: 'mathLerp',
+      label: 'Lerp / Move Towards',
+      description: 'Interpolates between current and target using lerp or clamped step movement.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Lerp / Move Towards',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'current', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'target', dataType: 'number', color: '#64B5F6', defaultValue: 1 },
+          { id: 'amount', dataType: 'number', color: '#64B5F6', defaultValue: 0.1 },
+          { id: 'mode', dataType: 'string', color: '#F48FB1', defaultValue: 'lerp' }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { current: 0, target: 1, amount: 0.1, mode: 'lerp' },
+          options: {
+            mode: [
+              { label: 'Lerp', value: 'lerp' },
+              { label: 'Move Towards', value: 'move_towards' }
+            ]
+          },
+          code:
+`const current = Number(inputs.current) || 0;
+const target = Number(inputs.target) || 0;
+const amount = Number(inputs.amount) || 0;
+const mode = String(inputs.mode || 'lerp');
+if (mode === 'move_towards') {
+  const diff = target - current;
+  const maxStep = Math.abs(amount);
+  outputs.result = Math.abs(diff) <= maxStep ? target : current + Math.sign(diff) * maxStep;
+} else {
+  outputs.result = current + (target - current) * amount;
+}
+return;`
+        }
+      }
+    },
+    {
+      type: 'mathTrig',
+      label: 'Trigonometry',
+      description: 'Performs trigonometric operations (sin, cos, atan2, degToRad, radToDeg).',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Trigonometry',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'value', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'y', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'operation', dataType: 'string', color: '#F48FB1', defaultValue: 'sin' }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { value: 0, y: 0, operation: 'sin' },
+          options: {
+            operation: [
+              { label: 'Sin (rad)', value: 'sin' },
+              { label: 'Cos (rad)', value: 'cos' },
+              { label: 'Atan2 (y, x)', value: 'atan2' },
+              { label: 'Deg to Rad', value: 'degToRad' },
+              { label: 'Rad to Deg', value: 'radToDeg' }
+            ]
+          },
+          code:
+`const v = Number(inputs.value) || 0;
+const y = Number(inputs.y) || 0;
+const op = String(inputs.operation || 'sin');
+let res = 0;
+if (op === 'sin') res = Math.sin(v);
+else if (op === 'cos') res = Math.cos(v);
+else if (op === 'atan2') res = Math.atan2(y, v);
+else if (op === 'degToRad') res = v * (Math.PI / 180);
+else if (op === 'radToDeg') res = v * (180 / Math.PI);
+outputs.result = res;
+return;`
+        }
+      }
+    },
+    {
+      type: 'vectorNormalize',
+      label: 'Normalize Vector 2D',
+      description: 'Normalizes a 2D vector (x, y) to unit length and outputs its original length.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Normalize 2D',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'x', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'y', dataType: 'number', color: '#64B5F6', defaultValue: 0 }
+        ],
+        outputs: [
+          { id: 'x', dataType: 'number', color: '#64B5F6' },
+          { id: 'y', dataType: 'number', color: '#64B5F6' },
+          { id: 'length', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { x: 0, y: 0 },
+          code:
+`const vx = Number(inputs.x) || 0;
+const vy = Number(inputs.y) || 0;
+const len = Math.hypot(vx, vy);
+outputs.x = len > 0 ? vx / len : 0;
+outputs.y = len > 0 ? vy / len : 0;
+outputs.length = len;
+return;`
+        }
+      }
+    },
+    {
+      type: 'mathPingPong',
+      label: 'Ping Pong',
+      description: 'Oscillates a value back and forth between min and max bounds.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Ping Pong',
+          headerColor: '#00796B',
+          category: 'Math & Random'
+        },
+        inputs: [
+          { id: 'value', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'min', dataType: 'number', color: '#64B5F6', defaultValue: 0 },
+          { id: 'max', dataType: 'number', color: '#64B5F6', defaultValue: 1 }
+        ],
+        outputs: [
+          { id: 'result', dataType: 'number', color: '#64B5F6' }
+        ],
+        data: {
+          values: { value: 0, min: 0, max: 1 },
+          code:
+`const val = Number(inputs.value) || 0;
+const min = Number(inputs.min) || 0;
+const max = Number(inputs.max) || 0;
+if (max <= min) {
+  outputs.result = min;
+  return;
+}
+const range = max - min;
+const period = range * 2;
+const t = ((val - min) % period + period) % period;
+outputs.result = t <= range ? min + t : max - (t - range);
+return;`
+        }
+      }
     }
   ]
 };

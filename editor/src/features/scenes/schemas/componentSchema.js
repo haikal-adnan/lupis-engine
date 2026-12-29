@@ -111,7 +111,6 @@ export const componentSchema = {
       velocityY: Number(data.velocityY ?? 0),
       isGrounded: Boolean(data.isGrounded ?? false),
       movementState: data.movementState || 'idle',
-      facingDirection: data.facingDirection || "right",
       floorSnapLength: Number(data.floorSnapLength ?? 6),
       stepHeight: Number(data.stepHeight ?? 8),
       maxFallSpeed: Number(data.maxFallSpeed ?? 1200),

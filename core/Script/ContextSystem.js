@@ -12,7 +12,6 @@ import { SceneContextHandler } from "./Context/SceneContextHandler.js";
 import { AssetContextHandler } from "./Context/AssetContextHandler.js";
 import { UIContextHandler } from "./Context/UIContextHandler.js";
 import { LifecycleContextHandler } from "./Context/LifecycleContextHandler.js";
-import { ToolkitContextHandler } from "../Toolkit/ToolkitContextHandler.js";
 
 export { ScriptAssertionError, getScriptContextMetadata, formatNotificationMessage };
 
@@ -35,7 +34,6 @@ export default class ContextSystem {
     this.assetHandler = new AssetContextHandler(this);
     this.uiHandler = new UIContextHandler(this);
     this.lifecycleHandler = new LifecycleContextHandler(this);
-    this.toolkitHandler = new ToolkitContextHandler(this);
   }
 
   // Constructs sandboxed execution context for a specific node during a tick
@@ -94,13 +92,13 @@ export default class ContextSystem {
         checkHitbox: (attacker, hitboxIdentifier, filterTag, targetTypes) => this.game.colliderSystem?.checkHitbox(attacker, hitboxIdentifier, filterTag, targetTypes),
         getBounds: (entity) => this.game.colliderSystem?.getBounds(entity),
         findInRadius: (originX, originY, radius, filterTag, options) => this.game.colliderSystem?.findEntitiesInRadius(originX, originY, radius, filterTag, options) || [],
+        findInBox: (centerX, centerY, width, height, filterTag, options) => this.game.colliderSystem?.findEntitiesInBox(centerX, centerY, width, height, filterTag, options) || [],
         findNearestInRadius: (originX, originY, radius, filterTag, options) => this.game.colliderSystem?.findNearestInRadius(originX, originY, radius, filterTag, options) || null,
         separateByTag: (entity, filterTag, minDist, strength) => this.game.colliderSystem?.separateByTag(entity, filterTag, minDist, strength) || { x: 0, y: 0, count: 0 }
       },
 
       input: this.inputHandler.createFacade(contextParams),
       ui: this.uiHandler.createFacade(contextParams),
-      toolkit: this.toolkitHandler.createFacade(contextParams),
       notify: (message, source = 'Notification', type = 'log') => this.consoleHandler.notify(contextParams, message, source, type),
       signal: this.lifecycleHandler.createSignalFacade(contextParams),
       lifecycle: this.lifecycleHandler.createLifecycleFacade(contextParams),

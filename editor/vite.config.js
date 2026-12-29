@@ -24,7 +24,7 @@ export default defineConfig({
       'localhost',
       '127.0.0.1',
       'editor',
-      'networks-resumes-biol-recipes.trycloudflare.com'
+      '.trycloudflare.com'
     ],
     hmr: {
       overlay: true,

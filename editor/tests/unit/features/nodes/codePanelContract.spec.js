@@ -313,7 +313,7 @@ describe('CodePanel Contract & Blueprint Evaluation', () => {
       };
 
       const unexposedCode = `
-        const helper = context.toolkit.platformer;
+        const helper = context.entity.helper;
         if (helper) {
           helper.processController(context.state, inputs, outputs, context);
         }
@@ -330,7 +330,7 @@ describe('CodePanel Contract & Blueprint Evaluation', () => {
       const explicitCode = `
         const targetEntity = inputs.targetEntity;
         const speed = inputs.speed;
-        const helper = context.toolkit.platformer;
+        const helper = context.entity.helper;
         if (helper) {
           const res = helper.processController({ targetEntity, speed }, context);
           outputs.velocityX = res.velocityX;

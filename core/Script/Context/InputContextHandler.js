@@ -35,6 +35,30 @@ export class InputContextHandler {
         return this.getMouse();
       },
 
+      getTouches: (targetEntity = null) => {
+        return game.input && typeof game.input.getTouches === 'function'
+          ? game.input.getTouches(targetEntity || runner.owner)
+          : [];
+      },
+
+      claimTouch: (id, owner) => {
+        return game.input && typeof game.input.claimTouch === 'function'
+          ? game.input.claimTouch(id, owner)
+          : false;
+      },
+
+      releaseTouch: (id, owner = null) => {
+        if (game.input && typeof game.input.releaseTouch === 'function') {
+          game.input.releaseTouch(id, owner);
+        }
+      },
+
+      isTouchClaimed: (id, exceptOwner = null) => {
+        return game.input && typeof game.input.isTouchClaimed === 'function'
+          ? game.input.isTouchClaimed(id, exceptOwner)
+          : false;
+      },
+
       keyboard: {
         isDown: (key) => {
           return game.input?.keyboard ? game.input.keyboard.isDown(key, runner.owner) : false;

@@ -10,7 +10,7 @@ describe('UI Prefab Data Binder Blueprint & Execution Tests', () => {
   it('is registered in BlueprintUI and BlueprintHelperTool with correct metadata', () => {
     expect(binderDef).toBeDefined();
     expect(binderDef.label).toBe('UI Prefab Data Binder');
-    expect(binderDef.defaultData.settings.category).toBe('Helper & Tool');
+    expect(binderDef.defaultData.settings.category).toBe('UI Widgets');
     expect(binderDef.defaultData.inputs.map(i => i.id)).toEqual([
       'execIn', 'targetEntity', 'data', 'itemIndex', 'bindings'
     ]);

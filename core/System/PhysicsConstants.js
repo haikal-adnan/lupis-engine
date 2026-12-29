@@ -44,16 +44,13 @@ export const DEFAULT_DROP_PUSH_VELOCITY = 120;
 export const IS_MOVING_UP_VELOCITY = -10;
 export const IS_MOVING_UP_EPSILON = -0.01;
 
-// Movement state & combat knockback
+// Movement state thresholds
 export const INTENTIONAL_MOVE_SPEED = 10;
 export const FLOOR_REST_SPEED = 5;
 export const MOVEMENT_RUN_SPEED = 50;
 export const MOVEMENT_WALK_MAX_SPEED = 100;
 export const DOWNHILL_SNAP_SPEED = 10;
 export const GROUNDED_GRACE_DURATION = 0.12;
-export const DEFAULT_KNOCKBACK_DURATION = 0.25;
-export const DEFAULT_KNOCKBACK_NUDGE_X = 12;
-export const DEFAULT_KNOCKBACK_NUDGE_Y = -6;
 
 export const DEFAULT_MIN_FLOOR_NORMAL_Y = -Math.cos((DEFAULT_MAX_SLOPE_ANGLE * Math.PI) / 180);
 
@@ -76,11 +73,4 @@ export function getAdaptiveStepSize(boundsList) {
     }
     if (!Number.isFinite(minDim) || minDim <= 0) return DEFAULT_MAX_STEP_SIZE;
     return Math.max(MIN_STEP_SIZE, Math.min(MAX_STEP_SIZE_CAP, minDim * COLLISION_STEP_RATIO));
-}
-
-export function tickKnockback(entity, dt) {
-    const kb = entity && entity._knockback;
-    if (!kb || !(kb.duration > 0)) return false;
-    kb.duration = Math.max(0, kb.duration - dt);
-    return true;
 }

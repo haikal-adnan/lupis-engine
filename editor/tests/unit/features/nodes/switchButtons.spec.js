@@ -10,14 +10,14 @@ describe('Switch Buttons Blueprint & Execution Tests', () => {
   it('both switch nodes are registered in BlueprintHelperTool with correct metadata', () => {
     expect(shapeSwitchDef).toBeDefined();
     expect(shapeSwitchDef.label).toBe('Switch Button Shape');
-    expect(shapeSwitchDef.defaultData.settings.category).toBe('Helper & Tool');
+    expect(shapeSwitchDef.defaultData.settings.category).toBe('UI Widgets');
     expect(shapeSwitchDef.defaultData.inputs.map(i => i.id)).toContain('knobEntity');
     expect(shapeSwitchDef.defaultData.inputs.map(i => i.id)).toContain('trackEntity');
     expect(shapeSwitchDef.defaultData.outputs.map(o => o.id)).toEqual(['execOut', 'isOn', 'onOn', 'onOff']);
 
     expect(imageSwitchDef).toBeDefined();
     expect(imageSwitchDef.label).toBe('Switch Button Image');
-    expect(imageSwitchDef.defaultData.settings.category).toBe('Helper & Tool');
+    expect(imageSwitchDef.defaultData.settings.category).toBe('UI Widgets');
     expect(imageSwitchDef.defaultData.inputs.map(i => i.id)).toContain('knobOffImage');
     expect(imageSwitchDef.defaultData.inputs.map(i => i.id)).toContain('knobOnImage');
     expect(imageSwitchDef.defaultData.inputs.map(i => i.id)).toContain('trackOffImage');

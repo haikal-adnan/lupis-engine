@@ -459,6 +459,55 @@ export default class ColliderSystem {
         return best;
     }
 
+    findEntitiesInBox(centerX, centerY, width, height, targetTag = null, options = {}) {
+        const cx = Number(centerX) || 0;
+        const cy = Number(centerY) || 0;
+        const hw = Math.max(0, Number(width) || 0) * 0.5;
+        const hh = Math.max(0, Number(height) || 0) * 0.5;
+        const qMinX = cx - hw;
+        const qMaxX = cx + hw;
+        const qMinY = cy - hh;
+        const qMaxY = cy + hh;
+        const targetLower = targetTag ? String(targetTag).trim().toLowerCase() : '';
+        const excludeId = options.exclude
+            ? (typeof options.exclude === 'string' ? options.exclude : (options.exclude.id || options.exclude._id))
+            : null;
+
+        const inactiveLayers = this._getInactiveLayers();
+        const candidates = this._spatialGridValid
+            ? this.querySpatialGrid(qMinX, qMinY, qMaxX, qMaxY)
+            : (this.game?.world?.entities || []);
+
+        const results = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const other = candidates[i];
+            if (!other || other.active === false) continue;
+            const otherId = other.id || other._id;
+            if (excludeId && otherId === excludeId) continue;
+            if (other.layerId && inactiveLayers.has(other.layerId)) continue;
+            if (targetLower && !this._matchesTag(other, targetLower)) continue;
+
+            const bounds = this.getBounds(other);
+            if (bounds.length > 0) {
+                const ua = this._getBoundsUnionAABB(bounds);
+                if (ua.maxX < qMinX || ua.minX > qMaxX || ua.maxY < qMinY || ua.minY > qMaxY) {
+                    continue;
+                }
+            } else {
+                const tf = other.components && (other.components.Transform || other.components.UITransform);
+                if (!tf) continue;
+                const wt = (other.parentId && this.game?.world)
+                    ? RenderUtils.getGlobalTransform(other, this.game.world)
+                    : tf;
+                if (wt.x < qMinX || wt.x > qMaxX || wt.y < qMinY || wt.y > qMaxY) {
+                    continue;
+                }
+            }
+            results.push(other);
+        }
+        return results;
+    }
+
     separateByTag(entity, targetTag, minDist, strength = 0.5) {
         const tf = entity?.components?.Transform;
         if (!tf || entity.active === false) return { x: 0, y: 0, count: 0 };

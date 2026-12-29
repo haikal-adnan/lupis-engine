@@ -115,10 +115,6 @@ export default class PhysicsSystem {
             const isKinematic = phys.type === 'kinematic';
             const applyGravity = !isTopDown && !isKinematic && phys.gravityScale !== 0;
             const preDragVelocityX = phys.velocityX;
-            const skipDragX = Boolean(phys._skipDragX);
-            const skipDragY = Boolean(phys._skipDragY);
-            phys._skipDragX = false;
-            phys._skipDragY = false;
 
             const halfGravityDv = applyGravity
                 ? 0.5 * GLOBAL_GRAVITY * phys.gravityScale * dt
@@ -132,10 +128,8 @@ export default class PhysicsSystem {
             if (phys.drag > 0) {
                 const effectiveDrag = GLOBAL_DRAG * phys.drag;
                 const damping = Math.exp(-effectiveDrag * dt);
-                if (!skipDragX) {
-                    phys.velocityX *= damping;
-                }
-                if ((isTopDown || phys.gravityScale === 0) && !skipDragY) {
+                phys.velocityX *= damping;
+                if (isTopDown || phys.gravityScale === 0) {
                     phys.velocityY *= damping;
                 }
             }

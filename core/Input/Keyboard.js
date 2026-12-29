@@ -1,3 +1,15 @@
+import Config from "../Core/Config.js";
+
+const BLOCKED_RUNTIME_KEYS = new Set([
+    "Tab", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "PageUp", "PageDown", "Home", "End", "Backspace",
+    "Alt", "F1", "F3", "F5", "F6", "F7", "F10"
+]);
+
+const BLOCKED_RUNTIME_CTRL_KEYS = new Set([
+    "s", "f", "p", "a", "g", "h", "j", "o", "r", "u", "z", "y", "+", "-", "=", "0"
+]);
+
 export default class Keyboard {
     constructor(eventManager, game = null) {
         this.eventManager = eventManager; 
@@ -19,15 +31,10 @@ export default class Keyboard {
         window.addEventListener("keydown", this._onDown);
         window.addEventListener("keyup", this._onUp);
 
-        this._blockAltDown = e => {
-            if (e.key === "Alt") e.preventDefault();
-        };
-        this._blockAltUp = e => {
-            if (e.key === "Alt") e.preventDefault();
-        };
+        this._onPreventDefault = e => this._maybePreventDefault(e);
 
-        window.addEventListener("keydown", this._blockAltDown, { capture: true });
-        window.addEventListener("keyup", this._blockAltUp, { capture: true });
+        window.addEventListener("keydown", this._onPreventDefault, { capture: true, passive: false });
+        window.addEventListener("keyup", this._onPreventDefault, { capture: true, passive: false });
 
         this._blur = () => {
             this.keys.clear();
@@ -41,6 +48,27 @@ export default class Keyboard {
             this.meta = false;
         };
         window.addEventListener("blur", this._blur);
+    }
+
+    _maybePreventDefault(e) {
+        if (this._isInputElement(e.target)) return;
+        if (e.key === "Alt") {
+            e.preventDefault();
+            return;
+        }
+        const isPlayMode = Boolean(this.game?.isPreview) || Config.ENGINE_MODE === "runtime";
+        if (!isPlayMode) return;
+
+        if (BLOCKED_RUNTIME_KEYS.has(e.key)) {
+            e.preventDefault();
+            return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+            const lower = String(e.key || "").toLowerCase();
+            if (BLOCKED_RUNTIME_CTRL_KEYS.has(lower) && !(e.shiftKey && lower === "j")) {
+                e.preventDefault();
+            }
+        }
     }
 
     _isInputElement(target) {
@@ -142,8 +170,8 @@ export default class Keyboard {
     destroy() {
         window.removeEventListener("keydown", this._onDown);
         window.removeEventListener("keyup", this._onUp);
-        window.removeEventListener("keydown", this._blockAltDown, { capture: true });
-        window.removeEventListener("keyup", this._blockAltUp, { capture: true });
+        window.removeEventListener("keydown", this._onPreventDefault, { capture: true });
+        window.removeEventListener("keyup", this._onPreventDefault, { capture: true });
         window.removeEventListener("blur", this._blur);
     }
 }

@@ -22,7 +22,7 @@ const MODULE_DESCRIPTIONS = Object.freeze({
   math_operations: 'Arithmetic calculation, trigonometric operations, and random number generation.',
   game_lifecycle: 'Scene loading, pause/resume states, and script lifecycle callbacks.',
   system_utilities: 'Audio playback, sound effects, blackboard variables, and string utilities.',
-  helper_tool: 'Pre-packaged gameplay toolkits for UI widgets, dialogue, platformers, top-down, and AI.'
+  ui_widgets: 'Reusable UI widget helpers for sliders, switches, grids, and prefab binding.'
 });
 
 const I18N_NAV = Object.freeze({

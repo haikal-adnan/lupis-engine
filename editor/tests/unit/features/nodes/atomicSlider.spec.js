@@ -9,7 +9,7 @@ describe('Atomic Slider Blueprint & Execution Tests', () => {
   it('is registered in BlueprintHelperTool with correct metadata', () => {
     expect(sliderDef).toBeDefined();
     expect(sliderDef.label).toBe('Atomic Slider');
-    expect(sliderDef.defaultData.settings.category).toBe('Helper & Tool');
+    expect(sliderDef.defaultData.settings.category).toBe('UI Widgets');
     expect(sliderDef.defaultData.inputs.map(i => i.id)).toEqual([
       'execIn', 'barEntity', 'handlerEntity', 'value', 'min', 'max', 'step', 'isInteractive', 'reverse'
     ]);

@@ -54,24 +54,90 @@ return;`
           category: 'Input & Controls' 
         },
         inputs: [
-          { id: 'key', dataType: 'string', color: '#F48FB1', defaultValue: 'space' }
+          { id: 'key', dataType: 'string', color: '#F48FB1', defaultValue: 'space' },
+          { id: 'mode', dataType: 'string', color: '#F48FB1', defaultValue: 'down' }
         ], 
         outputs: [
           { id: 'isDown', dataType: 'boolean', color: '#E57373' }
         ],
         data: {
           values: {
-            key: 'space'
+            key: 'space',
+            mode: 'down'
+          },
+          options: {
+            mode: [
+              { label: 'Down (Hold)', value: 'down' },
+              { label: 'Just Pressed', value: 'justPressed' },
+              { label: 'Just Released', value: 'justReleased' }
+            ]
           },
           code: 
-`const rawKey = inputs.key;
-const keyboard = context.input.keyboard;
+`const rawKey = String(inputs.key || '');
+const keyboard = context.input && context.input.keyboard;
+if (!keyboard || !rawKey) {
+  outputs.isDown = false;
+  return;
+}
 const formattedKey = rawKey === ' ' ? 'space' : rawKey.toLowerCase();
+const mode = String(inputs.mode || 'down');
 
-outputs.isDown = keyboard.isDown(formattedKey);
+if (mode === 'justPressed') {
+  outputs.isDown = typeof keyboard.isPressed === 'function' ? Boolean(keyboard.isPressed(formattedKey)) : false;
+} else if (mode === 'justReleased') {
+  outputs.isDown = typeof keyboard.isReleased === 'function' ? Boolean(keyboard.isReleased(formattedKey)) : false;
+} else {
+  outputs.isDown = Boolean(keyboard.isDown(formattedKey));
+}
 return;`
         }
       } 
+    },
+    {
+      type: 'getPointerPosition',
+      label: 'Get Pointer Position',
+      description: 'Reads the current pointer coordinates in world and screen space along with button state.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Pointer Position',
+          headerColor: '#00838F',
+          category: 'Input & Controls'
+        },
+        inputs: [],
+        outputs: [
+          { id: 'worldX', dataType: 'number', color: '#64B5F6' },
+          { id: 'worldY', dataType: 'number', color: '#64B5F6' },
+          { id: 'screenX', dataType: 'number', color: '#64B5F6' },
+          { id: 'screenY', dataType: 'number', color: '#64B5F6' },
+          { id: 'isDown', dataType: 'boolean', color: '#E57373' }
+        ],
+        data: {
+          code:
+`const pw = context.input && typeof context.input.getPointerWorld === 'function'
+  ? context.input.getPointerWorld()
+  : null;
+const p = pw || (context.input && typeof context.input.getPointer === 'function'
+  ? context.input.getPointer()
+  : null);
+
+if (!p) {
+  outputs.worldX = 0;
+  outputs.worldY = 0;
+  outputs.screenX = 0;
+  outputs.screenY = 0;
+  outputs.isDown = false;
+  return;
+}
+
+outputs.worldX = Number(p.x) || 0;
+outputs.worldY = Number(p.y) || 0;
+outputs.screenX = Number(p.screenX !== undefined ? p.screenX : p.x) || 0;
+outputs.screenY = Number(p.screenY !== undefined ? p.screenY : p.y) || 0;
+outputs.isDown = Boolean(p.down);
+return;`
+        }
+      }
     },
 { 
       type: 'calculateAxis2d', 

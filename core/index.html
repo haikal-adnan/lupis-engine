@@ -158,7 +158,7 @@
     <canvas id="lp_canvas_preview" tabindex="0"></canvas>
   </div>
 
-  <button id="fullscreen_btn" type="button" aria-label="Enter Fullscreen" style="display:none;"></button>
+  <button id="fullscreen_btn" type="button" tabindex="-1" aria-label="Enter Fullscreen" style="display:none;"></button>
   <div id="rotate_overlay" class="hidden"></div>
 
   <script type="module">
@@ -236,6 +236,7 @@
               if (p && typeof p.catch === "function") p.catch(() => {});
             }
           }
+          btn.blur();
         });
         document.addEventListener("fullscreenchange", updateIcon);
         document.addEventListener("webkitfullscreenchange", updateIcon);

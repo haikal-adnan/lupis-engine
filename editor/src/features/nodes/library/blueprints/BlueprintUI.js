@@ -15,7 +15,7 @@ export const BlueprintUI = {
         settings: {
           headerTitle: 'Volume Slider Manager',
           headerColor: '#00ACC1',
-          category: 'Helper & Tool'
+          category: 'UI Widgets'
         },
         inputs: [
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
@@ -68,7 +68,7 @@ return;`
         settings: {
           headerTitle: 'Atomic Slider',
           headerColor: '#00ACC1',
-          category: 'Helper & Tool'
+          category: 'UI Widgets'
         },
         inputs: [
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
@@ -128,7 +128,7 @@ return;`
         settings: {
           headerTitle: 'Switch Button (Shape)',
           headerColor: '#AB47BC',
-          category: 'Helper & Tool'
+          category: 'UI Widgets'
         },
         inputs: [
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
@@ -215,7 +215,7 @@ return;`
         settings: {
           headerTitle: 'Switch Button (Image)',
           headerColor: '#AB47BC',
-          category: 'Helper & Tool'
+          category: 'UI Widgets'
         },
         inputs: [
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
@@ -302,7 +302,7 @@ return;`
         settings: {
           headerTitle: 'UI Grid Spawner',
           headerColor: '#00ACC1',
-          category: 'Helper & Tool'
+          category: 'UI Widgets'
         },
         inputs: [
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
@@ -377,7 +377,7 @@ return;`
         settings: {
           headerTitle: 'UI Prefab Binder',
           headerColor: '#00ACC1',
-          category: 'Helper & Tool'
+          category: 'UI Widgets'
         },
         inputs: [
           { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
@@ -409,6 +409,76 @@ if (ui && typeof ui.processPrefabBinder === 'function') {
   const res = ui.processPrefabBinder(context.state, inputs, outputs, context);
   outputs.targetEntity = res.targetEntity;
   outputs.boundCount = res.boundCount;
+}
+outputs.execOut = true;
+return;`
+        }
+      }
+    },
+    {
+      type: 'virtualAnalog',
+      label: 'Virtual Analog',
+      description: 'Multi-touch virtual analog joystick supporting ShapeRenderer and SpriteRenderer UI entities.',
+      dynamicMode: 'none',
+      defaultData: {
+        settings: {
+          headerTitle: 'Virtual Analog',
+          headerColor: '#00ACC1',
+          category: 'UI Widgets'
+        },
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'baseEntity', dataType: 'string', color: '#F48FB1' },
+          { id: 'knobEntity', dataType: 'string', color: '#F48FB1' },
+          { id: 'maxRadius', dataType: 'number', color: '#64B5F6' },
+          { id: 'deadZone', dataType: 'number', color: '#64B5F6' },
+          { id: 'mode', dataType: 'string', color: '#F48FB1' },
+          { id: 'isInteractive', dataType: 'boolean', color: '#81C784' }
+        ],
+        outputs: [
+          { id: 'execOut', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'onStart', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'onChange', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'onEnd', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'axisX', dataType: 'number', color: '#64B5F6' },
+          { id: 'axisY', dataType: 'number', color: '#64B5F6' },
+          { id: 'magnitude', dataType: 'number', color: '#64B5F6' },
+          { id: 'angle', dataType: 'number', color: '#64B5F6' },
+          { id: 'isActive', dataType: 'boolean', color: '#E57373' }
+        ],
+        data: {
+          values: {
+            baseEntity: '',
+            knobEntity: '',
+            maxRadius: 80,
+            deadZone: 0.15,
+            mode: 'fixed',
+            isInteractive: true
+          },
+          options: {
+            mode: [
+              { label: 'Fixed', value: 'fixed' },
+              { label: 'Floating', value: 'floating' }
+            ]
+          },
+          code:
+`const baseEntity = inputs.baseEntity;
+const knobEntity = inputs.knobEntity;
+const maxRadius = inputs.maxRadius;
+const deadZone = inputs.deadZone;
+const mode = inputs.mode;
+const isInteractive = inputs.isInteractive;
+const ui = context.ui;
+if (ui && typeof ui.processVirtualAnalog === 'function') {
+  const res = ui.processVirtualAnalog(context.state, inputs, outputs, context);
+  outputs.onStart = res.onStart;
+  outputs.onChange = res.onChange;
+  outputs.onEnd = res.onEnd;
+  outputs.axisX = res.axisX;
+  outputs.axisY = res.axisY;
+  outputs.magnitude = res.magnitude;
+  outputs.angle = res.angle;
+  outputs.isActive = res.isActive;
 }
 outputs.execOut = true;
 return;`

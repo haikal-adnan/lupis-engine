@@ -11,11 +11,6 @@ import { BlueprintLifecycle } from './BlueprintLifecycle.js';
 import { BlueprintSystem } from './BlueprintSystem.js';
 import { BlueprintHelperTool } from './BlueprintHelperTool.js';
 import { BlueprintUI } from './BlueprintUI.js';
-import { BlueprintDialogue } from './BlueprintDialogue.js';
-import { BlueprintPlatformer } from './BlueprintPlatformer.js';
-import { BlueprintTopDown } from './BlueprintTopDown.js';
-import { BlueprintAI } from './BlueprintAI.js';
-import { BlueprintCollectable } from './BlueprintCollectable.js';
 
 export { BlueprintCategoryTemplate } from './Blueprint.js';
 
@@ -34,11 +29,6 @@ export {
   BlueprintSystem,
   BlueprintHelperTool,
   BlueprintUI,
-  BlueprintDialogue,
-  BlueprintPlatformer,
-  BlueprintTopDown,
-  BlueprintAI,
-  BlueprintCollectable,
   // Backward compatibility re-export aliases
   BlueprintFlow as BlueprintBoolean,
   BlueprintFlow as BlueprintComparison,
@@ -62,8 +52,7 @@ export {
   BlueprintSystem as BlueprintAudio,
   BlueprintSystem as BlueprintVariable,
   BlueprintSystem as BlueprintString,
-  BlueprintSystem as BlueprintEvent,
-  BlueprintHelperTool as BlueprintVisualNovelHelper
+  BlueprintSystem as BlueprintEvent
 };
 
 export const ALL_BLUEPRINTS = Object.freeze([

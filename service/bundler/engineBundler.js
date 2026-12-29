@@ -15,7 +15,7 @@ const XOR_STRING_KEY = 0x5A;
  * - lupis.loader.js   : Bootstrapper, VFS (LupisPackageHelper), Loaders, Runtime entry
  * - lupis.core.js     : Engine Core (Game, Entity, World, Config), Loop, Input, Systems, Schema, Utils
  * - lupis.renderer.js : WebGL2 Graphics Pipeline, Shaders, Batching, Font/Image/Audio GPU Resources
- * - lupis.vm.js       : Gameplay Virtual Machine (ScriptRunner, VariableManager, Context, Toolkits)
+ * - lupis.vm.js       : Gameplay Virtual Machine (ScriptRunner, VariableManager, Context)
  */
 export function classifyEngineChunk(relPath) {
   const norm = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -35,10 +35,7 @@ export function classifyEngineChunk(relPath) {
     return "lupis.renderer.js";
   }
 
-  if (
-    norm.startsWith("Script/") ||
-    norm.startsWith("Toolkit/")
-  ) {
+  if (norm.startsWith("Script/")) {
     return "lupis.vm.js";
   }
 

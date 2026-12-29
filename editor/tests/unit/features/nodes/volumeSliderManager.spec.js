@@ -9,7 +9,7 @@ describe('volumeSliderManager Blueprint & Execution Tests', () => {
   it('is registered in BlueprintHelperTool with correct metadata', () => {
     expect(sliderNodeDef).toBeDefined();
     expect(sliderNodeDef.label).toBe('Volume Slider Manager');
-    expect(sliderNodeDef.defaultData.settings.category).toBe('Helper & Tool');
+    expect(sliderNodeDef.defaultData.settings.category).toBe('UI Widgets');
     expect(sliderNodeDef.defaultData.inputs.map(i => i.id)).toEqual(['execIn', 'config']);
   });
 
