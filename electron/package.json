@@ -1,7 +1,7 @@
 {
   "name": "lupis-engine",
   "productName": "Lupis Engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lupis Engine - WebGL Game Engine & Visual Editor",
   "main": "main.js",
   "author": "Haikal Adnan",

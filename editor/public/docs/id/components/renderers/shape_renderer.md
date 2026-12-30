@@ -38,6 +38,7 @@ Atur warna, ketebalan outline, dan collision fisika di bagian **Shape Renderer**
 | Outline Width | Number | 0 | Ketebalan outline dalam piksel untuk sisi poligon, segmen, dan lingkaran. |
 | Outline Color | String | #0066FF | Warna heksadesimal untuk outline. |
 | Outline Opacity | Number | 100 | Transparansi outline dari 0% hingga 100%. |
+| Lock to Transform Shape | Boolean | false | Merender dan membuat collider poligon mengikuti dimensi, pivot, skala, flip, dan rotasi **Transform** entity. Menonaktifkan **Open Shape Editor**, **Segment Physics**, dan **Circle Physics**. |
 | Open Shape Editor | Object | - | Membuka tab **Shape Editor** untuk menggambar dan memindahkan vertex. |
 | Polygon Physics | Boolean | false | Mengaktifkan collision fisika padat pada poligon tertutup. |
 | Segment Physics | Boolean | false | Mengaktifkan solid edge collision di sepanjang segmen garis dan garis berantai yang digambar. |
@@ -55,6 +56,7 @@ Saat kamu mengklik **Open Shape Editor**, panel kanan berpindah ke **Custom Shap
 | Line Tool | **L** | Menggambar satu garis lurus di antara dua titik. |
 | Polygon Tool | **G** | Menggambar bentuk poligon tertutup. Tekan **Enter** untuk menutup dan menerapkan bentuk. |
 | Circle Tool | **C** | Menggambar lingkaran dengan menyeret jari-jarinya. |
+| Commit / Cancel Draft | **Enter** / **Esc** | Tombol toolbar (dan shortcut) untuk menerapkan atau membatalkan draf segmen/poligon yang sedang dibuat, terutama pada perangkat sentuh. |
 
 ## Contoh penggunaan {#usage-examples}
 
@@ -76,6 +78,9 @@ Gunakan node di [Rendering & Camera](node_library/game_renderer) dan [Animation]
 | --- | --- |
 | [Get Shape](node_library/game_renderer#node-getShape) | Membaca warna fill, warna outline, ketebalan outline, atau opasitas dari **Shape Renderer**. |
 | [Set Shape](node_library/game_renderer#node-setShape) | Memperbarui warna fill, warna outline, ketebalan outline, atau opasitas saat game berjalan. |
+| [Shape Draw Rect Batch](node_library/game_renderer#node-shapeDrawRectBatch) | Menggambar kumpulan persegi berbasis piksel secara prosedural lewat **context.shape**. |
+| [Shape Clear Elements](node_library/game_renderer#node-shapeClearElements) | Menghapus elemen prosedural pada **Shape Renderer**. |
+| [Shape Set Tint](node_library/game_renderer#node-shapeSetTint) | Mengubah warna tint shape secara dinamis. |
 | [Fade To](node_library/game_animation#node-tweenFadeTo) | Menganimasikan opasitas bentuk secara halus selama durasi tertentu. |
 
 ## Masalah umum {#common-issues}

@@ -1,80 +1,70 @@
 ---
 title: "Patrol & Basic Motion"
 category: "Movement"
-description: "Move platforms, hazards, and AI enemies using Ping Pong Stepper, Enemy Chaser, Proximity Sensor, and transform tweens."
+description: "Move platforms, hazards, and patrolling enemies using universal math, transform, tween, and spatial query nodes."
 ---
 
 ## Overview {#overview}
 
-Not every moving entity is controlled by keyboard input. Lupis Engine provides [Ping Pong Stepper](node_library/helper_tool#node-pingPongStepper) for back-and-forth moving platforms, [Enemy Chaser](node_library/helper_tool#node-enemyChaser) for enemies that patrol and pursue the player, and tween nodes in [Animation](node_library/game_animation) for scripted motion.
+Build moving platforms, oscillating hazards, and simple patrol/chase AI by combining universal nodes from [Math & Random](node_library/math_operations), [Entity & Transform](node_library/game_entity), [Physics & Collision](node_library/game_physics), and [Animation](node_library/game_animation).
 
 :::features
-- **Ping-Pong Platforms**: Oscillate an entity between **minPos** and **maxPos** on the X or Y axis and fire **onBounce**.
-- **AI Patrol & Chase**: Patrol a set distance and automatically chase a tagged player within **detectRadius**.
-- **Proximity Alerts**: Detect when a target enters or leaves a radius with [Proximity Sensor](node_library/helper_tool#node-proximitySensor).
-- **Eased Tweens**: Animate position, rotation, and scale over time with **Move To**, **Rotate To**, and **Scale To**.
+- **Oscillating Platforms**: Drive smooth back-and-forth motion with **Math Ping Pong** or **Math Trig** (`sin` / `cos`) and **Set Transform**.
+- **Target Tracking & Chase**: Detect nearby tagged targets with **Find Entities In Radius**, normalize direction with **Vector Normalize**, and move via **Move and Slide**.
+- **Eased Transitions**: Animate doors, elevators, and traps with **Move To**, **Rotate To**, and **Scale To** tweens.
 :::
 
 ## Requirements {#requirements}
 
-Choose the component setup that matches whether your [entity](components/entities_and_prefabs) is a scripted platform or a physics-driven enemy.
-
 | Entity Type | Required Components |
 | --- | --- |
-| Moving Platform / Hazard | [Transform & UI Transform](components/transform), a visual renderer, [Script Controller](components/script_controller), and a [Multi-Collider](components/multi_collider) (plus a **Custom / Arcade** [Physics Body](components/physics_body) for solid platforms). |
-| Patrolling / Chasing Enemy | **Physics Body** (**Platformer** or **Top-Down**), **Multi-Collider** (**Solid**), **Script Controller**, and a player entity in the scene tagged **player**. |
+| Moving Platform / Hazard | [Transform & UI Transform](components/transform), a visual renderer, [Script Controller](components/script_controller), and a [Multi-Collider](components/multi_collider) (plus a **Custom / Arcade** [Physics Body](components/physics_body) if solid). |
+| Patrolling / Chasing Enemy | **Physics Body** (**Platformer** or **Top-Down**), **Multi-Collider** (**Solid**), **Script Controller**, and a player entity tagged **player**. |
 
 ## Setup {#setup}
 
-Build a back-and-forth moving platform using **Ping Pong Stepper** and a local direction variable.
+Build a horizontal moving platform using [Math Ping Pong](node_library/math_operations#node-mathPingPong) and a local timer variable.
 
 :::steps
-1. Open your platform script in the [visual scripting](visual_scripting/graph_concepts) editor and create a **Local** **number** variable named **Dir** with a default value of **1** in [Variables & Collections](visual_scripting/variables_and_collections).
-2. Add an [On Tick](node_library/game_lifecycle#node-eventTick) node and connect its **execOut** pin to a [Ping Pong Stepper](node_library/helper_tool#node-pingPongStepper) node.
-3. On **Ping Pong Stepper**, set **targetEntity** to **self**, **axis** to **X Axis (Horizontal)**, **minPos** to **100**, **maxPos** to **400**, and **speed** to **2**.
-4. In the [Property Inspector](interface/property_inspector), click **Switch to Variable** next to **direction** on **Ping Pong Stepper** and bind your **Dir (Local)** variable.
-5. Hold **Alt** and drag **Dir** onto the canvas to create a **Set Dir** node, connect **onBounce** from **Ping Pong Stepper** to **execIn** on **Set Dir**, and wire **nextDirection** into **Value**.
-6. Attach the script to your platform entity and click **Play** in the [Scene Viewport](interface/scene_viewport) to watch it patrol between X 100 and X 400.
+1. Open the platform script and create a **Local** **number** variable named `time` (default `0`).
+2. Add [On Tick](node_library/game_lifecycle#node-eventTick) and increment `time` by `deltaTime` using [Set Variable](node_library/system_utilities#node-variableSet) (or a data wire modifier).
+3. Pass `time * speed` into [Math Ping Pong](node_library/math_operations#node-mathPingPong) with `length` set to `300`.
+4. Add your starting X coordinate (`originX`) to the ping-pong result using [Add](node_library/math_operations#node-mathAdd).
+5. Feed the resulting X position into [Set Transform](node_library/game_entity#node-setTransform) (`targetEntity`: **self**) to glide continuously between `originX` and `originX + 300`.
 :::
 
-To set up an AI enemy that patrols and chases the player, use **Enemy Chaser** instead:
+To build a simple chasing enemy:
 
 :::steps
-1. Assign the **player** tag to your player entity in the **Object** section of the **Property Inspector**.
-2. In your enemy script, connect **On Tick** to [Enemy Chaser](node_library/helper_tool#node-enemyChaser).
-3. Set **playerTag** to **player**, **detectRadius** to **250**, **chaseSpeed** to **160**, and **patrolDistance** to **100**.
-4. Optionally connect **movementState** and **facingDirection** from **Enemy Chaser** to [Platformer Animator](node_library/helper_tool#node-platformerAnimator) or [Top-Down Animator](node_library/helper_tool#node-topDownAnimator).
+1. Tag your player entity `player` in the **Object** section of the **Property Inspector**.
+2. On the enemy graph, run [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) every tick (`filterTag`: `player`, `radius`: `250`).
+3. If the returned list length is greater than `0` ([List Length](node_library/data_collections#node-listLength) + [Branch](node_library/flow_logic#node-logicBranch)), read both positions with [Get Transform](node_library/game_entity#node-getTransform).
+4. Subtract enemy position from player position, normalize the vector with [Vector Normalize](node_library/math_operations#node-vectorNormalize), multiply by `chaseSpeed`, and pass into [Move and Slide](node_library/game_physics#node-moveAndSlide).
+5. When no target is within range, patrol using `Math Ping Pong` or toggle a local `dir` variable when hitting walls ([Solid Collision](node_library/game_physics#node-solidCollision)).
 :::
 
 ## Settings {#settings}
 
-Tune these parameters on **Ping Pong Stepper** and **Enemy Chaser**.
-
 | Setting | Recommended value | Effect |
 | --- | --- | --- |
-| minPos / maxPos (Ping Pong Stepper) | 100 / 400 | Minimum and maximum world coordinate along the chosen **axis** (**x** or **y**). |
-| speed (Ping Pong Stepper) | 1 to 5 | Position step added per frame along the chosen axis. |
-| detectRadius / loseRadius (Enemy Chaser) | 250 / 350 | Distance in pixels at which the enemy starts chasing the player and gives up pursuit. |
-| stopRadius (Enemy Chaser) | 40 to 60 | Distance from the player at which the enemy stops moving and fires **onInAttackRange**. |
-| chaseSpeed / patrolSpeed (Enemy Chaser) | 160 / 70 | Movement speeds in pixels per second while chasing versus patrolling. |
-| patrolDistance (Enemy Chaser) | 100 | Distance in pixels the enemy walks from its spawn point before turning around. |
+| `length` (`mathPingPong`) | `200` to `400` | Total travel distance along the axis before reversing. |
+| `radius` (`findEntitiesInRadius`) | `200` to `300` | Detection radius in pixels for aggro or alert sensors. |
+| `chaseSpeed` | `120` to `180` | Scaled magnitude applied to the normalized chase vector. |
 
 ## Variations {#variations}
 
-Combine motion nodes with tweens and sensors for richer level design.
-
 | Variation | How to build it |
 | --- | --- |
-| One-Shot Door or Elevator | Trigger [Move To](node_library/game_animation#node-tweenMoveTo) when a switch or [Trigger Zone](node_library/game_physics#node-triggerZone) fires, and choose **Smooth (Ease In-Out)** easing. |
-| Enemy Attack on Range | Connect the **onInAttackRange** execution pin of **Enemy Chaser** to [Enemy Combat](node_library/helper_tool#node-enemyCombat) so the enemy attacks when it catches the player. |
-| Turret or Trap Alert | Use [Proximity Sensor](node_library/helper_tool#node-proximitySensor) to fire **onDetected** when the player enters **radius** without moving the sensor entity itself. |
+| One-Shot Door or Elevator | Trigger [Move To](node_library/game_animation#node-tweenMoveTo) when a [Trigger Zone](node_library/game_physics#node-triggerZone) fires, with smooth easing. |
+| Smooth Follow / Orbit | Use [Math Lerp](node_library/math_operations#node-mathLerp) (`lerp` or `move_towards`) to ease positions toward a target, or [Math Trig](node_library/math_operations#node-mathTrig) (`sin` / `cos`) for circular motion. |
+| Turret or Trap Alert | Run [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) on a static entity and trigger attacks or signals when a target is inside range. |
 
 ## Common issues {#common-issues}
 
 | Problem | Solution |
 | --- | --- |
-| **Ping Pong Stepper** stops at **maxPos** and does not reverse | Connect the **nextDirection** output to a local variable on **onBounce** and bind that variable to the **direction** input so the reversed direction persists across frames. |
-| **Enemy Chaser** never detects the player | Check that your player entity has the exact tag matching **playerTag** (default **player**) in the **Object** section of the **Property Inspector**. |
+| Chasing enemy jitters at the target | Stop moving when distance is below a deadzone threshold (for example `40px`). |
+| Enemy never detects the player | Ensure the player entity has the exact tag matching `filterTag` (`player`). |
 
 ## Related {#related}
 

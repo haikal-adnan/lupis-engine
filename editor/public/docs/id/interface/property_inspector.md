@@ -21,7 +21,8 @@ description: "Menampilkan pengaturan, tag, transformasi, dan komponen dari pilih
 
 | Status Pilihan | Bagian yang Ditampilkan |
 | --- | --- |
-| Tidak ada yang dipilih | Menampilkan **Quick Actions** (tombol untuk **Show UI Bound**, **Show World Bounds**, dan wireframe collider) serta **Scene Properties** (**Background Color**). |
+| Tidak ada yang dipilih (tab Scene) | Menampilkan **Quick Actions** (tombol untuk **Show UI Bound**, **Show World Bounds**, dan wireframe collider) serta **Scene Properties** (**Background Color**). |
+| Tidak ada yang dipilih (tab Script Graph) | Menampilkan **Graph Settings** dengan toggle tampilan/snap lokal (**hideWires**, **hideWireBadges**, **hideGroups**, **hideGrid**, **hideValidationBadges**, **muteSelectionDimming**, **snapToGrid**, **preventOverlap**), aksi massal **Groups** (**Expand All**, **Collapse All**, **Ungroup All**), alat **Canvas & Cleanup** (**Reset Camera**, **Snap All to Grid**, **Select Orphan Nodes**, **Select Invalid Nodes**), serta **Graph Info**. |
 | Layer dipilih | Menampilkan bagian **Layer** yang berisi **ID**, **Z-Index**, **Appearance** (aktif, visibilitas, kunci), dan **Opacity**. |
 | Satu entity dipilih | Menampilkan **Object**, [Transform & UI Transform](components/transform), seluruh bagian komponen yang terpasang, serta **Add Component...** di bawah **Actions**. |
 | Beberapa entity dipilih | Menampilkan pesan **Multiple objects selected**. |

@@ -1,73 +1,67 @@
 ---
 title: "Physics & Slopes"
 category: "Physics & Collision"
-description: "Configure capsule colliders, angled ramps, slope alignment, and solid terrain so characters climb hills and cross tile seams smoothly."
+description: "Configure capsule colliders, angled ramps, slope limits, floor snap, step height, and one-way platforms for smooth terrain traversal."
 ---
 
 ## Overview {#overview}
 
-Sharp rectangular colliders can snag on tile boundaries or get stuck at the base of angled ramps. By combining capsule corner rounding on [Multi-Collider](components/multi_collider), sloped vector geometry on [Shape Renderer](components/renderers/shape_renderer), and slope alignment on [Physics Body](components/physics_body), you get smooth traversal across flat tiles and hills.
+Sharp rectangular colliders can snag on tile boundaries or get stuck at the base of angled ramps. Combine capsule corner rounding on [Multi-Collider](components/multi_collider), sloped geometry on [Shape Renderer](components/renderers/shape_renderer), and built-in **Physics Body** controls (**Max Slope (°)**, **Floor Snap (px)**, **Step Height (px)**, **Coyote Time (s)**) for smooth traversal across flat tiles and hills.
 
 :::features
 - **Capsule Feet**: Round collider corners with **Corner Radius (Capsule)** to glide across tilemap seams and ramp transitions.
-- **Polygon Ramps**: Draw angled terrain in **Shape Renderer** and enable **Solid** physics in one click.
-- **Slope Alignment**: Tilt character sprites to match hill angles automatically with **Align to Slope**.
+- **Polygon Ramps**: Draw angled terrain in **Shape Renderer** and enable **Polygon Physics** (or enable **Lock to Transform Shape** for rotated rectangular ramps).
+- **Decoupled Slope Limits**: Tune **Max Slope (°)** independently from **Align to Slope**.
 - **Upright Collider Lock**: Keep the physical collision box vertical with **Lock World Rotation (Stay Upright)**.
 :::
 
 ## Requirements {#requirements}
 
-You need a character [entity](components/entities_and_prefabs) and a sloped ground entity in the same **World** layer.
-
 | Entity | Required Components |
 | --- | --- |
-| Character Entity | [Physics Body](components/physics_body) (**Platformer**), [Multi-Collider](components/multi_collider) (**Solid (Physics)**), and a movement controller such as [Platformer Movement](behaviour/movement/platformer). |
+| Character Entity | [Physics Body](components/physics_body) (**Platformer**), [Multi-Collider](components/multi_collider) (**Solid (Physics)**), and a movement graph such as [Platformer Movement](behaviour/movement/platformer). |
 | Slope / Ramp Entity | [Shape Renderer](components/renderers/shape_renderer) with a closed **Polygon** ramp and **Polygon Physics** enabled (or a rotated **Solid (Physics)** box collider). |
 
 ## Setup {#setup}
 
-Follow these steps to build a sloped ramp and configure your character to climb it smoothly.
-
 :::steps
-1. In the **Scene Hierarchy**, locate the **World Layer** row under the **World** section. Right-click **World Layer**, choose **Add Entity** > **Shape**, then right-click the newly created entity and select **Rename Entity** (or press **F2**) to name it **Slope**.
-2. With **Slope** selected in the hierarchy, locate the **Shape Renderer** section in the [Property Inspector](interface/property_inspector) and click **Open Shape Editor** to open the interactive drawing tab.
-3. Press **G** to select the **Polygon Tool** (or **S** for the **Segment Tool**), click on the canvas to draw a triangular or sloped ramp, and press **Enter** to commit the shape.
-4. In the **Shape Renderer** section of the **Property Inspector**, check the **Polygon Physics** box to enable solid collision on the ramp geometry.
-5. Select your character entity in the **Scene Hierarchy**, open its **Collider** section, and increase **Corner Radius (Capsule)** to half of the collider's width (e.g. **8** to **16**) so the bottom forms a smooth capsule that does not snag on tile seams.
-6. Still in the character's **Collider** section, check **Lock World Rotation (Stay Upright)** so the physical collider never tips into the ramp.
-7. In the character's **Physics Body** section, check **Align to Slope**, set **Max Slope (deg)** to **60**, and click **Play** in the [Scene Viewport](interface/scene_viewport) to test your character climbing the slope.
+1. In the **Scene Hierarchy**, right-click **World Layer**, choose **Add Entity** > **Shape**, and rename it **Slope** (**F2**).
+2. Click **Open Shape Editor** in the **Shape Renderer** inspector.
+3. Press **G** (**Polygon Tool**) or **S** (**Segment Tool**), draw a ramp, and press **Enter** (or tap **Commit** on touch devices).
+4. Check **Polygon Physics** in **Shape Renderer**.
+5. On your character's **Collider** section, increase **Corner Radius (Capsule)** (for example `8` to `16`) and check **Lock World Rotation (Stay Upright)**.
+6. In **Physics Body**, set **Max Slope (°)** to `60`, **Floor Snap (px)** to `6`, **Step Height (px)** to `8`, and **Coyote Time (s)** to `0.1`. Optionally check **Align to Slope** if you want the sprite to tilt visually with the ramp.
+7. Click **Play** in the [Scene Viewport](interface/scene_viewport) to test climbing and descending the slope.
 :::
 
 ## Settings {#settings}
 
-Tune these properties across **Physics Body** and **Collider** to control how the character handles ramps and terrain.
-
 | Setting | Recommended value | Effect |
 | --- | --- | --- |
-| Corner Radius (Capsule) (Collider) | 8 to 16 (half of width) | Rounds the collider corners so the character slides smoothly onto slopes and over [Tilemap](components/renderers/tilemap) seams. |
-| Lock World Rotation (Stay Upright) (Collider) | Checked (true) | Keeps the solid collision bounds vertical in world space while the entity's visual sprite rotates to match the slope. |
-| Align to Slope (Physics Body) | Checked (true) | Rotates the entity to match the surface normal of the ground beneath it. |
-| Adapt Speed (Physics Body) | 10 to 15 | Controls how quickly the entity's rotation interpolates when entering or leaving a slope. |
-| Max Slope (deg) (Physics Body) | 45 to 60 | Maximum incline in degrees (5 to 89) that the character can walk up without sliding back down. |
-| Gravity Scale (Physics Body) | 1.5 to 2.5 | Keeps the character grounded firmly when cresting the top of a ramp. |
+| **Corner Radius (Capsule)** (Collider) | `8` to `16` (half of width) | Rounds corners so the character slides smoothly onto slopes and over [Tilemap](components/renderers/tilemap) seams. |
+| **Lock World Rotation (Stay Upright)** (Collider) | Checked (`true`) | Keeps the solid collision bounds upright while the sprite rotates. |
+| **Max Fall Speed** (Physics Body) | `1200` | Terminal downward speed limit in pixels per second. |
+| **Floor Snap (px)** (Physics Body) | `6` | Keeps the body snapped to flat or sloped floors when grounded. |
+| **Step Height (px)** (Physics Body) | `8` | Maximum ledge height stepped up automatically while grounded. |
+| **Coyote Time (s)** (Physics Body) | `0.1` | Grace window after leaving a ledge before becoming ungrounded. |
+| **Max Slope (°)** (Physics Body) | `45` to `60` | Steepest incline (`5`–`89°`) the character can climb (independent of **Align to Slope**). |
+| **Align to Slope** / **Adapt Speed** | Optional / `10` to `15` | Visually rotates the entity to match surface normals and sets interpolation speed. |
 
 ## Variations {#variations}
 
-Use runtime physics and collision nodes from [Physics & Collision](node_library/game_physics) to adapt behavior on different surfaces.
-
 | Variation | How to build it |
 | --- | --- |
-| One-Way Slopes or Bridges | Assign the **platform** tag to a bridge entity and match **oneWayTag** on [Platformer Controller](node_library/helper_tool#node-platformerController) so players can jump up through it or drop down. |
-| Ice or Mud Surfaces | Detect surface tags with [Solid Collision](node_library/game_physics#node-solidCollision) and adjust **drag** or **velocityX** at runtime using [Set Physics Info](node_library/game_physics#node-setPhysics). |
-| Ground & Ledge Raycasting | Use [Raycast 2D](node_library/game_physics#node-raycast2D) pointing downward ahead of an enemy to detect ledges or steep drops before stepping forward. |
+| One-Way Slopes or Bridges | Tag a bridge entity `platform` and pass `platform` into **oneWayTag** on [Move and Slide](node_library/game_physics#node-moveAndSlide). |
+| Ice or Mud Surfaces | Detect surface tags with [Solid Collision](node_library/game_physics#node-solidCollision) and adjust `drag` or `velocityX` via [Set Physics Info](node_library/game_physics#node-setPhysics). |
+| Ground & Ledge Raycasting | Use [Raycast 2D](node_library/game_physics#node-raycast2D) pointing downward ahead of an enemy to detect ledges or steep drops. |
 
 ## Common issues {#common-issues}
 
 | Problem | Solution |
 | --- | --- |
-| Character snags or stutters at the bottom of a ramp | Increase **Corner Radius (Capsule)** on the character's **Solid (Physics)** collider so a sharp box corner does not catch on the ramp edge. |
-| Character sprite tilts on a slope and gets wedged into the floor | Check **Lock World Rotation (Stay Upright)** in the character's **Collider** section. |
-| Character cannot climb a steep ramp | Increase **Max Slope (deg)** in **Physics Body** so it exceeds the angle of your ramp. |
+| Character snags at the bottom of a ramp | Increase **Corner Radius (Capsule)** on the character's **Solid (Physics)** collider. |
+| Character sprite tilts and wedges into the floor | Check **Lock World Rotation (Stay Upright)** in **Collider**. |
+| Character cannot climb a steep ramp | Increase **Max Slope (°)** in **Physics Body** above the ramp angle. |
 
 ## Related {#related}
 
@@ -75,5 +69,5 @@ Use runtime physics and collision nodes from [Physics & Collision](node_library/
 | --- | --- |
 | [Physics Body](components/physics_body) | You want the complete property reference for Physics Body. |
 | [Multi-Collider](components/multi_collider) | You want to configure capsule radius, offsets, and upright locks. |
-| [Shape Renderer](components/renderers/shape_renderer) | You want to draw custom polygon terrain and ramps in the Shape Editor. |
-| [Platformer Movement](behaviour/movement/platformer) | You want to set up walking, jumping, and animations on your character. |
+| [Shape Renderer](components/renderers/shape_renderer) | You want to draw custom polygon terrain and ramps or use `Lock to Transform Shape`. |
+| [Platformer Movement](behaviour/movement/platformer) | You want to wire movement, jumping, and animations on your character. |

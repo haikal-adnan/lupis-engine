@@ -1,17 +1,17 @@
 ---
 title: "Quick Start"
 category: "Getting Started"
-description: "Create your first project, place a player and ground in the scene, attach movement logic, and playtest your game in under five minutes."
+description: "Create your first project, place a player and ground in the scene, wire universal movement nodes, and playtest your game in under five minutes."
 ---
 
 ## Overview {#overview}
 
-This guide walks you through building a playable platformer scene from scratch. In a few minutes, you will create a project, add physical entities, wire a movement node, and test your character in the viewport.
+This guide walks you through building a playable 2D scene from scratch. In a few minutes, you will create a project, add physical entities, wire universal movement nodes, and test your character in the viewport.
 
 :::features
 - **Create a Project**: Initialize a new game workspace from the **My Projects** dashboard.
 - **Build the Scene**: Place a solid ground floor and an active player entity in the viewport.
-- **Wire Movement**: Connect **On Tick** to **Platformer Controller** for instant keyboard controls.
+- **Wire Movement**: Connect **On Tick** (or **Exec In: On Tick**) with **Calculate Axis 2D** and **Move and Slide** for instant keyboard controls.
 - **Play & Save**: Run the live simulation in the editor and save your project to storage.
 :::
 
@@ -30,25 +30,25 @@ Start on the **Dashboard** (**My Projects**) to create a new project container.
 Next, create a solid floor and a player character using the [Scene Hierarchy](interface/scene_hierarchy), [Scene Viewport](interface/scene_viewport), and [Property Inspector](interface/property_inspector).
 
 :::steps
-1. In the **Scene Hierarchy** on the left, locate the **World Layer** row under the **World** section. Right-click on **World Layer**, navigate to the **Add Entity** context menu, and select **Shape** to create a geometric shape entity.
-2. Right-click the newly created entity in the hierarchy, select **Rename Entity** (or press **F2**), enter **Ground**, and confirm.
-3. With **Ground** selected, check the **Property Inspector** on the right. A **Shape** entity automatically includes [Transform](components/transform) and [Shape Renderer](components/renderers/shape_renderer) components. Scroll down to **Actions**, open the **Add Component** dropdown, and choose **Collider** (to attach [Multi-Collider](components/multi_collider)).
-4. In the **Transform & UI Transform** section, set **Ground**'s **Size** to **800 x 40** (width `800` and height `40`), and position it near the bottom of the camera view. In the **Collider** section, ensure **Type** is set to **Solid (Physics)** so it acts as immovable solid ground.
-5. Create the player character entity: right-click **World Layer** again, select **Add Entity** > **Shape** (or choose **Sprite** if using an image texture), then rename it to **Player** via right-click > **Rename Entity** (or press **F2**). Position **Player** directly above **Ground** in the [Scene Viewport](interface/scene_viewport).
-6. With **Player** selected, open the **Add Component** dropdown in the **Property Inspector** under **Actions** and add [Physics Body](components/physics_body) and [Multi-Collider](components/multi_collider) (**Collider**). In **Player**'s **Physics Body** section, ensure **Motion Mode** is set to **Platformer (Side-Scroll)**, and in the **Collider** section, check **Lock World Rotation (Stay Upright)** so the character stays upright without toppling over upon landing or moving.
+1. In the **Scene Hierarchy** on the left, locate **World Layer** under **World**. Right-click **World Layer**, choose **Add Entity** > **Shape**, and rename it to **Ground** (**F2**).
+2. With **Ground** selected, set **Size** to **800 x 40** in **Transform** and place it near the bottom of the camera view.
+3. Click **Add Component...** > **Collider** ([Multi-Collider](components/multi_collider)) and ensure **Type** is **Solid (Physics)**.
+4. Create another **Shape** entity, rename it to **Player**, and position it directly above **Ground**.
+5. Add [Physics Body](components/physics_body) (**Motion Mode**: **Platformer (Side-Scroll)**) and **Collider** (**Solid (Physics)**, check **Lock World Rotation (Stay Upright)**) to **Player**.
 :::
 
 ## Add movement logic {#add-movement-logic}
 
-Now attach a visual script to **Player** so you can run and jump with the keyboard.
+Attach a visual script to **Player** using universal Blueprint nodes.
 
 :::steps
-1. Select **Player** in the [Scene Hierarchy](interface/scene_hierarchy). In the **Actions** section of the [Property Inspector](interface/property_inspector), open the **Add Component** dropdown and select [Script Controller](components/script_controller).
-2. In the bottom dock, open the **Scripts** tab. Click the **+** button (or *Create New Component*), name the script **PlayerMovement**, and click **Create**.
-3. In the **Scripts** panel, right-click the newly created `PlayerMovement` script and select **Add to Player** (or assign it via the **Attached Scripts** dropdown in the Property Inspector).
-4. Double-click the `PlayerMovement` script in the Scripts panel (or click **Source / Open Graph** in the Script Controller inspector section) to open the visual scripting canvas in [Graph & Node Concepts](visual_scripting/graph_concepts).
-5. Right-click an empty area on the graph canvas (or search from the Node Library sidebar on the left), find [On Tick](node_library/game_lifecycle#node-eventTick), and place it in the graph.
-6. Right-click the canvas again, add [Platformer Controller](node_library/helper_tool#node-platformerController), then connect the white execution pin from **On Tick** to the execution input pin of **Platformer Controller**. Finally, connect the numeric **deltaTime** output pin of **On Tick** to the **deltaTime** input pin of **Platformer Controller**.
+1. Select **Player** and add [Script Controller](components/script_controller) via **Add Component...**.
+2. In the bottom dock, open **Scripts**, click **+**, name the script **PlayerMovement**, and click **Create**.
+3. Right-click `PlayerMovement` and choose **Add to Player**, then double-click it to open the graph editor ([Graph & Node Concepts](visual_scripting/graph_concepts)).
+4. Add [On Tick](node_library/game_lifecycle#node-eventTick), [Calculate Axis 2D](node_library/input_controls#node-calculateAxis2d), and [Move and Slide](node_library/game_physics#node-moveAndSlide) (or set **Exec In** on **Move and Slide** to **On Tick** directly in the inspector).
+5. Connect **execOut** from **On Tick** -> **Calculate Axis 2D** -> **Move and Slide**.
+6. Wire **axisX** from **Calculate Axis 2D** to **velocityX** on **Move and Slide**, click the data wire, and add a **Multiply (x)** edge modifier with value **260**.
+7. To jump, add [On Key](node_library/input_controls#node-eventOnKey) configured for `space` (`pressed`), check `isGrounded` from [Get Physics Info](node_library/game_physics#node-getPhysics) with [Branch](node_library/flow_logic#node-logicBranch), and trigger [Apply Impulse](node_library/game_physics#node-applyImpulse) with a negative Y impulse (for example `-520`).
 :::
 
 ## Play and save {#play-and-save}
@@ -57,8 +57,8 @@ Test your scene directly inside the viewport and save your changes to storage.
 
 :::steps
 1. Click **Play** in the top bar. **Player** falls onto **Ground**.
-2. Press **A** and **D** (or the **Left** and **Right** arrow keys) to move horizontally, and press **W** or **Space** to jump.
-3. Click **Stop** in the top bar to return to edit mode, then press **Ctrl + S** to save your project.
+2. Press **A** and **D** (or **Left** / **Right** arrow keys) to move horizontally, and press **Space** to jump.
+3. Click **Stop** to return to edit mode, then press **Ctrl + S** to save your project.
 :::
 
 :::shortcuts
@@ -69,13 +69,13 @@ Test your scene directly inside the viewport and save your changes to storage.
 :::
 
 > [!TIP]
-> Check the status indicator in the top bar: a green dot means your project is synced with storage, while a red dot indicates unsaved changes.
+> Check the status dot in the top bar: green means saved, red means unsaved changes.
 
 ## Related {#related}
 
 | Page | Use it when |
 | --- | --- |
-| [Platformer Movement](behaviour/movement/platformer) | You want to expand this scene with sprite animations, variable jump, and slope mechanics. |
-| [Top-Down Movement](behaviour/movement/top_down) | You want to build an 8-directional top-down adventure instead of a platformer. |
-| [Project & Export](getting_started/project_and_export) | You want to configure canvas resolution, auto-save, or export your game. |
+| [Platformer Movement](behaviour/movement/platformer) | You want sprite animations, one-way platforms, coyote time, and slopes. |
+| [Top-Down Movement](behaviour/movement/top_down) | You want 8-directional movement with touch virtual analog support. |
+| [Project & Export](getting_started/project_and_export) | You want to configure canvas resolution, resource presets, or export your game. |
 | [Shortcuts Reference](interface/shortcuts) | You want the full list of keyboard shortcuts for every editor panel. |

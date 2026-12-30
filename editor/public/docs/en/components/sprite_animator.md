@@ -67,7 +67,7 @@ Create a looping walk animation from a horizontal spritesheet strip using **Auto
 
 ## Scripting {#scripting}
 
-Use the nodes in [Animation](node_library/game_animation) and [Helper & Tool](node_library/helper_tool) to switch clips and trigger frame events at runtime.
+Use the nodes in [Animation](node_library/game_animation) to switch clips and trigger frame events at runtime.
 
 | Node | Description |
 | --- | --- |
@@ -76,8 +76,6 @@ Use the nodes in [Animation](node_library/game_animation) and [Helper & Tool](no
 | [Get Animator](node_library/game_animation#node-getAnimator) | Reads the active clip **ID**, playing state, or flip state. |
 | [Set Animator](node_library/game_animation#node-setAnimator) | Updates the current clip, enabled state, or flip state. |
 | [On Animation Frame](node_library/game_animation#node-onAnimationFrame) | Triggers execution when a clip enters, stays in, or exits a specific frame range (useful for footsteps or sword swings). |
-| [Platformer Animator](node_library/helper_tool#node-platformerAnimator) | Automatically switches between idle, run, jump, and fall clips for a platformer character. |
-| [Top-Down Animator](node_library/helper_tool#node-topDownAnimator) | Automatically switches directional idle and walk clips for a top-down character. |
 
 ## Common issues {#common-issues}
 

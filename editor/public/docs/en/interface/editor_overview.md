@@ -64,6 +64,8 @@ Use the **Assets** panel in the bottom dock to import media files and assign the
 
 > [!NOTE]
 > Drag the divider edge of the left panel, right panel, or bottom dock to resize it. Click the collapse icon in a side panel header to fold it into a narrow bar.
+>
+> On **diagram** tabs, the desktop bottom overlay switches to quick graph toggles (**Snap to Grid**, **Hide/Show Wires**, **Prevent Overlap**) synced with **Graph Settings**. On touch devices, enable **Mobile Editor** controls under **Project Settings > Preferences** for responsive panel layouts, single-tap **+** node add buttons, header action buttons on graph nodes, explicit **Marquee** selection toggles (Tilemap and Node Graph), **Commit** / **Cancel** shape draft buttons, and 2-finger pinch/pan navigation across Tilemap, Node Graph, and Animator canvases.
 
 ## Shortcuts {#shortcuts}
 

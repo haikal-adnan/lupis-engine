@@ -707,12 +707,12 @@ if (useBuilder) {
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     if (!r) continue;
-    b.rect(Number(r.x) || 0, Number(r.y) || 0, Number(r.w ?? r.width) || 0, Number(r.h ?? r.height) || 0, {
-      fillColor: r.fillColor ?? r.color,
-      fillOpacity: r.fillOpacity ?? r.opacity,
+    b.rect(Number(r.x) || 0, Number(r.y) || 0, Number('w' in r ? r.w : r.width) || 0, Number('h' in r ? r.h : r.height) || 0, {
+      fillColor: 'fillColor' in r ? r.fillColor : r.color,
+      fillOpacity: 'fillOpacity' in r ? r.fillOpacity : r.opacity,
       strokeColor: r.strokeColor,
       strokeOpacity: r.strokeOpacity,
-      strokeWidth: r.strokeWidth ?? 0
+      strokeWidth: Number(r.strokeWidth) || 0
     });
   }
   b.commit();
@@ -726,8 +726,8 @@ if (useBuilder) {
     if (!r) continue;
     const x = Number(r.x) || 0;
     const y = Number(r.y) || 0;
-    const w = Number(r.w ?? r.width) || 0;
-    const h = Number(r.h ?? r.height) || 0;
+    const w = Number('w' in r ? r.w : r.width) || 0;
+    const h = Number('h' in r ? r.h : r.height) || 0;
     const p0 = 'pt_' + (++seq);
     const p1 = 'pt_' + (++seq);
     const p2 = 'pt_' + (++seq);
@@ -741,12 +741,12 @@ if (useBuilder) {
         id: 'poly_' + (++seq),
         type: 'polygon',
         points: [p0, p1, p2, p3],
-        isFilled: r.isFilled ?? true,
-        fillColor: r.fillColor ?? r.color,
-        fillOpacity: r.fillOpacity ?? r.opacity,
+        isFilled: 'isFilled' in r ? r.isFilled : true,
+        fillColor: 'fillColor' in r ? r.fillColor : r.color,
+        fillOpacity: 'fillOpacity' in r ? r.fillOpacity : r.opacity,
         strokeColor: r.strokeColor,
         strokeOpacity: r.strokeOpacity,
-        strokeWidth: r.strokeWidth ?? 0,
+        strokeWidth: Number(r.strokeWidth) || 0,
         enabled: true
       }
     );

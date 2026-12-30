@@ -99,11 +99,21 @@ Use these shortcuts in the [visual scripting](visual_scripting/graph_concepts) g
 - `Alt` + `Scroll`: Scroll the graph horizontally
 - `Ctrl` + `Left Click`: Drag to box-select multiple nodes (or click to toggle a node)
 - `Ctrl` + `Shift` + `Left Click`: Drag to add nodes to the current selection
-- `Right Click`: Open the node search menu on empty canvas, or node options on a node
+- `Right Click`: Open the node search menu on empty canvas, node options on a node, or group actions (**Group Selection**, **Remove from Group**, **Rename Group**, **Ungroup (Keep Nodes)**, **Delete Group & Nodes**)
+- `Double Click` (group header / card): Expand or collapse a visual group frame
 - `Ctrl` + `D`: Duplicate the selected node
 - `Delete`: Delete the selected nodes or wire
 - `Ctrl` + `S`: Save and compile JavaScript in the Code Panel
 :::
+
+## Touch & mobile gestures {#touch-and-mobile-gestures}
+
+When editing on touch devices (with **Mobile Editor** enabled in **Project Settings > Preferences**):
+
+- **Tilemap, Node Graph, & Animator:** Use two-finger pinch/pan to zoom and pan the canvas (pinching during a tile stroke cancels the stroke cleanly).
+- **Box Selection:** Toggle the explicit **Marquee** button in the Tilemap toolbar or Node Graph bottom overlay.
+- **Shape Drafts:** Tap the **Commit** or **Cancel** buttons in the Shape Editor toolbar instead of pressing **Enter** / **Esc**.
+- **Node Library & Graph Nodes:** Tap **+** on a node item to add it with one tap, and use the header action buttons (**Code** and context menu) on each graph node.
 
 ## Modals & popups {#modals-and-popups}
 

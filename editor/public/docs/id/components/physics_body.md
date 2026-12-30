@@ -31,9 +31,13 @@ Komponen **Physics Body** menghubungkan sebuah entity ke simulasi fisika 2D. Kom
 | Motion Mode | String | Platformer (Side-Scroll) | Mengatur tipe pergerakan: **Platformer (Side-Scroll)**, **Top-Down** (gravitasi 0, redaman bidang datar), atau **Custom / Arcade**. |
 | Linear Drag | Number | 1.00 | Hambatan yang memperlambat kecepatan seiring waktu (minimum 0). Sangat penting untuk pengereman gerak top-down. |
 | Gravity Scale | Number | 1.00 | Pengali gravitasi scene pada entity ini (disembunyikan pada mode Top-Down). |
+| Max Fall Speed | Number | 1200 | Batas kecepatan jatuh maksimum dalam piksel per detik (disembunyikan pada mode Top-Down). |
+| Floor Snap (px) | Number | 6 | Jarak snap ke bawah dalam piksel agar body tetap menempel pada lantai datar atau slope (disembunyikan pada mode Top-Down). |
+| Step Height (px) | Number | 8 | Tinggi tangga/undakan maksimum dalam piksel yang dapat dinaiki saat berpijak (disembunyikan pada mode Top-Down). |
+| Coyote Time (s) | Number | 0.1 | Jeda toleransi dalam detik setelah meninggalkan tepi platform saat status grounded masih berlaku (disembunyikan pada mode Top-Down). |
+| Max Slope (°) | Number | 60 | Sudut slope paling curam (5 hingga 89 derajat) yang masih bisa didaki (disembunyikan pada mode Top-Down; tampil independen dari **Align to Slope**). |
 | Align to Slope | Boolean | false | Memutar entity secara otomatis agar sejajar dengan sudut slope di bawahnya (disembunyikan pada mode Top-Down). |
 | Adapt Speed | Number | 12 | Muncul saat **Align to Slope** dicentang. Mengatur seberapa cepat entity berputar mengikuti kemiringan permukaan. |
-| Max Slope (deg) | Number | 60 | Muncul saat **Align to Slope** dicentang. Sudut slope paling curam (5 hingga 89 derajat) yang masih bisa didaki oleh entity. |
 
 > [!TIP]
 > Pilih **Top-Down** pada **Motion Mode** untuk game RPG atau game top-down agar gravitasi otomatis dinonaktifkan ke 0 dan planar damping (redaman bidang datar) diterapkan secara penuh.
@@ -46,21 +50,21 @@ Pilih kombinasi **Motion Mode** dan **Gravity Scale** yang sesuai untuk berbagai
 | --- | --- | --- | --- |
 | Pemain Platformer | **Platformer** | **1.00** hingga **2.50** | Centang **Align to Slope** jika level memiliki slope. |
 | Pemain / Musuh Top-Down | **Top-Down** | **0.00** (Otomatis) | Atur **Linear Drag** ke **5.00** atau lebih tinggi agar berhenti dengan responsif. |
-| Moving Platform / Scripted | **Custom / Arcade** | **0.00** | Gerakkan menggunakan [Ping Pong Stepper](node_library/helper_tool#node-pingPongStepper) atau node kecepatan. |
+| Moving Platform / Scripted | **Custom / Arcade** | **0.00** | Gerakkan menggunakan [Math Ping Pong](node_library/math_operations#node-mathPingPong) + [Set Transform](node_library/game_entity#node-setTransform) atau node kecepatan. |
 | Dinding Statis / Prop | *(Tanpa Fisika)* | - | Pasang **Collider** (padat) saja. Tidak memerlukan Physics Body. |
 
 ## Scripting {#scripting}
 
-Gunakan node di [Physics & Collision](node_library/game_physics) dan [Helper & Tool](node_library/helper_tool) untuk menggerakkan physics body dan membaca status fisika saat game berjalan.
+Gunakan node di [Physics & Collision](node_library/game_physics) untuk menggerakkan physics body dan membaca status fisika saat game berjalan.
 
 | Node | Deskripsi |
 | --- | --- |
-| [Get Physics Info](node_library/game_physics#node-getPhysics) | Membaca velocity (kecepatan), status grounded (berpijak di tanah), drag, atau arah hadap. |
+| [Get Physics Info](node_library/game_physics#node-getPhysics) | Membaca velocity (kecepatan), status grounded (berpijak di tanah), drag, atau properti fisika. |
 | [Set Physics Info](node_library/game_physics#node-setPhysics) | Memperbarui velocity (kecepatan), **Gravity Scale**, atau **Linear Drag** saat game berjalan. |
-| [Move and Slide](node_library/game_physics#node-moveAndSlide) | Menggerakkan physics body lengkap dengan wall sliding otomatis dan deteksi ground platform. |
-| [Apply Knockback](node_library/game_physics#node-applyKnockback) | Mendorong entity menggunakan kecepatan knockback dan redaman gesekan (friction decay). |
-| [Platformer Controller](node_library/helper_tool#node-platformerController) | Node pergerakan platformer 2D lengkap dengan pemicu berjalan, melompat, dan mendarat. |
-| [Top-Down Controller](node_library/helper_tool#node-topDownController) | Node pergerakan top-down 8 arah lengkap dengan normalisasi diagonal dan sprint. |
+| [Move and Slide](node_library/game_physics#node-moveAndSlide) | Menggerakkan physics body lengkap dengan wall sliding otomatis, deteksi ground, dan filter opsional **oneWayTag**. |
+| [Apply Impulse](node_library/game_physics#node-applyImpulse) | Menerapkan dorongan kecepatan seketika (misalnya untuk lompat atau recoil). |
+| [Overlap Area](node_library/game_physics#node-overlapArea) | Mencari entity yang tumpang tindih dengan area kotak atau lingkaran lewat spatial grid. |
+| [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) | Mencari entity di dalam radius lingkaran berdasarkan tag. |
 
 ## Masalah umum {#common-issues}
 

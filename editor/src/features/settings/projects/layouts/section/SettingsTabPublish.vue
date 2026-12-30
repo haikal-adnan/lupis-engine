@@ -125,7 +125,7 @@
       <span class="flex items-center gap-2">
         Project: <strong class="text-foreground" data-testid="target-project-name">{{ currentProjectName || 'None Selected' }}</strong>
       </span>
-      <span>Lupis Engine v0.1.0</span>
+      <span>Lupis Engine v0.2.0</span>
     </div>
 
     <!-- Export App Blocking Modal with Loading Bar & Percentage -->

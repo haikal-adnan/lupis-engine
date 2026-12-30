@@ -42,6 +42,9 @@ Mengklik kanan baris layer atau entity membuka context action untuk membuat, men
 > [!WARNING]
 > Entity **World** dan elemen **User Interface** menggunakan komponen transformasi yang berbeda ([Transform & UI Transform](components/transform)). Kamu tidak bisa menyeret entity **World** ke dalam layer **User Interface**, begitu pula sebaliknya.
 
+> [!NOTE]
+> Hierarchy berukuran besar (lebih dari 60 baris terlihat) otomatis menggunakan virtual scrolling agar navigasi tetap responsif.
+
 ## Tugas umum {#common-tasks}
 
 Gunakan menu **Scene Options** di bagian atas panel untuk menambahkan scene dan memilih scene mana yang dimuat pertama kali saat game dijalankan.

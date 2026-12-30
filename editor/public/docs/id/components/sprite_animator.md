@@ -67,7 +67,7 @@ Buat animasi berjalan berulang dari baris spritesheet horizontal menggunakan **A
 
 ## Scripting {#scripting}
 
-Gunakan node di [Animation](node_library/game_animation) dan [Helper & Tool](node_library/helper_tool) untuk mengganti klip dan memicu event frame saat game berjalan.
+Gunakan node di [Animation](node_library/game_animation) untuk mengganti klip dan memicu event frame saat game berjalan.
 
 | Node | Deskripsi |
 | --- | --- |
@@ -76,8 +76,6 @@ Gunakan node di [Animation](node_library/game_animation) dan [Helper & Tool](nod
 | [Get Animator](node_library/game_animation#node-getAnimator) | Membaca **ID** klip aktif, status pemutaran, atau status pembalikan arah. |
 | [Set Animator](node_library/game_animation#node-setAnimator) | Memperbarui klip saat ini, status aktif, atau status pembalikan arah. |
 | [On Animation Frame](node_library/game_animation#node-onAnimationFrame) | Memicu eksekusi saat sebuah klip memasuki, berada di dalam, atau keluar dari rentang frame tertentu (berguna untuk suara langkah kaki atau ayunan pedang). |
-| [Platformer Animator](node_library/helper_tool#node-platformerAnimator) | Mengganti klip diam, berlari, melompat, dan jatuh secara otomatis untuk karakter platformer. |
-| [Top-Down Animator](node_library/helper_tool#node-topDownAnimator) | Mengganti klip diam dan berjalan sesuai arah hadap secara otomatis untuk karakter top-down. |
 
 ## Masalah umum {#common-issues}
 

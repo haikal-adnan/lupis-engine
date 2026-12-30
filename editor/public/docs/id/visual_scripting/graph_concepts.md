@@ -12,7 +12,8 @@ Visual scripting di Lupis Engine memungkinkanmu membuat logika game dengan mengh
 - **Peran Node**: Menggabungkan node **Event**, **Action**, dan **Pure** untuk memicu serta memproses logika game.
 - **Port Data Bertipe**: Mengirimkan angka, string, boolean, list, dan map melalui pin berkode warna.
 - **Input Langsung dan Variabel**: Mengetik nilai secara langsung, mengikat variabel, atau menghubungkan pin output dari node lain.
-- **Edge Modifier**: Mengklik data wire mana pun untuk menerapkan operasi matematika, string, atau boolean secara langsung.
+- **Edge & Execution Modifier**: Klik data wire mana pun untuk transformasi matematika, string, koleksi, atau boolean langsung, atau klik execution wire untuk modifier **Condition**, **Delay**, dan **Cooldown** (mendukung operand dan durasi berbasis variabel).
+- **Trigger, Group & Validasi**: Konfigurasi trigger **Exec In** langsung pada node action, rapikan graph dengan **Visual Group Frames** yang bisa diciutkan, atur tampilan/snap di **Graph Settings**, dan pantau badge validasi statis **E:\<n\>** / **W:\<n\>**.
 :::
 
 ## Konsep utama {#key-concepts}
@@ -38,7 +39,11 @@ Node menerima input di sisi kiri dan mengirimkan output dari sisi kanan. Warna p
 | any | Any | Abu-abu | Menerima atau mengeluarkan tipe data apa pun. |
 
 > [!NOTE]
-> Memilih sebuah node menampilkan bagian **Header**, **Parameters**, dan **Ports Configuration** di [Property Inspector](interface/property_inspector). Di bagian **Parameters**, klik tombol toggle di samping input yang tidak terhubung untuk berpindah antara **Direct Input** dan binding **Variable**.
+> Memilih sebuah node menampilkan bagian **Header**, **Exec In** (untuk node action yang memiliki port **execIn**), **Parameters**, dan **Ports Configuration** di [Property Inspector](interface/property_inspector). Di bagian **Parameters**, klik tombol toggle di samping input yang tidak terhubung untuk berpindah antara **Direct Input** dan binding **Variable**.
+>
+> Node action menerima **lebih dari satu execution wire masuk** pada **execIn**, sedangkan port input data memakai perilaku **single-wire last-wins**. Menyetel **Exec In** ke **On Tick**, **On Scene Start**, atau **On Signal** memicu node otomatis tanpa wire (ditandai badge di header node; wire masuk yang bertabrakan akan memunculkan peringatan).
+>
+> Deskripsi node diisi otomatis dengan salinan khusus instance dari default blueprint saat node ditempatkan atau di-reset, sehingga perubahan tidak memengaruhi blueprint atau instance lain.
 
 ## Cara kerja {#how-it-works}
 
@@ -50,11 +55,15 @@ Saat kamu membuka tab script dari panel **Scripts**, sidebar kiri berpindah ke *
 3. Klik dua kali sebuah node atau seret ke atas kanvas untuk menempatkannya.
 4. Seret dari pin output di sisi kanan (**execOut** atau output data) ke pin input di sisi kiri pada node lain untuk menghubungkan wire.
 5. Pilih sebuah node untuk mengedit nilai input yang tidak terhubung di bagian **Parameters** pada [Property Inspector](interface/property_inspector).
-6. Klik data wire mana pun di antara dua node untuk membuka bagian **Edge Modifier**, tempat kamu bisa menerapkan operasi langsung seperti **Add (+)**, **Multiply (x)**, **Append (Suffix)**, atau **Invert (NOT !)** tanpa menambahkan node tambahan.
+6. Klik wire mana pun di antara dua node untuk membuka bagian **Edge Modifier**: pada **data wire**, terapkan operasi langsung seperti **Add (+)**, **Multiply (x)**, **Append (Suffix)**, **Invert (NOT !)**, atau helper list (**at_index**, **first**, **last**, **random**, **count**) dengan operand langsung atau variabel; pada **execution wire**, atur **Condition**, **Delay**, atau **Cooldown** dengan durasi langsung atau variabel.
+7. Klik kanan node yang dipilih dan pilih **Group Selection** untuk membungkusnya ke dalam **Visual Group Frame** (lengkap dengan aksi **Remove from Group**, **Rename Group**, **Ungroup (Keep Nodes)**, dan **Delete Group & Nodes**). Klik dua kali header group atau tombol **-**/**+** untuk menciutkan/membuka frame menjadi kartu ringkas dengan ringkasan trigger dan proxy wire putus-putus.
+8. Saat tidak ada node atau wire yang dipilih, gunakan panel **Graph Settings** di sisi kanan untuk mengatur toggle **hideWires**, **hideWireBadges**, **hideGroups**, **hideGrid**, **hideValidationBadges**, **muteSelectionDimming**, **snapToGrid**, dan **preventOverlap** (disimpan lokal di `lupis-graph-prefs`), aksi massal group (**Expand All**, **Collapse All**, **Ungroup All**), pembersihan kanvas (**Reset Camera**, **Snap All to Grid**, **Select Orphan Nodes**, **Select Invalid Nodes**), serta ringkasan **Graph Info**.
 :::
 
 > [!TIP]
-> Node dinamis seperti [Switch](node_library/flow_logic#node-logicSwitch), [Add](node_library/math_operations#node-mathAdd), dan [Set Transform](node_library/game_entity#node-setTransform) memungkinkanmu menambah atau menghapus port di **Parameters** atau **Ports Configuration** menggunakan **+ Add Case**, **+ Add Value**, atau **+ Select property...**.
+> Node dinamis seperti [Switch](node_library/flow_logic#node-logicSwitch), [Add](node_library/math_operations#node-mathAdd), dan [Set Transform](node_library/game_entity#node-setTransform) memungkinkanmu menambah atau menghapus port di **Parameters** atau **Ports Configuration** menggunakan **+ Add Case**, **+ Add Value**, atau **+ Select property...**. Node [Get Variable](node_library/system_utilities#node-variableGet) dan [Set Variable](node_library/system_utilities#node-variableSet) juga mendukung **Add Variable** untuk membaca atau menulis banyak variabel sekaligus dalam satu node.
+>
+> Edge rusak, variabel hilang, ketidakcocokan tipe, konflik **Exec In**, error sintaks, dan orphan node ditampilkan langsung di header node melalui badge **E:\<n\>** (error) dan **W:\<n\>** (warning) dengan tooltip saat hover.
 
 ## Contoh {#example}
 

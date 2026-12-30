@@ -42,6 +42,9 @@ Right-clicking a layer or entity row opens context actions for spawning, organiz
 > [!WARNING]
 > **World** entities and **User Interface** elements use different transform components ([Transform & UI Transform](components/transform)). You cannot drag a **World** entity into a **User Interface** layer, or vice versa.
 
+> [!NOTE]
+> Large hierarchies (over 60 visible rows) automatically use virtual scrolling to keep tree navigation responsive.
+
 ## Common tasks {#common-tasks}
 
 Use the **Scene Options** menu at the top of the panel to add scenes and choose which scene loads first when your game starts.

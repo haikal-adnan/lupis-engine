@@ -16,11 +16,11 @@ describe('SettingsTabAbout Integration', () => {
     // Version badge and version row
     const versionBadge = wrapper.find('[data-testid="about-engine-version-badge"]');
     expect(versionBadge.exists()).toBe(true);
-    expect(versionBadge.text()).toBe('v0.1.0');
+    expect(versionBadge.text()).toBe('v0.2.0');
 
     const versionText = wrapper.find('[data-testid="about-engine-version"]');
     expect(versionText.exists()).toBe(true);
-    expect(versionText.text()).toBe('0.1.0');
+    expect(versionText.text()).toBe('0.2.0');
 
     // GitHub link with icon
     const githubLink = wrapper.find('[data-testid="about-github-link"]');

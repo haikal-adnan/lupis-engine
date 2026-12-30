@@ -58,15 +58,16 @@ Siapkan karakter yang memiliki kapsul fisika padat sekaligus hitbox serangan di 
 
 ## Scripting {#scripting}
 
-Gunakan node di [Physics & Collision](node_library/game_physics) dan [Helper & Tool](node_library/helper_tool) untuk mendeteksi collision, trigger, dan serangan berdasarkan **Script ID**.
+Gunakan node di [Physics & Collision](node_library/game_physics) untuk mendeteksi collision, trigger, dan overlap spasial berdasarkan **Script ID** atau tag.
 
 | Node | Deskripsi |
 | --- | --- |
 | [Solid Collision](node_library/game_physics#node-solidCollision) | Memeriksa collision fisik terhadap collider **Solid (Physics)** dan tilemap padat. |
 | [Trigger Zone](node_library/game_physics#node-triggerZone) | Memicu **onEnter**, **onStay**, dan **onExit** saat entity saling overlap dengan bentuk **Trigger**, **Hitbox**, atau **Hurtbox**. |
+| [Overlap Area](node_library/game_physics#node-overlapArea) | Memeriksa entity yang tumpang tindih dengan area kotak atau lingkaran untuk hitbox maupun sensor khusus. |
+| [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) | Mencari entity dalam radius lingkaran memanfaatkan spatial hash grid. |
 | [Manage Collider](node_library/game_physics#node-manageCollider) | Mengaktifkan, menonaktifkan, mengubah ukuran, atau memperbarui bentuk collider tertentu berdasarkan **Script ID** saat game berjalan. |
 | [Raycast 2D](node_library/game_physics#node-raycast2D) | Menembakkan garis raycast untuk mendeteksi collider di sepanjang arah tertentu. |
-| [Platformer Combat](node_library/helper_tool#node-platformerCombat) | Mengaktifkan collider **Hitbox** serangan selama kombo jarak dekat dan mendeteksi benturan terhadap bentuk **Hurtbox** musuh. |
 
 ## Masalah umum {#common-issues}
 

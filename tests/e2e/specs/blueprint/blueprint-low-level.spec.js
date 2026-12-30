@@ -317,7 +317,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
         {
           id: 'notif',
           type: 'uiNotification',
-          pos: { x: 850, y: 100 },
+          pos: { x: 350, y: 420 },
           inspectorValues: { message: { value: 'Frozen Move Slide Passed', type: 'string' } },
         },
       ],

@@ -112,7 +112,7 @@ test.describe('Blueprint Pyramid Mid-Level: Logic & Utility Nodes E2E Testing', 
         {
           id: 'notif',
           type: 'uiNotification',
-          pos: { x: 800, y: 100 },
+          pos: { x: 350, y: 450 },
           inspectorValues: { message: { value: 'Equal Success', type: 'string' } },
         },
       ],

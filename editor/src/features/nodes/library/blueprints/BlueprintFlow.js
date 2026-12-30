@@ -738,13 +738,13 @@ return;`
             allowedStates: 'playing'
           },
           code:
-`const current = String(inputs.state ?? '').trim();
+`const current = String(inputs.state || '').trim();
 const rawAllowed = inputs.allowedStates;
 let list = [];
 if (Array.isArray(rawAllowed)) {
   list = rawAllowed.map(s => String(s).trim());
 } else {
-  const str = String(rawAllowed ?? '').trim();
+  const str = String(rawAllowed || '').trim();
   if (str.startsWith('[')) {
     try {
       const parsed = JSON.parse(str);

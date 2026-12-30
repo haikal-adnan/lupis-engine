@@ -28,13 +28,15 @@ editor/
 │   ├── app/                     # App bootstrapping and router configuration
 │   ├── assets/                  # CSS stylesheets, animations, and global Tailwind imports
 │   ├── features/                # Domain-driven feature modules
+│   │   ├── ai/                  # AI assistant docs, contracts, and integration
 │   │   ├── animators/           # 2D Sprite Animator Editor and clip hierarchy
 │   │   ├── assets/              # Asset browser, file uploading, and OPFS caching
 │   │   ├── builders/            # Interactive shape builder and tilemap brush logic
 │   │   ├── consoles/            # Real-time runtime console and log filters
-│   │   ├── dashboards/          # Project dashboard and template creation
+│   │   ├── dashboards/          # Project dashboard, template creation, and import conflict handling
 │   │   ├── docs/                # In-app documentation browser component
 │   │   ├── engines/             # EventBus bridge and synchronization with WebGL core
+│   │   ├── export/              # Client-side web bundle exporter (.ZIP)
 │   │   ├── folders/             # Folder tree management for project assets
 │   │   ├── historys/            # Atomic undo/redo transaction engine
 │   │   ├── inspectors/          # Property inspector and ECS component bindings
@@ -109,7 +111,7 @@ npm run test
 npm run test:run
 ```
 
-All 1,060+ unit and integration tests across 88 test suites must pass prior to opening a Pull Request.
+All unit, integration, and system tests must pass prior to opening a Pull Request.
 
 ---
 

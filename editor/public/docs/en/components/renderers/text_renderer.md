@@ -60,15 +60,15 @@ Create a centered score counter with an outline and drop shadow so it remains re
 
 ## Scripting {#scripting}
 
-Use the nodes in [Rendering & Camera](node_library/game_renderer), [Flow & Logic](node_library/flow_logic), and [Helper & Tool](node_library/helper_tool) to update text dynamically at runtime.
+Use the nodes in [Rendering & Camera](node_library/game_renderer), [Flow & Logic](node_library/flow_logic), and [Audio & System](node_library/system_utilities) to update text dynamically at runtime.
 
 | Node | Description |
 | --- | --- |
 | [Get Text](node_library/game_renderer#node-getText) | Reads the current text string, font size, color, or opacity. |
 | [Set Text](node_library/game_renderer#node-setText) | Updates the displayed text string, font size, color, or opacity at runtime. |
 | [Format String](node_library/system_utilities#node-stringFormat) | Builds dynamic strings such as score or health labels using placeholders. |
-| [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) | Reveals text character by character with configurable speed and skip support. |
-| [Dialogue Runner](node_library/helper_tool#node-vnDialogueRunner) | Runs full dialogue sequences with speaker names, portraits, and typewriter text. |
+| [String Substring](node_library/system_utilities#node-stringSubstring) | Slices text ranges for custom dialogue or label displays. |
+| [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) | Reveals text character by character with configurable speed, skip support, and stable full-line wrapping. |
 
 ## Common issues {#common-issues}
 

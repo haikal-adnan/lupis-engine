@@ -158,7 +158,7 @@ describe('Script Store Integration Test', () => {
       scriptStore.updateEdgeModifier('edge-1', { label: 'Go Next' })
 
       const edge = scriptStore.activeScript.edges[0]
-      expect(edge.modifier.condition).toBe('true')
+      expect(edge.modifier.condition).toBeUndefined()
       expect(edge.modifier.label).toBe('Go Next')
     })
   })

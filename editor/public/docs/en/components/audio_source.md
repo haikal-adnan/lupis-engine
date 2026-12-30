@@ -54,16 +54,20 @@ Configure seamless background music that starts automatically and keeps playing 
 
 ## Scripting {#scripting}
 
-Use the nodes in [Audio & System](node_library/system_utilities) and [Helper & Tool](node_library/helper_tool) to trigger sounds and control mixer channels at runtime.
+Use the nodes in [Audio & System](node_library/system_utilities) and [UI Widgets](node_library/ui_widgets) to trigger sounds, control playback transport, and adjust mixer channels at runtime.
 
 | Node | Description |
 | --- | --- |
 | [Play Audio](node_library/system_utilities#node-playAudio) | Plays the audio source on a target entity. |
+| [Pause Audio](node_library/system_utilities#node-pauseAudio) | Pauses active playback while preserving the current timestamp. |
+| [Resume Audio](node_library/system_utilities#node-resumeAudio) | Resumes a paused audio source from where it stopped. |
+| [Seek Audio](node_library/system_utilities#node-seekAudio) | Jumps playback to a specific position in seconds. |
+| [Get Audio Position](node_library/system_utilities#node-getAudioPosition) | Reads the current playback timestamp for saving or syncing audio. |
 | [Stop Audio](node_library/system_utilities#node-stopAudio) | Stops audio playback on a target entity. |
 | [Set Volume](node_library/system_utilities#node-setAudioVolume) | Sets the volume (0 to 100) of the master bus or a specific channel (**background**, **sfx**, or **voice**). |
 | [Get Volume](node_library/system_utilities#node-getAudioVolume) | Reads the current volume of an audio channel. |
 | [Set Channel Mute](node_library/system_utilities#node-setAudioMute) | Mutes or unmutes an audio channel. |
-| [Volume Slider Manager](node_library/helper_tool#node-volumeSliderManager) | Connects a UI slider directly to an audio channel volume. |
+| [Volume Slider Manager](node_library/ui_widgets#node-volumeSliderManager) | Connects a UI slider directly to an audio channel volume. |
 
 ## Common issues {#common-issues}
 

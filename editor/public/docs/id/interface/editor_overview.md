@@ -64,6 +64,8 @@ Gunakan panel **Assets** di bottom dock untuk mengimpor file media dan memasangn
 
 > [!NOTE]
 > Seret garis pembatas pada panel kiri, panel kanan, atau bottom dock untuk mengubah ukurannya. Klik ikon lipat di bagian atas panel samping untuk melipatnya menjadi bar sempit.
+>
+> Pada tab **diagram**, overlay bawah desktop beralih menjadi toggle graph cepat (**Snap to Grid**, **Hide/Show Wires**, **Prevent Overlap**) yang tersinkronisasi dengan **Graph Settings**. Pada perangkat sentuh, aktifkan kontrol **Mobile Editor** di **Project Settings > Preferences** untuk tata letak panel responsif, tombol **+** sekali ketuk di **NodeLibrary**, tombol aksi di header node graph, toggle **Marquee** eksplisit (Tilemap dan Node Graph), tombol **Commit** / **Cancel** draf shape, serta navigasi pinch/pan 2 jari di kanvas Tilemap, Node Graph, dan Animator.
 
 ## Shortcut {#shortcuts}
 

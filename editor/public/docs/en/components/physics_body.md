@@ -31,9 +31,13 @@ The **Physics Body** component connects an entity to the 2D physics simulation. 
 | Motion Mode | String | Platformer (Side-Scroll) | Sets the motion archetype: **Platformer (Side-Scroll)**, **Top-Down** (0 gravity, planar damping), or **Custom / Arcade**. |
 | Linear Drag | Number | 1.00 | Resistance that slows velocity over time (minimum 0). Crucial for top-down braking friction. |
 | Gravity Scale | Number | 1.00 | Multiplier for scene gravity on this entity (hidden in Top-Down mode). |
+| Max Fall Speed | Number | 1200 | Terminal downward speed limit in pixels per second (hidden in Top-Down mode). |
+| Floor Snap (px) | Number | 6 | Downward snap distance in pixels to keep the body grounded on flat or sloped floors (hidden in Top-Down mode). |
+| Step Height (px) | Number | 8 | Maximum ledge height in pixels the body can step up while grounded (hidden in Top-Down mode). |
+| Coyote Time (s) | Number | 0.1 | Grace window in seconds after leaving a ledge where ground checks can still succeed (hidden in Top-Down mode). |
+| Max Slope (°) | Number | 60 | Steepest slope angle (5 to 89 degrees) the entity can climb (hidden in Top-Down mode; shown independently of **Align to Slope**). |
 | Align to Slope | Boolean | false | Rotates the entity automatically to match the angle of sloped surfaces beneath it (hidden in Top-Down mode). |
 | Adapt Speed | Number | 12 | Visible when **Align to Slope** is checked. Controls how fast the entity rotates to match a slope. |
-| Max Slope (deg) | Number | 60 | Visible when **Align to Slope** is checked. Steepest slope angle (5 to 89 degrees) the entity can climb. |
 
 > [!TIP]
 > Select **Top-Down** in **Motion Mode** for RPGs or top-down games to automatically set gravity to 0 and apply full planar damping.
@@ -46,21 +50,21 @@ Choose the right combination of **Motion Mode** and **Gravity Scale** for common
 | --- | --- | --- | --- |
 | Platformer Player | **Platformer** | **1.00** to **2.50** | Check **Align to Slope** if your level has angled ramps. |
 | Top-Down Player / Enemy | **Top-Down** | **0.00** (Auto) | Set **Linear Drag** to **5.00** or higher for crisp stopping. |
-| Moving Platform / Scripted | **Custom / Arcade** | **0.00** | Move with [Ping Pong Stepper](node_library/helper_tool#node-pingPongStepper) or velocity nodes. |
+| Moving Platform / Scripted | **Custom / Arcade** | **0.00** | Move with [Math Ping Pong](node_library/math_operations#node-mathPingPong) + [Set Transform](node_library/game_entity#node-setTransform) or velocity nodes. |
 | Static Wall / Prop | *(No Physics)* | N/A | Only add **Collider** (solid). No Physics Body needed. |
 
 ## Scripting {#scripting}
 
-Use the nodes in [Physics & Collision](node_library/game_physics) and [Helper & Tool](node_library/helper_tool) to move bodies and read physics states at runtime.
+Use the nodes in [Physics & Collision](node_library/game_physics) to move bodies and read physics states at runtime.
 
 | Node | Description |
 | --- | --- |
-| [Get Physics Info](node_library/game_physics#node-getPhysics) | Reads velocity, grounded state, drag, or facing direction. |
+| [Get Physics Info](node_library/game_physics#node-getPhysics) | Reads velocity, grounded state, drag, or physics properties. |
 | [Set Physics Info](node_library/game_physics#node-setPhysics) | Updates velocity, **Gravity Scale**, or **Linear Drag** at runtime. |
-| [Move and Slide](node_library/game_physics#node-moveAndSlide) | Moves a body with automatic wall sliding and ground detection. |
-| [Apply Knockback](node_library/game_physics#node-applyKnockback) | Pushes an entity with an impulse velocity and friction decay. |
-| [Platformer Controller](node_library/helper_tool#node-platformerController) | Complete 2D platformer movement node with walking, jumping, and landing triggers. |
-| [Top-Down Controller](node_library/helper_tool#node-topDownController) | Complete 8-directional top-down movement node with diagonal normalization and sprinting. |
+| [Move and Slide](node_library/game_physics#node-moveAndSlide) | Moves a body with automatic wall sliding, ground detection, and optional **oneWayTag** drop-through filtering. |
+| [Apply Impulse](node_library/game_physics#node-applyImpulse) | Applies an instantaneous velocity impulse (such as jumping or recoil). |
+| [Overlap Area](node_library/game_physics#node-overlapArea) | Queries entities overlapping a box or circle area via the spatial grid. |
+| [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) | Finds entities within a circular radius filtered by tag. |
 
 ## Common issues {#common-issues}
 

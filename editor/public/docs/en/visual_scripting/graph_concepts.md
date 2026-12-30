@@ -12,7 +12,8 @@ Visual scripting in Lupis Engine lets you create gameplay logic by wiring nodes 
 - **Node Roles**: Combine **Event**, **Action**, and **Pure** nodes to trigger and process game logic.
 - **Typed Data Ports**: Pass numbers, strings, booleans, lists, and maps through color-coded pins.
 - **Direct & Variable Inputs**: Type values directly, bind a variable, or connect another node's output pin.
-- **Edge Modifiers**: Click any data wire to apply math, string, or boolean operations inline.
+- **Edge & Execution Modifiers**: Click any data wire for inline math, string, collection, or boolean transforms, or click any execution wire for **Condition**, **Delay**, and **Cooldown** modifiers (including variable-bound operands and durations).
+- **Triggers, Groups & Validation**: Configure **Exec In** triggers directly on action nodes, organize graphs with collapsible **Visual Group Frames**, tune view/snapping in **Graph Settings**, and inspect static **E:\<n\>** / **W:\<n\>** validation badges.
 :::
 
 ## Key concepts {#key-concepts}
@@ -38,7 +39,11 @@ Nodes receive inputs on their left side and send outputs from their right side. 
 | any | Any | Gray | Accepts or outputs any data type. |
 
 > [!NOTE]
-> Selecting a node displays its **Header**, **Parameters**, and **Ports Configuration** sections in the [Property Inspector](interface/property_inspector). In **Parameters**, click the toggle button next to any unconnected input to switch between **Direct Input** and **Variable** binding.
+> Selecting a node displays its **Header**, **Exec In** (for action nodes with an **execIn** port), **Parameters**, and **Ports Configuration** sections in the [Property Inspector](interface/property_inspector). In **Parameters**, click the toggle button next to any unconnected input to switch between **Direct Input** and **Variable** binding.
+>
+> Action nodes accept **multiple incoming execution wires** on **execIn**, while data input ports use **single-wire last-wins** behavior. Setting **Exec In** to **On Tick**, **On Scene Start**, or **On Signal** auto-triggers the node without a wire (a badge appears on the node header, and conflicting wires trigger a warning).
+>
+> Node **description** fields are pre-filled with an instance-only copy of the blueprint default when placed or reset so edits do not modify the blueprint or other instances.
 
 ## How it works {#how-it-works}
 
@@ -50,11 +55,15 @@ When you open a script tab from the **Scripts** panel, the left sidebar switches
 3. Double-click a node or drag it onto the canvas to place it.
 4. Drag from a right-side output pin (**execOut** or a data output) to a left-side input pin on another node to connect a wire.
 5. Select a node to edit its unconnected input values in the **Parameters** section of the [Property Inspector](interface/property_inspector).
-6. Click any data wire between two nodes to open the **Edge Modifier** section, where you can apply inline operations such as **Add (+)**, **Multiply (x)**, **Append (Suffix)**, or **Invert (NOT !)** without adding an extra node.
+6. Click any wire between two nodes to open the **Edge Modifier** section: on **data wires**, apply inline operations such as **Add (+)**, **Multiply (x)**, **Append (Suffix)**, **Invert (NOT !)**, or list helpers (**at_index**, **first**, **last**, **random**, **count**) with direct or variable-bound operands; on **execution wires**, configure **Condition**, **Delay**, or **Cooldown** with direct or variable-bound durations.
+7. Right-click selected nodes and choose **Group Selection** to organize them into a flat **Visual Group Frame** (with **Remove from Group**, **Rename Group**, **Ungroup (Keep Nodes)**, and **Delete Group & Nodes** actions). Double-click a group header or click its **-**/**+** toggle to collapse/expand it into a compact card with trigger summaries and dashed proxy wires.
+8. With no node or edge selected, use the **Graph Settings** panel on the right to toggle **hideWires**, **hideWireBadges**, **hideGroups**, **hideGrid**, **hideValidationBadges**, **muteSelectionDimming**, **snapToGrid**, and **preventOverlap** (stored locally in `lupis-graph-prefs`), run bulk group actions (**Expand All**, **Collapse All**, **Ungroup All**), clean up the canvas (**Reset Camera**, **Snap All to Grid**, **Select Orphan Nodes**, **Select Invalid Nodes**), and review **Graph Info**.
 :::
 
 > [!TIP]
-> Dynamic nodes such as [Switch](node_library/flow_logic#node-logicSwitch), [Add](node_library/math_operations#node-mathAdd), and [Set Transform](node_library/game_entity#node-setTransform) let you add or remove ports in **Parameters** or **Ports Configuration** using **+ Add Case**, **+ Add Value**, or **+ Select property...**.
+> Dynamic nodes such as [Switch](node_library/flow_logic#node-logicSwitch), [Add](node_library/math_operations#node-mathAdd), and [Set Transform](node_library/game_entity#node-setTransform) let you add or remove ports in **Parameters** or **Ports Configuration** using **+ Add Case**, **+ Add Value**, or **+ Select property...**. Multi-variable [Get Variable](node_library/system_utilities#node-variableGet) and [Set Variable](node_library/system_utilities#node-variableSet) nodes also support **Add Variable** to read or write multiple variables atomically in one node.
+>
+> Invalid edges, missing variables, type mismatches, **Exec In** conflicts, syntax errors, and orphan nodes are surfaced directly on node headers via **E:\<n\>** (error) and **W:\<n\>** (warning) badges with hover tooltips.
 
 ## Example {#example}
 

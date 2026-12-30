@@ -20,7 +20,7 @@ Lupis Engine menyimpan proyek aktifmu di penyimpanan lokal yang cepat dan memung
 Kamu bisa membuat, mengimpor, mengubah nama, dan mem-backup proyek dari dashboard **My Projects**.
 
 :::steps
-1. Untuk mengimpor backup proyek yang sudah ada, seret dan lepas file **.lupisproject** ke bagian mana pun di dashboard **My Projects**, atau klik **Load Project** lalu pilih file-nya.
+1. Untuk mengimpor backup proyek yang sudah ada, seret dan lepas file **.lupisproject** ke bagian mana pun di dashboard **My Projects**, atau klik **Load Project** lalu pilih file-nya. Jika proyek dengan ID yang sama sudah ada, dialog konflik impor menyediakan opsi **Override**, buat sebagai proyek baru (ID di-remap dengan akhiran **(Copy)**), atau **Cancel**.
 2. Klik kanan proyek mana pun di dashboard untuk membuka menu konteksnya.
 3. Pilih **Open** atau **Open in New Tab** untuk membuka proyek di workspace [Gambaran Umum Editor](interface/editor_overview).
 4. Pilih **Save Project** untuk men-download file backup **.lupisproject** terkompresi ke komputermu.
@@ -37,11 +37,11 @@ Di dalam editor, buka **Project Settings** untuk mengatur metadata game, scene a
 | Tab pengaturan | Opsi utama | Fungsi |
 | --- | --- | --- |
 | **Project Info** | **Project Name**, **Version**, **Game Thumbnail**, **Enable Auto Save**, **Revert Changes** | Mengelola identitas proyek, gambar sampul (**Upload Thumbnail** atau **Capture Scene Now**), dan sinkronisasi penyimpanan. |
-| **Preferences** | Tampilan editor dan preferensi workspace | Menyesuaikan tema dan perilaku workspace visual. |
-| **Engine & Canvas** | **Initial Scene**, **Simulation Tick Rate**, **Global Background**, **Target Resolution** | Mengatur scene awal, frame rate (bawaan **60 FPS**), batas layer UI, dan preset resolusi. |
-| **Physics & Bounds** | Gravitasi global, koefisien hambatan, dan batas dunia | Mengonfigurasi gaya simulasi bawaan yang diterapkan pada entity [Physics Body](components/physics_body). |
+| **Preferences** | Tema, zoom code editor, penggaris, dan kontrol **Mobile Editor** | Menyesuaikan tampilan workspace dan kontrol sentuh lokal (**Authoring Mobile** `disable`/`partial`/`full`, **One-Finger Pan Default**, **Large Touch Handles**, **Tap-to-Connect Pins**, **In-Page Preview**). |
+| **Engine & Canvas** | **Initial Scene**, **Simulation Tick Rate**, **Global Background**, **Target Resolution**, **Scale Mode** (`fit`/`expand`), **Orientation** (`auto`/`landscape`/`portrait`), **Show Fullscreen Button** | Mengatur scene awal, frame rate (bawaan **60 FPS**), mode skala/orientasi UI, dan preset resolusi. |
+| **Physics & Bounds** | Gravitasi global, koefisien hambatan, dan **worldBounds** (batas viewport kamera) | Mengonfigurasi gaya simulasi bawaan untuk entity [Physics Body](components/physics_body) dan batas gerak kamera. |
 | **Grid & Camera** | Panduan perataan grid dan perspektif kamera bawaan | Mengatur garis bantu perataan di [Scene Viewport](interface/scene_viewport). |
-| **Resources** | Manajemen asset global, kompresi, dan volume audio | Mengonfigurasi penyimpanan cache asset, pengemasan tekstur, dan volume suara utama. |
+| **Resources** | Profil resource **Editor**, **Preview**, dan **Runtime** (preset `high` / `balanced` / `low`) | Mengatur **Max DPR**, **Texture Scale**, **Max Texture Size**, dan **GPU Power Preference** per profil, serta **Render FPS Cap**, **Max Undo History**, **Reduce UI Motion** (Editor); **Pause Editor Loop**, **Preload Audio** (Preview); dan **Suspend When Hidden** (Runtime). |
 | **Debugging** | Wireframe collider dan tampilan performa saat game berjalan | Menampilkan diagnostik visual saat kamu menguji game. |
 | **Publish & Export** | **Development (.ZIP)**, **Release (.ZIP)**, **Development (.EXE)**, **Release (.EXE)**, **Export (.lupisproject)** | Mengemas proyekmu menjadi paket distribusi atau arsip backup. |
 | **About** | Versi engine, link repositori, dan komunitas | Menampilkan informasi versi rilis engine, dokumentasi, dan link eksternal. |
@@ -69,6 +69,10 @@ Tab **Publish & Export** (**Build & Publish Module**) di **Project Settings** me
 
 > [!WARNING]
 > Mengompilasi **Desktop App (.EXE)** memerlukan layanan backend yang berjalan pada port **37602** (lihat [Instalasi & Pengaturan Awal](getting_started/installation#run-with-docker)). Ekspor Web (.ZIP) berjalan 100% di sisi client (client-side) browser dan tidak membutuhkan layanan backend.
+
+> [!TIP]
+> Untuk memvalidasi arsip **.lupisproject** secara headless melalui terminal (termasuk opsi smoke test 10 frame), jalankan:
+> `node service/scripts/validateProject.mjs <file.lupisproject> [--smoke]`
 
 ## Terkait {#related}
 

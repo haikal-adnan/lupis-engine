@@ -38,6 +38,7 @@ Configure colors, stroke thickness, and physics collision in the **Shape Rendere
 | Outline Width | Number | 0 | Stroke thickness in pixels for polygon edges, segments, and circles. |
 | Outline Color | String | #0066FF | Hex color for the outline stroke. |
 | Outline Opacity | Number | 100 | Outline stroke transparency from 0% to 100%. |
+| Lock to Transform Shape | Boolean | false | Renders and collides as a polygon matching the entity's **Transform** dimensions, pivot, scale, flip, and rotation. Disables **Open Shape Editor**, **Segment Physics**, and **Circle Physics**. |
 | Open Shape Editor | Object | - | Opens the **Shape Editor** tab to draw and move vertices. |
 | Polygon Physics | Boolean | false | Enables solid physics collision on closed polygons. |
 | Segment Physics | Boolean | false | Enables solid edge collision along drawn line segments and polylines. |
@@ -55,6 +56,7 @@ When you click **Open Shape Editor**, the right panel switches to **Custom Shape
 | Line Tool | **L** | Draws a single two-point line. |
 | Polygon Tool | **G** | Draws a closed polygon shape. Press **Enter** to close and commit. |
 | Circle Tool | **C** | Draws a circle by dragging its radius. |
+| Commit / Cancel Draft | **Enter** / **Esc** | Toolbar buttons (and shortcuts) to apply or discard an in-progress segment or polygon draft, especially on touch devices. |
 
 ## Usage examples {#usage-examples}
 
@@ -76,6 +78,9 @@ Use the nodes in [Rendering & Camera](node_library/game_renderer) and [Animation
 | --- | --- |
 | [Get Shape](node_library/game_renderer#node-getShape) | Reads fill color, outline color, outline width, or opacity from a **Shape Renderer**. |
 | [Set Shape](node_library/game_renderer#node-setShape) | Updates fill color, outline color, outline width, or opacity at runtime. |
+| [Shape Draw Rect Batch](node_library/game_renderer#node-shapeDrawRectBatch) | Draws a batch of pixel-space rectangles procedurally via **context.shape**. |
+| [Shape Clear Elements](node_library/game_renderer#node-shapeClearElements) | Clears procedural elements drawn on a **Shape Renderer**. |
+| [Shape Set Tint](node_library/game_renderer#node-shapeSetTint) | Updates the shape tint color dynamically. |
 | [Fade To](node_library/game_animation#node-tweenFadeTo) | Smoothly animates the shape's opacity over a duration. |
 
 ## Common issues {#common-issues}

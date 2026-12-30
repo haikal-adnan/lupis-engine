@@ -1,83 +1,68 @@
 ---
 title: "Triggers & Hitboxes"
 category: "Physics & Collision"
-description: "Detect non-blocking area overlaps, collect items, and activate frame-accurate melee combat hitboxes."
+description: "Detect non-blocking area overlaps, collect items, and build melee or radial hitboxes using universal spatial nodes."
 ---
 
 ## Overview {#overview}
 
-Triggers and hitboxes detect non-blocking overlaps for area checkpoints, collectible pickups, and melee or projectile combat.
+Triggers and hitboxes detect non-blocking overlaps for checkpoints, pickups, hazards, and melee or projectile combat using [Trigger Zone](node_library/game_physics#node-triggerZone), [Overlap Area](node_library/game_physics#node-overlapArea), [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius), [Manage Collider](node_library/game_physics#node-manageCollider), and [Apply Impulse](node_library/game_physics#node-applyImpulse).
 
 :::features
-- **Event-Driven Trigger Zones**: Fire entry, exit, and continuous presence events whenever an entity matching a target tag crosses a trigger boundary.
-- **Collectible Pickups**: Handle touch or key-prompt item collection with automatic bobbing, sound effects, score values, and timed respawns.
-- **Frame-Synced Combat Hitboxes**: Activate attack hitboxes during specific animation frames, chain multi-hit combos, and apply directional knockback.
+- **Event-Driven Trigger Zones**: Fire `onEnter`, `onStay`, and `onExit` when tagged entities cross a trigger volume.
+- **Spatial Box & Circle Queries**: Run `Overlap Area` and `Find Entities In Radius` against the 2D spatial hash grid for frame-accurate attacks and sensors.
+- **Dynamic Colliders & Recoil**: Toggle or resize shapes by **Script ID** with `Manage Collider` and push struck entities via `Apply Impulse`.
 :::
 
 ## Requirements {#requirements}
 
-Attach the following components and prepare the required nodes before building trigger zones, pickups, or combat hitboxes.
-
 | Requirement | Target entity | Purpose |
 | --- | --- | --- |
-| [Multi-Collider](components/multi_collider) | Trigger Zone & Pickup | Defines the overlap volume with **Type** set to **Trigger (Zone)** so entities pass through without physical blocking. |
-| [Physics Body](components/physics_body) | Player & Enemies | Moves actors in the physics simulation and receives knockback impulses during combat. |
-| [Sprite Animator](components/sprite_animator) | Player, Enemies & Pickups | Plays idle, pickup, and multi-stage attack clips synchronized with hitbox activation frames. |
-| [Script Controller](components/script_controller) | Zone, Pickup, or Actor | Runs [Trigger Zone](node_library/game_physics#node-triggerZone), [Collectable Item](node_library/helper_tool#node-collectableItem), or [Platformer Combat](node_library/helper_tool#node-platformerCombat). |
+| [Multi-Collider](components/multi_collider) | Trigger Zone & Pickup | Defines an overlap volume with **Type** set to **Trigger (Zone)**, **Hitbox (Attack)**, or **Hurtbox (Damage Zone)**. |
+| [Physics Body](components/physics_body) | Player & Enemies | Moves actors and receives recoil impulses from `Apply Impulse`. |
+| [Sprite Animator](components/sprite_animator) | Actors | Plays attack clips and triggers [On Animation Frame](node_library/game_animation#node-onAnimationFrame) events. |
+| [Script Controller](components/script_controller) | Zone, Pickup, or Actor | Runs `Trigger Zone`, `Overlap Area`, `Find Entities In Radius`, or `Manage Collider`. |
 
 ## Setup {#setup}
 
-Follow these steps to configure a non-blocking trigger zone and an animated melee combat hitbox.
-
 :::steps
-1. In the [Scene Hierarchy](interface/scene_hierarchy), create an entity for your checkpoint or collectable item (right-click **World Layer** > **Add Entity** > **Sprite** or **Shape**), then in the [Property Inspector](interface/property_inspector) open the **Add Component...** dropdown under **Actions**, select **Collider** ([Multi-Collider](components/multi_collider)), and set its **Type** to **Trigger (Zone)**.
-2. Select the player entity and set its **Tag** field in the Property Inspector header to **player** so trigger nodes can filter overlaps.
-3. Open the trigger entity's [Logic Graph](visual_scripting/graph_concepts) and wire [On Tick](node_library/game_lifecycle#node-eventTick) into [Trigger Zone](node_library/game_physics#node-triggerZone) with **Target Tag** set to **player**.
-4. Connect the **On Enter** execution output of **Trigger Zone** to your checkpoint save, dialogue trigger, or hazard damage logic.
-5. For item pickups, replace **Trigger Zone** with [Collectable Item](node_library/helper_tool#node-collectableItem), set **Collector Tag** to **player**, and connect **On Collected** to update your score variable.
-6. For melee attacks, open the player graph, add [Platformer Combat](node_library/helper_tool#node-platformerCombat), and set **Target Tag** to **enemy** and **Attack Key** to **j**.
-7. Connect **On Hit** from **Platformer Combat** to [Apply Knockback](node_library/game_physics#node-applyKnockback), passing **Hit Target** as the target entity so struck enemies recoil from the blow.
+1. Create a checkpoint or pickup entity and attach **Collider** ([Multi-Collider](components/multi_collider)) with **Type** set to **Trigger (Zone)**.
+2. Tag your player entity `player` in the **Object** section of the [Property Inspector](interface/property_inspector).
+3. On the trigger's graph, run [Trigger Zone](node_library/game_physics#node-triggerZone) every tick (`Target Tag`: `player`).
+4. Connect **On Enter** to your pickup reward logic ([Set Variable](node_library/system_utilities#node-variableSet), [Play Audio](node_library/system_utilities#node-playAudio), [Destroy Entity](node_library/game_entity#node-entityDestroy)) or checkpoint save ([Storage Set](node_library/system_utilities#node-storageSet)).
+5. For melee attacks, listen to [On Key](node_library/input_controls#node-eventOnKey) (e.g. `j`), call [Play Animation](node_library/game_animation#node-playAnimation), and during the active attack frame ([On Animation Frame](node_library/game_animation#node-onAnimationFrame)) run [Overlap Area](node_library/game_physics#node-overlapArea) (`filterTag`: `enemy`) or enable a **Hitbox (Attack)** shape via [Manage Collider](node_library/game_physics#node-manageCollider).
+6. For each hit target, trigger [Apply Impulse](node_library/game_physics#node-applyImpulse) to knock the enemy back and update health variables.
 :::
 
 ## Settings {#settings}
 
-Tune these parameters on [Trigger Zone](node_library/game_physics#node-triggerZone), [Collectable Item](node_library/helper_tool#node-collectableItem), and [Platformer Combat](node_library/helper_tool#node-platformerCombat) to control overlap detection and combat timing.
-
 | Setting | Recommended value | Effect |
 | --- | --- | --- |
-| **Target Tag / Collector Tag** | player / enemy | Filters overlap checks so only entities with the matching tag activate the trigger, pickup, or hitbox. |
-| **Pickup Mode** | collision | Collects the item immediately on touch when set to **collision**, or waits for **Interact Key** (**e**) when set to **interact_key**. |
-| **Despawn Action** | destroy | Determines whether a collected pickup destroys itself permanently, deactivates for **Respawn Time** seconds, or stays active. |
-| **Auto Bobbing** | true | Applies a smooth vertical sine wave and gentle rotation to the pickup sprite while idle. |
-| **Attacks Config** | ground & air lists | Defines each combo stage's animation clip, damage value, hitbox offset (**offsetX**, **offsetY**), size (**width**, **height**), and active frame window. |
-| **Combo Buffer Time** | 0.35 | Time window in seconds after an attack finishes before the combo counter resets to the first strike. |
-| **Attack Cooldown** | 0.25 | Minimum delay in seconds after a combo ends before the actor can initiate a new attack sequence. |
+| **Target Tag / filterTag** | `player` / `enemy` | Filters overlap queries to entities carrying the matching tag. |
+| **Attack cooldown** | `0.25s` to `0.35s` | Enforce with an execution wire **Cooldown** modifier or [Cooldown](node_library/flow_logic#node-logicCooldown). |
+| **Auto Flip with Facing / flipX** (Collider) | Checked (`true`) | Automatically mirrors offset hitbox shapes when `Transform.flipX` toggles. |
 
 ## Variations {#variations}
 
-Adapt trigger zones and hitboxes for interactive chests, enemy AI attacks, and dynamic collider toggling.
-
 | Variation | Configuration |
 | --- | --- |
-| **Prompted Chest or Door** | In [Collectable Item](node_library/helper_tool#node-collectableItem), set **Pickup Mode** to **interact_key**, **Interact Key** to **e**, and **Despawn Action** to **none** so pressing **E** plays the chest opening animation. |
-| **Enemy Melee & Aggro AI** | Wire [Enemy Combat](node_library/helper_tool#node-enemyCombat) onto an enemy entity to detect the player within an aggro radius, trigger attack clips, and spawn synchronized damage hitboxes. |
-| **Runtime Collider Resizing** | Call [Manage Collider](node_library/game_physics#node-manageCollider) to resize, offset, or disable an entity's hitbox when crouching, sliding, or entering invulnerability frames. |
-| **Hit Stop & Screen Shake** | Trigger [Shake Transform](node_library/game_animation#node-actionShakeTransform) from the **On Hit** output of [Platformer Combat](node_library/helper_tool#node-platformerCombat) to add tactile impact feedback on each strike. |
+| **Prompted Chest or Door** | Inside `Trigger Zone`'s `onStay` (or while overlapping), check [Get Key State](node_library/input_controls#node-getKeyState) (`e`, `justPressed`) before opening or triggering dialogue. |
+| **Radial Explosion or AoE** | Call [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) to gather all tagged entities inside a blast circle. |
+| **Hit Stop & Screen Shake** | Trigger [Shake Transform](node_library/game_animation#node-actionShakeTransform) when `Overlap Area` hits a target. |
 
 ## Common issues {#common-issues}
 
 | Problem | Solution |
 | --- | --- |
-| Player bounces off the trigger zone or coin instead of passing through it | Select the trigger or coin entity and set its [Multi-Collider](components/multi_collider) **Type** to **Trigger (Zone)** so it detects overlaps without solid blocking. |
-| [Trigger Zone](node_library/game_physics#node-triggerZone) never fires **On Enter** | Verify that the entering entity's **Tag** in the [Property Inspector](interface/property_inspector) matches **Target Tag** (case-insensitive) and that both entities have active colliders. |
-| [Platformer Combat](node_library/helper_tool#node-platformerCombat) plays the animation but deals no damage | Check that target enemies carry the exact tag specified in **Target Tag** (**enemy**) and that **startFrame** and **endFrame** in **Attacks Config** fall within the clip's frame count. |
-| Attack hitbox spawns on the wrong side when the player turns around | Wire the **Facing Direction** output from [Platformer Controller](node_library/helper_tool#node-platformerController) into the **Facing Direction** input of **Platformer Combat**. |
+| Player bounces off a coin or trigger zone | Change **Multi-Collider > Type** to **Trigger (Zone)**. |
+| `Trigger Zone` never fires **On Enter** | Confirm the entering entity carries the exact tag matching **Target Tag** and both colliders are enabled. |
+| Attack hitbox spawns on the wrong side | Keep **Auto Flip with Facing / flipX** enabled on the hitbox collider and flip the actor using `Transform.flipX`. |
 
 ## Related {#related}
 
 | Page | Use it when |
 | --- | --- |
 | [Physics & Slopes](behaviour/physics_and_collision/physics_and_slopes) | Configure solid collisions, sloped terrain, and one-way platforms. |
-| [Platformer Movement](behaviour/movement/platformer) | Connect horizontal facing direction and grounded state into combat nodes. |
+| [Platformer Movement](behaviour/movement/platformer) | Wire horizontal movement, jumping, and `Transform.flipX`. |
 | [Multi-Collider](components/multi_collider) | Configure collider roles, trigger zones, and shape bounds. |
-| [Helper Tool Nodes](node_library/helper_tool) | Look up all ports for Collectable Item, Platformer Combat, and Enemy Combat. |
+| [Node Library Overview](node_library/overview) | Browse all spatial and physics nodes in `game_physics`. |

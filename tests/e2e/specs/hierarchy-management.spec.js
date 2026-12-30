@@ -340,7 +340,8 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
       const worldLayer = hierarchy.nodeByName('World Layer');
       const spriteNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);
 
-      // Search for a name that does not exist
+      // Open expandable search bar and search for a name that does not exist
+      await page.getByTestId('hierarchy-search-toggle-button').click();
       await controls.fillSearch('hierarchy-search-input', 'NonExistentNode123');
       await expect(spriteNode).toBeHidden();
 

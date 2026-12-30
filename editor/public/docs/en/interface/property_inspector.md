@@ -21,7 +21,8 @@ The **Property Inspector** switches between four views depending on your active 
 
 | Selection State | Displayed Sections |
 | --- | --- |
-| Nothing selected | Shows **Quick Actions** (toggles for **Show UI Bound**, **Show World Bounds**, and collider wireframe bounds) and **Scene Properties** (**Background Color**). |
+| Nothing selected (Scene tab) | Shows **Quick Actions** (toggles for **Show UI Bound**, **Show World Bounds**, and collider wireframe bounds) and **Scene Properties** (**Background Color**). |
+| Nothing selected (Script Graph tab) | Shows **Graph Settings** with local view/snapping toggles (**hideWires**, **hideWireBadges**, **hideGroups**, **hideGrid**, **hideValidationBadges**, **muteSelectionDimming**, **snapToGrid**, **preventOverlap**), bulk **Groups** actions (**Expand All**, **Collapse All**, **Ungroup All**), **Canvas & Cleanup** tools (**Reset Camera**, **Snap All to Grid**, **Select Orphan Nodes**, **Select Invalid Nodes**), and **Graph Info**. |
 | Layer selected | Shows the **Layer** section with **ID**, **Z-Index**, **Appearance** (active, visibility, lock), and **Opacity**. |
 | Single entity selected | Shows **Object**, [Transform & UI Transform](components/transform), all attached component sections, and **Add Component...** under **Actions**. |
 | Multiple entities selected | Displays the **Multiple objects selected** message. |

@@ -1,29 +1,29 @@
 ---
-title: "User Interface (UI)"
+title: "User Interface"
 category: "Perilaku"
-description: "Bangun menu interaktif, slider audio, kotak dialog, dan tampilan HUD berbasis data."
+description: "Bangun menu interaktif, slider audio, joystick virtual analog, dan overlay HUD berbasis data."
 ---
 
 ## Gambaran umum {#overview}
 
-Perilaku user interface (UI) mengubah layer screen-space, sprite, dan entity teks menjadi menu interaktif, heads-up display (HUD), kotak dialog, serta grid berbasis data.
+Perilaku User Interface mengubah layer screen-space, shape, sprite, dan teks menjadi menu interaktif, HUD, kontrol sentuh, serta grid berbasis data.
 
 :::features
-- **Kontrol Interaktif**: Membangun tombol beranimasi, slider audio yang bisa di-drag, toggle switch, dan pilihan dialog visual novel bercabang.
-- **HUD dan Grid Berbasis Data**: Mengikat variabel langsung ke label teks, menganimasikan health bar dan progres, serta mengisi grid inventaris dari template prefab.
+- **Kontrol Interaktif**: Buat tombol beranimasi, slider audio, toggle switch, dan joystick virtual analog multi-touch.
+- **HUD & Grid Berbasis Data**: Ikat variabel langsung ke label teks, perbarui bar pengisian (`uiBarSetFill` atau `tweenFillAmount`), dan isi grid inventaris dari template prefab.
 :::
 
 ## Pilih halaman {#choose-a-page}
 
 | Halaman | Gunakan saat |
 | --- | --- |
-| [Widget Interaktif](behaviour/ui/interactive_widgets) | Kamu ingin membuat tombol yang bisa diklik, slider volume, toggle switch, dan pilihan dialog interaktif. |
-| [UI Dinamis & Data Binding](behaviour/ui/dynamic_ui) | Kamu ingin mengikat variabel game ke teks HUD, menganimasikan fill bar, dan men-spawn grid inventaris dengan data binding. |
+| [Widget Interaktif](behaviour/ui/interactive_widgets) | Membuat tombol yang bisa diklik, slider volume, toggle switch, virtual analog, dan alur dialog typewriter khusus. |
+| [UI Dinamis & Data Binding](behaviour/ui/dynamic_ui) | Mengikat variabel game ke teks HUD, menganimasikan fill bar, dan men-spawn grid inventaris berbasis data. |
 
 ## Terkait {#related}
 
 | Halaman | Gunakan saat |
 | --- | --- |
-| [Text Renderer](components/renderers/text_renderer) | Kamu ingin mengatur jenis font, ukuran, perataan, dan variable binding pada label UI. |
-| [Scene Hierarchy](interface/scene_hierarchy) | Kamu ingin membuat layer UI screen-space agar elemen HUD tetap menempel pada pandangan kamera. |
-| [Helper & Tool](node_library/helper_tool) | Kamu ingin menjelajahi seluruh node blueprint untuk widget UI, slider, dialog, dan grid spawning. |
+| [Text Renderer](components/renderers/text_renderer) | Mengatur font, ukuran, perataan, dan binding variabel pada label UI. |
+| [Scene Hierarchy](interface/scene_hierarchy) | Membuat layer UI screen-space agar elemen HUD tetap menempel di layar. |
+| [UI Widgets](node_library/ui_widgets) | Menjelajahi seluruh node widget UI, slider, switch, virtual analog, dan grid spawner. |

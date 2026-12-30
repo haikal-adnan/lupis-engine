@@ -41,7 +41,7 @@ Kamu membuat game dengan menyusun entity di dalam scene, memasang komponen untuk
 
 ## Contoh {#example}
 
-Lupis Engine menyediakan node game tingkat tinggi untuk berbagai genre 2D umum agar kamu bisa membuat prototipe mekanika secara lengkap dalam hitungan menit.
+Lupis Engine menyediakan 179 node Blueprint universal di 11 kategori (beserta proyek contoh di `examples/`) agar kamu dapat merangkai mekanika berbagai genre 2D tanpa terikat preset khusus genre.
 
 | Genre | Mekanika utama | Tempat memulai |
 | --- | --- | --- |

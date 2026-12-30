@@ -171,6 +171,14 @@ test.describe('Project Management E2E', () => {
     // Assert: Assets preserved from imported project
     await assets.ensureOpen();
     await expect(assets.card('Terrain (16x16)')).toBeVisible();
+
+    // Act: Return to dashboard and re-import same .lupisproject to verify conflict override dialog
+    await dashboard.goto();
+    await dashboard.importProject(SAMPLE_PROJECT_PATH);
+    await expect(page.getByTestId('import-conflict-title')).toBeVisible();
+    await page.getByTestId('import-conflict-override-btn').click();
+    await popup.expectPopAlert('Import Successful');
+    await expect(dashboard.card('et')).toBeVisible();
   });
 
   test('exports an imported project to .lupisproject and verifies preserved data integrity', async ({ page, dashboard, popup }) => {

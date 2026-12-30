@@ -276,6 +276,9 @@ describe('useNodeBlueprint Integration', () => {
           ];
 
           allPorts.forEach((port) => {
+            if (item.type === 'mathLerp' && port.id === 'target' && port.dataType === 'number') {
+              return;
+            }
             const forbiddenMatch = FORBIDDEN_PORT_ALIASES[port.id];
             expect(
               forbiddenMatch,

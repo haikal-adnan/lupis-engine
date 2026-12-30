@@ -22,7 +22,7 @@ Setiap variabel memiliki **Scope** yang mengatur dari mana variabel tersebut bis
 | Scope | Masa Aktif dan Visibilitas | Override Inspector | Paling Cocok Untuk |
 | --- | --- | --- | --- |
 | Local | Terpisah untuk setiap entity yang menjalankan script tersebut. Diatur ulang saat entity atau scene ditutup. | Ya (Number, String, dan Boolean muncul di Script Controller) | Kecepatan gerak, jarak patroli musuh, HP entity, flag cooldown. |
-| Global | Dipakai bersama di seluruh script dan scene di dalam proyek selama sesi game berlangsung. | Tidak (dikelola di Variable Manager) | Skor total, koin yang dikumpulkan, inventaris pemain, pengaturan audio, status misi. |
+| Global | Dipakai bersama di seluruh script dan scene di dalam proyek selama sesi game berlangsung. Opsional dapat ditandai **Persist** agar tersimpan otomatis lintas sesi melalui **context.storage**. | Tidak (dikelola di Variable Manager) | Skor total, koin yang dikumpulkan, unlock level, inventaris pemain, pengaturan audio, status misi. |
 
 Lupis Engine mendukung tiga tipe data dasar dan dua tipe koleksi terstruktur.
 
@@ -36,6 +36,8 @@ Lupis Engine mendukung tiga tipe data dasar dan dua tipe koleksi terstruktur.
 
 > [!NOTE]
 > Centang kotak **Panel** pada baris variabel di **Variable Manager** untuk menampilkan variabel tersebut di sidebar kiri **Variables** agar lebih cepat diedit dan diseret ke kanvas.
+>
+> Untuk variabel **Global**, gunakan **Set to Persist** / **Disable Persist** pada menu baris agar nilainya otomatis tersimpan lintas sesi (ditandai badge **Persist** dan disimpan pada key **context.storage** per proyek).
 
 ## Cara kerja {#how-it-works}
 
@@ -57,7 +59,7 @@ Kamu juga bisa mengikat variabel secara langsung ke port input node yang tidak t
 | Metode / Node | Deskripsi |
 | --- | --- |
 | Switch to Variable (Port Toggle) | Klik ikon variabel di samping input mana pun di bagian **Parameters** untuk mengikat variabel secara langsung dan menerapkan pengubah seperti **Add (+)**, **Invert (NOT !)**, atau **Random Item**. |
-| [Get Variable](node_library/system_utilities#node-variableGet) / [Set Variable](node_library/system_utilities#node-variableSet) | Membaca atau menulis variabel **Local** maupun **Global** di dalam graph. |
+| [Get Variable](node_library/system_utilities#node-variableGet) / [Set Variable](node_library/system_utilities#node-variableSet) | Membaca atau menulis satu maupun beberapa variabel **Local** atau **Global** dalam satu node (**Add Variable**). |
 | [List Get](node_library/data_collections#node-listGet) / [List Set](node_library/data_collections#node-listSet) | Membaca atau memperbarui sebuah item pada indeks berbasis nol tertentu di dalam **List**. |
 | [List Push](node_library/data_collections#node-listPush) / [List Remove At](node_library/data_collections#node-listRemoveAt) | Menambahkan item baru ke bagian akhir **List** atau menghapus item berdasarkan indeks. |
 | [Map Get](node_library/data_collections#node-mapGet) / [Map Set](node_library/data_collections#node-mapSet) | Membaca atau memperbarui nilai yang terkait dengan key string di dalam **Map**. |
@@ -85,6 +87,6 @@ Buat variabel global **Score**, tambahkan 10 poin saat sebuah event dipicu, lalu
 | --- | --- |
 | [Konsep Graph & Node](visual_scripting/graph_concepts) | Kamu ingin mempelajari cara kerja node, port, dan wire eksekusi. |
 | [Script Controller](components/script_controller) | Kamu ingin mengatur override variabel lokal pada masing-masing entity di dalam scene. |
-| [Collections & Data](node_library/data_collections) | Kamu ingin melihat referensi lengkap untuk ke-20 node list, map, dan data path. |
+| [Collections & Data](node_library/data_collections) | Kamu ingin melihat referensi lengkap untuk ke-24 node list, map, dan data path (termasuk **listFill**, **listFilterByField**, dan **listSortByField**). |
 | [UI Dinamis & Data Binding](behaviour/ui/dynamic_ui) | Kamu ingin mengikat variabel game ke health bar, counter, dan teks UI. |
 | [Context System API](visual_scripting/context_system_api) | Kamu ingin membaca dan menulis variabel lokal atau global di dalam kode JavaScript khusus. |

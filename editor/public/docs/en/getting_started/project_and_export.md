@@ -20,7 +20,7 @@ Lupis Engine stores your active projects in fast local storage and lets you pack
 You create, import, rename, and back up projects from the **My Projects** dashboard.
 
 :::steps
-1. To import an existing project backup, drag and drop a **.lupisproject** file anywhere onto the **My Projects** dashboard, or click **Load Project** and select the file.
+1. To import an existing project backup, drag and drop a **.lupisproject** file anywhere onto the **My Projects** dashboard, or click **Load Project** and select the file. If a project with the same ID already exists, the import conflict dialog lets you **Override** the existing project, create it as a new copy (with a remapped ID and **(Copy)** suffix), or **Cancel**.
 2. Right-click any project card on the dashboard to open its context menu.
 3. Choose **Open** or **Open in New Tab** to launch the project in the [Editor Overview](interface/editor_overview) workspace.
 4. Choose **Save Project** to download a compressed **.lupisproject** backup file to your computer.
@@ -37,11 +37,11 @@ Inside the editor, open **Project Settings** to configure your game's metadata, 
 | Settings tab | Key options | Purpose |
 | --- | --- | --- |
 | **Project Info** | **Project Name**, **Version**, **Game Thumbnail**, **Enable Auto Save**, **Revert Changes** | Manages project identity, cover images (**Upload Thumbnail** or **Capture Scene Now**), and storage sync. |
-| **Preferences** | Editor appearance and workspace preferences | Customizes theme and visual workspace behavior. |
-| **Engine & Canvas** | **Initial Scene**, **Simulation Tick Rate**, **Global Background**, **Target Resolution** | Sets the startup scene, frame rate (default **60 FPS**), UI layer bounds, and resolution presets. |
-| **Physics & Bounds** | Global gravity, drag coefficients, and world boundary limits | Configures default simulation forces applied to [Physics Body](components/physics_body) entities. |
+| **Preferences** | Theme, code editor zoom, rulers, and **Mobile Editor** controls | Customizes workspace appearance and local touch controls (**Authoring Mobile** `disable`/`partial`/`full`, **One-Finger Pan Default**, **Large Touch Handles**, **Tap-to-Connect Pins**, **In-Page Preview**). |
+| **Engine & Canvas** | **Initial Scene**, **Simulation Tick Rate**, **Global Background**, **Target Resolution**, **Scale Mode** (`fit`/`expand`), **Orientation** (`auto`/`landscape`/`portrait`), **Show Fullscreen Button** | Sets the startup scene, frame rate (default **60 FPS**), UI scaling/orientation behavior, and resolution presets. |
+| **Physics & Bounds** | Global gravity, drag coefficients, and **worldBounds** (camera viewport limits) | Configures default simulation forces for [Physics Body](components/physics_body) entities and camera clamping boundaries. |
 | **Grid & Camera** | Grid snapping guidelines and default camera perspective | Controls alignment guides in the [Scene Viewport](interface/scene_viewport). |
-| **Resources** | Global asset management, compression, and audio volume | Configures resource caching, texture packing, and master volume defaults. |
+| **Resources** | **Editor**, **Preview**, and **Runtime** resource profiles (`high` / `balanced` / `low` presets) | Configures **Max DPR**, **Texture Scale**, **Max Texture Size**, and **GPU Power Preference** per profile, plus **Render FPS Cap**, **Max Undo History**, **Reduce UI Motion** (Editor); **Pause Editor Loop**, **Preload Audio** (Preview); and **Suspend When Hidden** (Runtime). |
 | **Debugging** | Collider wireframes and runtime performance overlays | Displays visual diagnostics while testing your game. |
 | **Publish & Export** | **Development (.ZIP)**, **Release (.ZIP)**, **Development (.EXE)**, **Release (.EXE)**, **Export (.lupisproject)** | Packages your project into distributable builds or backup archives. |
 | **About** | Engine version, repository link, and community | Shows engine build version, documentation, and external links. |
@@ -69,6 +69,10 @@ The **Publish & Export** tab (**Build & Publish Module**) in **Project Settings*
 
 > [!WARNING]
 > Compiling a **Desktop App (.EXE)** requires the backend service running on port **37602** (see [Installation & Setup](getting_started/installation#run-with-docker)). Web (.ZIP) exports run 100% client-side in the browser and do not need the backend service.
+
+> [!TIP]
+> To validate a **.lupisproject** archive headlessly from the command line (including an optional 10-frame smoke test), run:
+> `node service/scripts/validateProject.mjs <file.lupisproject> [--smoke]`
 
 ## Related {#related}
 

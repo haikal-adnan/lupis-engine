@@ -94,7 +94,7 @@ describe('useDocsLogic & Node Library Documentation Contract', () => {
       'node_library/math_operations',
       'node_library/game_lifecycle',
       'node_library/system_utilities',
-      'node_library/helper_tool',
+      'node_library/ui_widgets',
       'node_library/custom'
     ]);
   });

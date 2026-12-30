@@ -93,8 +93,9 @@ test.describe('Custom Node & Code Panel E2E Testing Suite', () => {
     const nodeId = await customNode.getAttribute('data-node-id');
     await nodeGraph.selectNodeById(nodeId);
 
-    // 2. Open Code Editor from Inspector Header Menu
-    await nodeInspector.openCodePanelFromHeader();
+    // 2. Open Code Editor via right-click node context menu ("Edit Code")
+    await nodeGraph.nodeById(nodeId).click({ button: 'right' });
+    await nodeGraph.page.getByText('Edit Code').click();
 
     // 3. Verify Code Panel is open and displays correct indicators
     await codePanel.ensureReady();
@@ -142,9 +143,9 @@ test.describe('Custom Node & Code Panel E2E Testing Suite', () => {
     // Verify system node is not custom initially
     await expect(nodeInspector.customBadge).toHaveCount(0);
 
-    // 2. Double click node on graph to open Code Editor
-    const nodeEl = nodeGraph.nodeById(nodeId);
-    await nodeEl.dblclick();
+    // 2. Open Code Editor via right-click node context menu ("Edit Code")
+    await nodeGraph.nodeById(nodeId).click({ button: 'right' });
+    await nodeGraph.page.getByText('Edit Code').click();
 
     // Verify Code Panel indicates read-only system node
     await codePanel.ensureReady();

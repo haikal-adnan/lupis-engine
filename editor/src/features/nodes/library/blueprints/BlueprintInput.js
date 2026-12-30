@@ -21,8 +21,8 @@ export const BlueprintInput = {
         },
         inputs: [],
         outputs: [
-          { id: 'onKey0', label: 'A (press)', dataType: 'execution', color: '#FFFFFF' },
-          { id: 'onKey1', label: 'SPACE (press)', dataType: 'execution', color: '#FFFFFF' }
+          { id: 'onKey0', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'onKey1', dataType: 'execution', color: '#FFFFFF' }
         ],
         data: {
           mappings: [
@@ -132,8 +132,8 @@ if (!p) {
 
 outputs.worldX = Number(p.x) || 0;
 outputs.worldY = Number(p.y) || 0;
-outputs.screenX = Number(p.screenX !== undefined ? p.screenX : p.x) || 0;
-outputs.screenY = Number(p.screenY !== undefined ? p.screenY : p.y) || 0;
+outputs.screenX = Number('screenX' in p ? p.screenX : p.x) || 0;
+outputs.screenY = Number('screenY' in p ? p.screenY : p.y) || 0;
 outputs.isDown = Boolean(p.down);
 return;`
         }
@@ -270,7 +270,7 @@ return;`
   }
 
   const isDown = Boolean(pointer.down);
-  const isNewPress = pointer.pressed !== undefined
+  const isNewPress = typeof pointer.pressed === 'boolean'
     ? Boolean(pointer.pressed)
     : (isDown && !context.state.tapWasDown);
   context.state.tapWasDown = isDown;
@@ -345,8 +345,8 @@ return;`
   }
   const st = context.state.globalPtr;
 
-  const isPressed = raw.pressed !== undefined ? Boolean(raw.pressed) : (isDown && !st.wasDown);
-  const isReleased = raw.released !== undefined ? Boolean(raw.released) : (!isDown && st.wasDown);
+  const isPressed = typeof raw.pressed === 'boolean' ? raw.pressed : (isDown && !st.wasDown);
+  const isReleased = typeof raw.released === 'boolean' ? raw.released : (!isDown && st.wasDown);
 
   const deltaX = isPressed ? 0 : (screenX - st.lastScreenX);
   const deltaY = isPressed ? 0 : (screenY - st.lastScreenY);

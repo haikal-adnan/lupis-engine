@@ -54,16 +54,20 @@ Siapkan musik latar yang langsung berputar secara otomatis dan tetap menyala saa
 
 ## Scripting {#scripting}
 
-Gunakan node di [Audio & System](node_library/system_utilities) dan [Helper & Tool](node_library/helper_tool) untuk memicu suara dan mengendalikan channel mixer saat game berjalan.
+Gunakan node di [Audio & System](node_library/system_utilities) dan [UI Widgets](node_library/ui_widgets) untuk memicu suara, mengatur transport pemutaran, dan mengendalikan channel mixer saat game berjalan.
 
 | Node | Deskripsi |
 | --- | --- |
 | [Play Audio](node_library/system_utilities#node-playAudio) | Memutar sumber audio pada entity target. |
+| [Pause Audio](node_library/system_utilities#node-pauseAudio) | Menjeda pemutaran aktif sambil menyimpan posisi waktu saat ini. |
+| [Resume Audio](node_library/system_utilities#node-resumeAudio) | Melanjutkan sumber audio yang sedang dijeda dari posisi terakhir. |
+| [Seek Audio](node_library/system_utilities#node-seekAudio) | Melompat ke posisi waktu tertentu dalam satuan detik. |
+| [Get Audio Position](node_library/system_utilities#node-getAudioPosition) | Membaca posisi waktu pemutaran saat ini untuk save/load atau sinkronisasi audio. |
 | [Stop Audio](node_library/system_utilities#node-stopAudio) | Menghentikan pemutaran audio pada entity target. |
 | [Set Volume](node_library/system_utilities#node-setAudioVolume) | Mengatur volume (0 hingga 100) untuk master channel atau channel tertentu (**background**, **sfx**, atau **voice**). |
 | [Get Volume](node_library/system_utilities#node-getAudioVolume) | Membaca nilai volume saat ini dari sebuah channel audio. |
 | [Set Channel Mute](node_library/system_utilities#node-setAudioMute) | Me-mute atau meng-unmute sebuah channel audio. |
-| [Volume Slider Manager](node_library/helper_tool#node-volumeSliderManager) | Menghubungkan slider UI secara langsung ke volume channel audio. |
+| [Volume Slider Manager](node_library/ui_widgets#node-volumeSliderManager) | Menghubungkan slider UI secara langsung ke volume channel audio. |
 
 ## Masalah umum {#common-issues}
 

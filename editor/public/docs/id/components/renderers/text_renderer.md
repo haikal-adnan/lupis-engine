@@ -60,15 +60,15 @@ Buat counter skor rata tengah dengan outline dan drop shadow agar tetap terbaca 
 
 ## Scripting {#scripting}
 
-Gunakan node di [Rendering & Camera](node_library/game_renderer), [Flow & Logic](node_library/flow_logic), dan [Helper & Tool](node_library/helper_tool) untuk memperbarui teks secara dinamis saat game berjalan.
+Gunakan node di [Rendering & Camera](node_library/game_renderer), [Flow & Logic](node_library/flow_logic), dan [Audio & System](node_library/system_utilities) untuk memperbarui teks secara dinamis saat game berjalan.
 
 | Node | Deskripsi |
 | --- | --- |
 | [Get Text](node_library/game_renderer#node-getText) | Membaca string teks saat ini, ukuran font, warna, atau opasitas. |
 | [Set Text](node_library/game_renderer#node-setText) | Memperbarui string teks yang ditampilkan, ukuran font, warna, atau opasitas saat game berjalan. |
 | [Format String](node_library/system_utilities#node-stringFormat) | Menyusun string dinamis seperti label skor atau HP menggunakan placeholder. |
-| [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) | Menampilkan teks huruf demi huruf dengan kecepatan yang bisa diatur dan dukungan lewati. |
-| [Dialogue Runner](node_library/helper_tool#node-vnDialogueRunner) | Menjalankan rangkaian dialog lengkap dengan nama pembicara, potret karakter, dan teks efek typewriter. |
+| [String Substring](node_library/system_utilities#node-stringSubstring) | Memotong bagian teks untuk dialog atau label khusus. |
+| [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) | Menampilkan teks huruf demi huruf dengan kecepatan yang bisa diatur, dukungan skip, dan line-wrapping stabil. |
 
 ## Masalah umum {#common-issues}
 

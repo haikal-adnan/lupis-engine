@@ -22,7 +22,7 @@ Every variable has a **Scope** that controls where it can be accessed and a **Ty
 | Scope | Lifetime & Visibility | Inspector Override | Best For |
 | --- | --- | --- | --- |
 | Local | Isolated to each entity running the script. Resets when the entity or scene unloads. | Yes (Number, String, and Boolean appear in Script Controller) | Movement speed, enemy patrol range, entity health, cooldown flags. |
-| Global | Shared across all scripts and scenes in the project for the entire game session. | No (managed in Variable Manager) | Total score, collected coins, player inventory, audio settings, quest state. |
+| Global | Shared across all scripts and scenes in the project for the entire game session. Can optionally be marked **Persist** to save automatically across restarts via **context.storage**. | No (managed in Variable Manager) | Total score, collected coins, level unlocks, player inventory, audio settings, quest state. |
 
 Lupis Engine supports three primitive types and two structured collection types.
 
@@ -36,6 +36,8 @@ Lupis Engine supports three primitive types and two structured collection types.
 
 > [!NOTE]
 > Check the **Panel** checkbox on a variable row in the **Variable Manager** to expose that variable in the left **Variables** sidebar for quick editing and drag-and-drop.
+>
+> For **Global** variables, use **Set to Persist** / **Disable Persist** in the row menu to save values automatically across sessions (displayed with a **Persist** badge and stored under per-project **context.storage** keys).
 
 ## How it works {#how-it-works}
 
@@ -57,7 +59,7 @@ You can also bind a variable directly to an unconnected node input port in the [
 | Method / Node | Description |
 | --- | --- |
 | Switch to Variable (Port Toggle) | Click the variable icon next to any input in **Parameters** to bind a variable directly and apply inline modifiers such as **Add (+)**, **Invert (NOT !)**, or **Random Item**. |
-| [Get Variable](node_library/system_utilities#node-variableGet) / [Set Variable](node_library/system_utilities#node-variableSet) | Reads or writes a **Local** or **Global** variable in the graph. |
+| [Get Variable](node_library/system_utilities#node-variableGet) / [Set Variable](node_library/system_utilities#node-variableSet) | Reads or writes one or more **Local** or **Global** variables in a single node (**Add Variable**). |
 | [List Get](node_library/data_collections#node-listGet) / [List Set](node_library/data_collections#node-listSet) | Reads or updates an item at a specific zero-based index in a **List**. |
 | [List Push](node_library/data_collections#node-listPush) / [List Remove At](node_library/data_collections#node-listRemoveAt) | Appends a new item to the end of a **List** or removes an item by index. |
 | [Map Get](node_library/data_collections#node-mapGet) / [Map Set](node_library/data_collections#node-mapSet) | Reads or updates a value associated with a string key in a **Map**. |
@@ -85,6 +87,6 @@ Create a global **Score** variable, add 10 points when an event triggers, and di
 | --- | --- |
 | [Graph & Node Concepts](visual_scripting/graph_concepts) | You want to learn how nodes, ports, and execution wires work. |
 | [Script Controller](components/script_controller) | You want to override local variables on individual entities in the scene. |
-| [Collections & Data](node_library/data_collections) | You want the full reference for all 20 list, map, and path nodes. |
+| [Collections & Data](node_library/data_collections) | You want the full reference for all 24 list, map, and path nodes (including **listFill**, **listFilterByField**, and **listSortByField**). |
 | [Dynamic UI & Data Binding](behaviour/ui/dynamic_ui) | You want to bind game variables to health bars, counters, and UI text. |
 | [Context System API](visual_scripting/context_system_api) | You want to read and write local or global variables in custom JavaScript code. |

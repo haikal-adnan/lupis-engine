@@ -934,7 +934,7 @@ for (let i = 0; i < list.length; i++) {
   else if (op === '>=') match = Number(val) >= Number(target);
   else if (op === '<') match = Number(val) < Number(target);
   else if (op === '<=') match = Number(val) <= Number(target);
-  else if (op === 'contains') match = String(val ?? '').toLowerCase().includes(String(target ?? '').toLowerCase());
+  else if (op === 'contains') match = String((val || val === 0 || val === false) ? val : '').toLowerCase().includes(String((target || target === 0 || target === false) ? target : '').toLowerCase());
   if (match) out.push(entry);
 }
 
@@ -982,11 +982,12 @@ list.sort((a, b) => {
   const na = Number(va);
   const nb = Number(vb);
   let cmp = 0;
-  if (va !== '' && vb !== '' && va !== null && vb !== null && !Number.isNaN(na) && !Number.isNaN(nb)) {
+  const hasVal = (v) => v !== '' && (Boolean(v) || v === 0 || v === false);
+  if (hasVal(va) && hasVal(vb) && !Number.isNaN(na) && !Number.isNaN(nb)) {
     cmp = na - nb;
   } else {
-    const sa = String(va ?? '');
-    const sb = String(vb ?? '');
+    const sa = (va || va === 0 || va === false) ? String(va) : '';
+    const sb = (vb || vb === 0 || vb === false) ? String(vb) : '';
     cmp = sa < sb ? -1 : (sa > sb ? 1 : 0);
   }
   return desc ? -cmp : cmp;

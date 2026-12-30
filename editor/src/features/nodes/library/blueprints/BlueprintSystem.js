@@ -642,10 +642,10 @@ return;`
         data: {
           values: { value: '', start: 0, end: -1 },
           code:
-`const str = String(inputs.value ?? '');
+`const str = (inputs.value || inputs.value === 0 || inputs.value === false) ? String(inputs.value) : '';
 const start = Math.max(0, Number(inputs.start) || 0);
 const rawEnd = inputs.end;
-const hasEnd = rawEnd !== undefined && rawEnd !== null && rawEnd !== '' && Number(rawEnd) >= 0;
+const hasEnd = rawEnd !== '' && (Boolean(rawEnd) || rawEnd === 0) && Number(rawEnd) >= 0;
 outputs.result = hasEnd ? str.slice(start, Number(rawEnd)) : str.slice(start);
 return;`
         }
@@ -673,8 +673,8 @@ return;`
         data: {
           values: { value: '', separator: ',' },
           code:
-`const str = String(inputs.value ?? '');
-const sep = inputs.separator !== undefined && inputs.separator !== null ? String(inputs.separator) : ',';
+`const str = (inputs.value || inputs.value === 0 || inputs.value === false) ? String(inputs.value) : '';
+const sep = (inputs.separator || inputs.separator === '') ? String(inputs.separator) : ',';
 const items = str.length === 0 ? [] : str.split(sep);
 outputs.items = items;
 outputs.count = items.length;
@@ -705,8 +705,8 @@ return;`
         data: {
           values: { value: '', search: '', caseSensitive: false },
           code:
-`const str = String(inputs.value ?? '');
-const search = String(inputs.search ?? '');
+`const str = (inputs.value || inputs.value === 0 || inputs.value === false) ? String(inputs.value) : '';
+const search = (inputs.search || inputs.search === 0 || inputs.search === false) ? String(inputs.search) : '';
 const cs = Boolean(inputs.caseSensitive);
 const idx = cs ? str.indexOf(search) : str.toLowerCase().indexOf(search.toLowerCase());
 outputs.index = idx;

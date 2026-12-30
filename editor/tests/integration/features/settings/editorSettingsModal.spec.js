@@ -45,7 +45,7 @@ describe('EditorSettingsModal Integration', () => {
     const aboutContent = wrapper.find('[data-testid="settings-tab-about-content"]');
     expect(aboutContent.exists()).toBe(true);
     expect(aboutContent.text()).toContain('Lupis Engine');
-    expect(aboutContent.text()).toContain('0.1.0');
+    expect(aboutContent.text()).toContain('0.2.0');
   });
 
   it('closes silently when only live editor settings change', async () => {

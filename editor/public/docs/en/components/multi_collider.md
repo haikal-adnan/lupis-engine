@@ -58,15 +58,16 @@ Set up a character with both a solid physics capsule and an attack hitbox on the
 
 ## Scripting {#scripting}
 
-Use the nodes in [Physics & Collision](node_library/game_physics) and [Helper & Tool](node_library/helper_tool) to detect collisions, triggers, and combat hits by **Script ID**.
+Use the nodes in [Physics & Collision](node_library/game_physics) to detect collisions, triggers, and spatial overlaps by **Script ID** or tag.
 
 | Node | Description |
 | --- | --- |
 | [Solid Collision](node_library/game_physics#node-solidCollision) | Checks for physical collisions against **Solid (Physics)** colliders and solid tilemaps. |
 | [Trigger Zone](node_library/game_physics#node-triggerZone) | Fires **onEnter**, **onStay**, and **onExit** when entities overlap a **Trigger**, **Hitbox**, or **Hurtbox** shape. |
+| [Overlap Area](node_library/game_physics#node-overlapArea) | Queries entities overlapping a box or circle area for custom hitboxes or sensors. |
+| [Find Entities In Radius](node_library/game_physics#node-findEntitiesInRadius) | Finds entities inside a circular radius using the spatial hash grid. |
 | [Manage Collider](node_library/game_physics#node-manageCollider) | Enables, disables, resizes, or updates a specific collider shape by its **Script ID** at runtime. |
 | [Raycast 2D](node_library/game_physics#node-raycast2D) | Casts a line of sight ray to detect colliders along a direction. |
-| [Platformer Combat](node_library/helper_tool#node-platformerCombat) | Activates attack **Hitbox** colliders during melee combos and detects hits against enemy **Hurtbox** shapes. |
 
 ## Common issues {#common-issues}
 

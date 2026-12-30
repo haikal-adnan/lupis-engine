@@ -99,11 +99,21 @@ Gunakan shortcut ini di kanvas graph [visual scripting](visual_scripting/graph_c
 - `Alt` + `Scroll`: Gulir graph secara horizontal
 - `Ctrl` + `Left Click`: Seret untuk memilih beberapa node dengan kotak (atau klik untuk menambah/menghapus node)
 - `Ctrl` + `Shift` + `Left Click`: Seret untuk menambahkan node ke pilihan saat ini
-- `Right Click`: Buka menu pencarian node di kanvas kosong, atau opsi node pada sebuah node
+- `Right Click`: Buka menu pencarian node di kanvas kosong, opsi node pada sebuah node, atau aksi group (**Group Selection**, **Remove from Group**, **Rename Group**, **Ungroup (Keep Nodes)**, **Delete Group & Nodes**)
+- `Double Click` (header / kartu group): Perluas atau ciutkan frame group visual
 - `Ctrl` + `D`: Gandakan node yang dipilih
 - `Delete`: Hapus node atau wire yang dipilih
 - `Ctrl` + `S`: Simpan dan kompilasi kode JavaScript di Code Panel
 :::
+
+## Gestur sentuh & mobile {#touch-and-mobile-gestures}
+
+Saat mengedit di perangkat sentuh (dengan **Mobile Editor** diaktifkan di **Project Settings > Preferences**):
+
+- **Tilemap, Node Graph, & Animator:** Gunakan pinch/pan 2 jari untuk zoom dan menggeser kanvas (pinch saat melukis tile otomatis membatalkan goresan).
+- **Seleksi Kotak:** Aktifkan tombol **Marquee** eksplisit pada toolbar Tilemap atau overlay bawah Node Graph.
+- **Draf Shape:** Ketuk tombol **Commit** atau **Cancel** di toolbar Shape Editor sebagai pengganti **Enter** / **Esc**.
+- **Node Library & Node Graph:** Ketuk tombol **+** pada item node untuk menambahkan dengan satu ketukan, dan gunakan tombol aksi di header node (**Code** dan menu konteks).
 
 ## Modal dan popup {#modals-and-popups}
 
