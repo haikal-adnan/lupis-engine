@@ -114,7 +114,16 @@ export default class MiniConsoleOverlay {
             alignItems: 'center',
             justifyContent: 'center'
         });
-        closeBtn.onclick = () => this.close();
+        const closeConsole = (e) => {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            this.close();
+        };
+        closeBtn.onclick = closeConsole;
+        closeBtn.onpointerdown = (e) => e?.stopPropagation?.();
+        closeBtn.ontouchstart = (e) => e?.stopPropagation?.();
 
         btnGroup.appendChild(clearBtn);
         btnGroup.appendChild(closeBtn);
@@ -134,6 +143,10 @@ export default class MiniConsoleOverlay {
         });
         this.domElement.appendChild(this.logContainer);
 
+        const existing = this.container.querySelector('#lupis-mini-console');
+        if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+        }
         this.container.appendChild(this.domElement);
     }
 
@@ -200,8 +213,10 @@ export default class MiniConsoleOverlay {
     }
 
     close() {
-        if (!this.domElement || !this.isVisible) return;
+        if (!this.domElement) return;
         this.domElement.style.display = 'none';
+        this.domElement.style.visibility = 'hidden';
+        this.domElement.style.pointerEvents = 'none';
         this.isVisible = false;
     }
 
@@ -214,6 +229,8 @@ export default class MiniConsoleOverlay {
             this._initDOM();
         }
         this.domElement.style.display = 'flex';
+        this.domElement.style.visibility = 'visible';
+        this.domElement.style.pointerEvents = 'auto';
         this.isVisible = true;
 
         if (this.logContainer) {

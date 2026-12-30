@@ -638,7 +638,10 @@ if (isSkip && context.state.isTyping) {
   context.state.typewriterIndex = context.state.cachedTarget.length;
   context.state.isTyping = false;
   const fullText = context.state.cachedTarget;
-  if (comp) comp.value = fullText;
+  if (comp) {
+    comp._typewriterFullText = '';
+    comp.value = fullText;
+  }
   outputs.currentText = fullText;
   outputs.isTyping = false;
   outputs.onComplete = true;
@@ -652,7 +655,10 @@ if (!context.state.isTyping) {
   context.state.cachedTarget = typeof rawInput === 'string' && rawInput.length > 0 ? rawInput : (comp && comp.value ? comp.value : '');
   context.state.typewriterIndex = 0;
   context.state.typewriterTimer = 0;
-  if (comp) comp.value = '';
+  if (comp) {
+    comp._typewriterFullText = context.state.cachedTarget;
+    comp.value = '';
+  }
 }
 
 function advanceStep(deltaMs) {
@@ -664,7 +670,10 @@ function advanceStep(deltaMs) {
     advanced = true;
   }
   const cur = context.state.cachedTarget.slice(0, context.state.typewriterIndex);
-  if (comp) comp.value = cur;
+  if (comp) {
+    comp._typewriterFullText = context.state.typewriterIndex >= context.state.cachedTarget.length ? '' : context.state.cachedTarget;
+    comp.value = cur;
+  }
   outputs.currentText = cur;
   if (advanced) {
     outputs.onChar = true;

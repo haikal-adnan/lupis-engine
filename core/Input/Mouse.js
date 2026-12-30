@@ -71,6 +71,8 @@ export default class Mouse {
                 const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
                 px = p.px;
                 py = p.py;
+                this.x = px;
+                this.y = py;
             }
             
             if (this.eventManager) {

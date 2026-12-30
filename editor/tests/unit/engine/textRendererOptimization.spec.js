@@ -276,4 +276,68 @@ describe('TextRenderer & FontMath Performance Optimizations', () => {
             );
         });
     });
+
+    describe('Typewriter Predictive Wrap & Stable X Position', () => {
+        it('wraps partial words onto their final line using wrapReferenceText', () => {
+            const font = createMockFont(); // adv=8px per char at size=16
+            const full = 'Satu dua tiga empat lima'; // 13 chars fits in 110px (13*8=104), + ' empat' (152) wraps
+            const opts = { width: 110, autoLine: true, wrapReferenceText: full };
+
+            expect(FontMath.measureText(font, 'Satu dua tiga', 16, opts).lines).toEqual(['Satu dua tiga']);
+            expect(FontMath.measureText(font, 'Satu dua tiga ', 16, opts).lines).toEqual(['Satu dua tiga']);
+            expect(FontMath.measureText(font, 'Satu dua tiga e', 16, opts).lines).toEqual(['Satu dua tiga', 'e']);
+            expect(FontMath.measureText(font, 'Satu dua tiga empat', 16, opts).lines).toEqual(['Satu dua tiga', 'empat']);
+            expect(FontMath.measureText(font, full, 16, opts).lines).toEqual(['Satu dua tiga', 'empat lima']);
+        });
+
+        it('keeps explicit newlines intact during predictive wrap', () => {
+            const font = createMockFont();
+            const full = 'Halo\nDunia';
+            const opts = { width: 200, autoLine: true, wrapReferenceText: full };
+            expect(FontMath.measureText(font, 'Halo\n', 16, opts).lines).toEqual(['Halo']);
+            expect(FontMath.measureText(font, 'Halo\nDu', 16, opts).lines).toEqual(['Halo', 'Du']);
+        });
+
+        it('does not shift glyph X coordinates when later glyphs have negative ox', () => {
+            const font = createMockFont();
+            font.chars['A'.charCodeAt(0)].ox = 2;
+            font.chars['j'.charCodeAt(0)].ox = -4;
+            const proj = new Float32Array(16);
+
+            const { renderer: r1 } = createTextRenderer();
+            r1.drawText(font, 'A', 100, 20, 200, 40, 16, [1, 1, 1, 1], proj, 0, 1, 1, 0, 0, 1, false, false, { width: 200, align: 'left' });
+            const xFirstAlone = r1.bufferData[0];
+
+            const { renderer: r2 } = createTextRenderer();
+            r2.drawText(font, 'Aj', 100, 20, 200, 40, 16, [1, 1, 1, 1], proj, 0, 1, 1, 0, 0, 1, false, false, { width: 200, align: 'left' });
+            const xFirstWithNegOx = r2.bufferData[0];
+
+            expect(xFirstWithNegOx).toBeCloseTo(xFirstAlone);
+        });
+
+        it('keeps rawT.height stable while RenderUtils.processText sees _typewriterFullText', () => {
+            const font = createMockFont();
+            const world = { assets: { fonts: { mock_font: font } } };
+            const renderQueue = [];
+            const comps = {
+                TextRenderer: {
+                    assetId: 'mock_font',
+                    value: 'Satu dua tiga e',
+                    _typewriterFullText: 'Satu dua tiga empat lima',
+                    fontSize: 16,
+                    autoLine: true,
+                    align: 'left',
+                    alignLine: 'top',
+                    color: '#1e293b'
+                }
+            };
+            const rawT = { x: 0, y: 0, width: 110, height: 120 };
+            const trans = { ...rawT };
+
+            RenderUtils.processText(comps, 1, false, false, rawT, world, renderQueue, trans);
+
+            expect(rawT.height).toBe(120);
+            expect(renderQueue[0].textOptions.measurement.lines).toEqual(['Satu dua tiga', 'e']);
+        });
+    });
 });

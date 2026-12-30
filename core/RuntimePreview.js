@@ -25,6 +25,11 @@ export async function startEngine(canvasSource, baseURL, mode = "runtime", initi
 
     canvas.oncontextmenu = (e) => e.preventDefault();
 
+    if (typeof window !== 'undefined' && window.$game?.miniConsole) {
+        try { window.$game.miniConsole.destroy(); } catch {}
+        window.$game.miniConsole = null;
+    }
+
     const game = new Game(); 
     game.isPreview = true;
     

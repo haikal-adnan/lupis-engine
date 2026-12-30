@@ -194,11 +194,11 @@ export default class RuntimeLoader {
                           mode === 'release' ||
                           payload?.buildMode === 'release' ||
                           payload?.project?.buildMode === 'release';
+        if (game.miniConsole) {
+            game.miniConsole.destroy();
+            game.miniConsole = null;
+        }
         if (isRelease) {
-            if (game.miniConsole) {
-                game.miniConsole.destroy();
-                game.miniConsole = null;
-            }
             return;
         }
         const debugConfig = game.debugSettings;

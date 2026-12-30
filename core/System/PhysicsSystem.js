@@ -373,6 +373,7 @@ export default class PhysicsSystem {
                             normal: candNormal,
                             distToCenter,
                             overlapWidth,
+                            surfaceGap: Math.max(0, platformTopY - bottomY),
                             isOneWay,
                             entity: other,
                             groundType: 'tilemap'
@@ -381,12 +382,10 @@ export default class PhysicsSystem {
                 } else if (hasCollider || hasShape) {
                     const otherBounds = colliderSys.getBounds(other).filter(b => b.type === 'solid');
                     for (let bB of otherBounds) {
-                        if (isOneWay) {
-                            const bBCorners = colliderSys._getObbCorners(bB);
-                            const platformTopY = Math.min(...bBCorners.map(c => c.y));
-                            if (bottomY > platformTopY + ONE_WAY_GROUNDED_TOLERANCE) {
-                                continue;
-                            }
+                        const bBCorners = colliderSys._getObbCorners(bB);
+                        const bTopY = Math.min(...bBCorners.map(c => c.y));
+                        if (isOneWay && bottomY > bTopY + ONE_WAY_GROUNDED_TOLERANCE) {
+                            continue;
                         }
                         const intersectRes = colliderSys._obbIntersect(sensor, bB, minFloorNormalY);
                         if (intersectRes) {
@@ -439,6 +438,7 @@ export default class PhysicsSystem {
                                     normal: candNormal,
                                     distToCenter,
                                     overlapWidth,
+                                    surfaceGap: Math.max(0, bTopY - bottomY),
                                     isOneWay,
                                     entity: other,
                                     groundType: 'entity'
@@ -481,9 +481,12 @@ export default class PhysicsSystem {
                 groundNormal = dominant.normal;
 
                 const isMovingDownhill = (groundAngle * physComponent.velocityX) > 0;
-                if (physComponent._wasGrounded && reach > 0 && isMovingDownhill && Math.abs(physComponent.velocityX) > DOWNHILL_SNAP_SPEED) {
-                    if (!colliderSys.checkSolid(entity)) {
+                const snapGap = dominant.surfaceGap || 0;
+                if (reach > 0 && physComponent.velocityY >= 0 && !colliderSys.checkSolid(entity)) {
+                    if (physComponent._wasGrounded && isMovingDownhill && Math.abs(physComponent.velocityX) > DOWNHILL_SNAP_SPEED) {
                         colliderSys.moveAndSlide(entity, 0, reach);
+                    } else if (Math.abs(groundAngle) < SLOPE_TARGET_DEADZONE_DEG && snapGap > 0.01) {
+                        colliderSys.moveAndSlide(entity, 0, Math.min(reach, snapGap));
                     }
                 }
                 break;

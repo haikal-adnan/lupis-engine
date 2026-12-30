@@ -28,6 +28,13 @@ export default class FontMath {
         const lineSpacing = Number(options.lineSpacing || 1.2);
         const letterSpacing = Number(options.letterSpacing || 0);
         const overflow = options.overflow || "";
+        const rawRef = typeof options.wrapReferenceText === "string" ? options.wrapReferenceText : "";
+        const usePredictiveWrap = (
+            limitWidth !== Infinity &&
+            rawRef.length >= String(str).length &&
+            rawRef.startsWith(String(str))
+        );
+        const wrapRef = usePredictiveWrap ? rawRef : "";
 
         let fontCache = null;
         let cacheKey = null;
@@ -38,7 +45,7 @@ export default class FontMath {
                 fontCache = new Map();
                 _measureCaches.set(font, fontCache);
             }
-            cacheKey = `${str}|${size}|${limitWidth}|${autoLine ? 1 : 0}|${effectiveMaxLine}|${lineSpacing}|${letterSpacing}|${overflow}`;
+            cacheKey = `${str}|${size}|${limitWidth}|${autoLine ? 1 : 0}|${effectiveMaxLine}|${lineSpacing}|${letterSpacing}|${overflow}|${wrapRef}`;
             const cached = fontCache.get(cacheKey);
             if (cached) {
                 return cached;
@@ -67,6 +74,33 @@ export default class FontMath {
         let lines = [];
         const rawLines = String(str).split(/\r\n|\r|\n/);
         let isTruncated = false;
+
+        if (wrapRef) {
+            // Predictive word-wrap: lock line breaks to the full target string so partial words start on their final line
+            const fullMeasurement = FontMath.measureText(font, wrapRef, size, {
+                ...options,
+                wrapReferenceText: ""
+            });
+            const visLen = String(str).length;
+            let pos = 0;
+            for (let k = 0; k < fullMeasurement.lines.length; k++) {
+                if (pos >= visLen) break;
+                const fullLine = fullMeasurement.lines[k];
+                const take = Math.min(fullLine.length, visLen - pos);
+                lines.push(fullLine.slice(0, take));
+                pos += take;
+                if (pos >= visLen) break;
+                if (wrapRef[pos] === '\r') {
+                    pos++;
+                    if (pos < visLen && wrapRef[pos] === '\n') pos++;
+                } else if (wrapRef[pos] === '\n') {
+                    pos++;
+                } else {
+                    while (pos < visLen && wrapRef[pos] === ' ') pos++;
+                }
+            }
+            if (lines.length === 0) lines.push("");
+        } else {
 
         for (let p = 0; p < rawLines.length; p++) {
             if (lines.length >= effectiveMaxLine) {
@@ -154,6 +188,7 @@ export default class FontMath {
             } else if (words.length === 0 || rLine === "") {
                 lines.push("");
             }
+        }
         }
 
         if (rawLines.length > lines.length) {

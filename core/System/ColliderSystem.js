@@ -100,6 +100,7 @@ export default class ColliderSystem {
             let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
             for (let b = 0; b < bounds.length; b++) {
                 const bd = bounds[b];
+                this._ensureBoundAABB(bd);
                 if (bd.minX < minX) minX = bd.minX;
                 if (bd.minY < minY) minY = bd.minY;
                 if (bd.maxX > maxX) maxX = bd.maxX;

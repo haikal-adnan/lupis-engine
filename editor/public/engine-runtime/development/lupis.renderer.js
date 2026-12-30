@@ -6,6 +6,7 @@ const __imp_0 = __require("Renderer/Graphic/GLContext.js"); const GLContext = __
 const __imp_1 = __require("Renderer/Graphic/GLStateCache.js"); const GLStateCache = __imp_1.default !== undefined ? __imp_1.default : __imp_1;
 const __imp_2 = __require("Core/Config.js"); const Config = __imp_2.default !== undefined ? __imp_2.default : __imp_2;
 const __imp_3 = __require("Util/Mat4.js"); const Mat4 = __imp_3.default !== undefined ? __imp_3.default : __imp_3;
+const { DPR_MIN, DPR_MAX } = __require("Schema/resourceSettings.js");
 
 const { HexToVec4 } = __require("Util/HexToVec4.js");
 
@@ -25,6 +26,7 @@ class RendererManager {
         
         this.isContextLost = false;
         this.ctx = new GLContext(canvas, {
+            powerPreference: game?.resourceProfile?.powerPreference,
             onContextLost: () => {
                 this.isContextLost = true;
                 this.game?.events?.emit("renderer:contextlost");
@@ -231,13 +233,18 @@ class RendererManager {
 
     _getEffectiveDPR() {
         const raw = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+        const profileMax = Number(this.game?.resourceProfile?.maxDpr);
+        if (Number.isFinite(profileMax) && profileMax > 0) {
+            const clampedProfile = Math.max(DPR_MIN, Math.min(DPR_MAX, profileMax));
+            return Math.max(DPR_MIN, Math.min(raw, clampedProfile));
+        }
         const isMobileEditor = Config.ENGINE_MODE === "editor" && (
             Boolean(this.game?.isMobileEditor) ||
             (typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)")?.matches))
         );
         const configuredMax = Number(this.game?.world?.settings?.ui?.maxDpr);
         const maxDpr = configuredMax || (isMobileEditor ? 1.25 : 2);
-        return Math.max(1, Math.min(raw, maxDpr));
+        return Math.max(DPR_MIN, Math.min(raw, maxDpr));
     }
 
     _renderOnResize() {
@@ -1615,6 +1622,10 @@ class TextRenderer {
                     }
                 }
 
+                const baseOffsetX = (options.align === "center" || options.align === "right" || Number(options.width) > 0 || Number(options.maxWidth) > 0)
+                    ? 0
+                    : (Number.isFinite(measurement.xMin) ? measurement.xMin : 0);
+
                 const lineLen = line.length;
                 for (let charIdx = 0; charIdx < lineLen; charIdx++) {
                     const ch = line[charIdx];
@@ -1632,7 +1643,7 @@ class TextRenderer {
                         d = this.bufferData;
                     }
 
-                    const x0 = cx + gdat.ox * scale + alignOffsetX - measurement.xMin;
+                    const x0 = cx + gdat.ox * scale + alignOffsetX - baseOffsetX;
                     const y0 = cy + gdat.oy * scale - offsetY;
                     const x1 = x0 + gdat.w * scale;
                     const y1 = y0 + gdat.h * scale;
@@ -1836,17 +1847,23 @@ __exports.default = GLAudioResource;
 // === Module: Renderer/Graphic/GLContext.js ===
 __reg.m["Renderer/Graphic/GLContext.js"] = function(__require, __exports, __module) {
 const __imp_0 = __require("Core/Config.js"); const Config = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+const { POWER_PREFERENCES } = __require("Schema/resourceSettings.js");
 
 class GLContext {
     constructor(canvas, options = {}) {
         const isRuntime = Config.ENGINE_MODE === "runtime";
+        const defaultPowerPref = isRuntime ? "default" : "high-performance";
+        const powerPreference = POWER_PREFERENCES.includes(options.powerPreference)
+            ? options.powerPreference
+            : defaultPowerPref;
+
         const opts = {
             alpha: false,
             antialias: false,
             depth: false,
             stencil: false,
             preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
-            powerPreference: options.powerPreference ?? (isRuntime ? "default" : "high-performance")
+            powerPreference
         };
 
         let gl = canvas.getContext("webgl2", opts);
@@ -2197,8 +2214,29 @@ const __imp_1 = __require("Util/LupisPackageHelper.js"); const LupisPackageHelpe
 let __textureID = 1;
 
 class GLImageResource {
-  constructor(gl) {
+  constructor(gl, options = {}) {
     this.gl = gl;
+    this.options = {
+      textureScale: 1,
+      maxTextureSize: 0,
+      ...options
+    };
+  }
+
+  setOptions(options = {}) {
+    if (!options || typeof options !== 'object') return;
+    if (options.textureScale !== undefined) {
+      const scale = Number(options.textureScale);
+      if (Number.isFinite(scale) && scale > 0 && scale <= 1) {
+        this.options.textureScale = scale;
+      }
+    }
+    if (options.maxTextureSize !== undefined) {
+      const maxSize = Number(options.maxTextureSize);
+      if (Number.isFinite(maxSize) && maxSize >= 0) {
+        this.options.maxTextureSize = Math.floor(maxSize);
+      }
+    }
   }
 
   async _getOpfsBlobUrl(projectId, fileName) {
@@ -2320,31 +2358,49 @@ class GLImageResource {
   _uploadToGPU(image) {
     const gl = this.gl;
     let source = image;
-    let texWidth = image.width;
-    let texHeight = image.height;
+    const logicalWidth = image.width;
+    const logicalHeight = image.height;
+    let texWidth = logicalWidth;
+    let texHeight = logicalHeight;
     let isBitmap = typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap;
 
-    const maxTexSize = typeof gl.getParameter === "function" && gl.MAX_TEXTURE_SIZE
+    const configuredScale = Number(this.options?.textureScale);
+    const scaleFactor = Number.isFinite(configuredScale) && configuredScale > 0 && configuredScale <= 1
+      ? configuredScale
+      : 1;
+
+    let targetW = Math.max(1, Math.round(logicalWidth * scaleFactor));
+    let targetH = Math.max(1, Math.round(logicalHeight * scaleFactor));
+
+    const glMaxTexSize = typeof gl.getParameter === "function" && gl.MAX_TEXTURE_SIZE
       ? gl.getParameter(gl.MAX_TEXTURE_SIZE)
       : 0;
+    const configuredMax = Number(this.options?.maxTextureSize) || 0;
+    const effectiveMax = configuredMax > 0
+      ? (glMaxTexSize > 0 ? Math.min(glMaxTexSize, configuredMax) : configuredMax)
+      : glMaxTexSize;
 
-    if (maxTexSize > 0 && (texWidth > maxTexSize || texHeight > maxTexSize)) {
-      const scale = Math.min(maxTexSize / texWidth, maxTexSize / texHeight);
-      const nextW = Math.max(1, Math.floor(texWidth * scale));
-      const nextH = Math.max(1, Math.floor(texHeight * scale));
-      if (typeof document !== "undefined") {
-        const off = document.createElement("canvas");
-        off.width = nextW;
-        off.height = nextH;
-        const ctx = off.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(image, 0, 0, nextW, nextH);
-          source = off;
-          texWidth = nextW;
-          texHeight = nextH;
-        }
+    const clampedByMax = effectiveMax > 0 && (targetW > effectiveMax || targetH > effectiveMax);
+    if (clampedByMax) {
+      const clampScale = Math.min(effectiveMax / targetW, effectiveMax / targetH);
+      targetW = Math.max(1, Math.floor(targetW * clampScale));
+      targetH = Math.max(1, Math.floor(targetH * clampScale));
+    }
+
+    if ((targetW !== logicalWidth || targetH !== logicalHeight) && typeof document !== "undefined") {
+      const off = document.createElement("canvas");
+      off.width = targetW;
+      off.height = targetH;
+      const ctx = off.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(image, 0, 0, targetW, targetH);
+        source = off;
+        texWidth = targetW;
+        texHeight = targetH;
       }
-      console.warn(`[GLImageResource] Texture exceeded MAX_TEXTURE_SIZE (${maxTexSize}); scaled to ${texWidth}x${texHeight}.`);
+      if (clampedByMax) {
+        console.warn(`[GLImageResource] Texture clamped to maxTextureSize (${effectiveMax}); uploaded as ${texWidth}x${texHeight} (logical ${logicalWidth}x${logicalHeight}).`);
+      }
     }
 
     const tex = gl.createTexture();
@@ -2372,8 +2428,10 @@ class GLImageResource {
       id: __textureID++,
       type: "gl",
       glTexture: tex,
-      width: texWidth,
-      height: texHeight,
+      width: logicalWidth,
+      height: logicalHeight,
+      gpuWidth: texWidth,
+      gpuHeight: texHeight,
       image: null
     };
   }
@@ -3133,6 +3191,11 @@ class RenderUtils {
         const letterSpacing = Number(tx.letterSpacing) || 0;
         const overflow = tx.overflow || "wrap";
         const shadowEnabled = Boolean(tx.shadowEnabled);
+        const wrapReferenceText = (
+            typeof tx._typewriterFullText === "string" &&
+            tx._typewriterFullText.length >= textVal.length &&
+            tx._typewriterFullText.startsWith(textVal)
+        ) ? tx._typewriterFullText : "";
 
         const textOptions = {
             text: textVal,
@@ -3147,6 +3210,7 @@ class RenderUtils {
             lineSpacing,
             letterSpacing,
             overflow,
+            wrapReferenceText,
             outlineWidth: tx.outlineWidth || 0,
             outlineColor: HexToVec4(tx.outlineColor || "#000000"),
             shadowEnabled,
@@ -3170,7 +3234,8 @@ class RenderUtils {
                 mc.letterSpacing === letterSpacing &&
                 mc.overflow === overflow &&
                 mc.maxLine === maxLine &&
-                mc.autoLine === autoLine
+                mc.autoLine === autoLine &&
+                mc.wrapReferenceText === wrapReferenceText
             ) {
                 measurement = mc.result;
             } else {
@@ -3186,12 +3251,13 @@ class RenderUtils {
                     overflow,
                     maxLine,
                     autoLine,
+                    wrapReferenceText,
                     result: measurement
                 };
             }
             const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(fontSize);
             const hasCustomVAlign = alignLine === 'mid' || alignLine === 'bottom' || alignLine === 'center' || alignLine === 'middle';
-            if (!hasCustomVAlign && autoLine) {
+            if (!hasCustomVAlign && autoLine && !wrapReferenceText) {
                 if (rawT.height !== newH) {
                     rawT.height = newH;
                     trans.height = rawT.height;

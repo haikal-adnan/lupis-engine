@@ -177,9 +177,11 @@ class AssetLoader {
     this.fontResource = fontResource;
     this.audioResource = audioResource;
     this._isSystemDefaultLoaded = false;
+    this._pendingAudio = new Map();
+    this._loadingAudio = new Map();
   }
 
-  async loadAsset(world, assets = [], baseURL, onProgress) {
+  async loadAsset(world, assets = [], baseURL, onProgress, options = {}) {
     if (!this._isSystemDefaultLoaded) {
       await this._loadSystemDefault(world);
       this._isSystemDefaultLoaded = true;
@@ -214,7 +216,11 @@ class AssetLoader {
             break;
           case "audio":
             if (Config.ENGINE_MODE !== "editor") {
-              await this.loadAudio(world, asset, baseURL);
+              if (options?.preloadAudio === false) {
+                this._registerPendingAudio(asset, baseURL);
+              } else {
+                await this.loadAudio(world, asset, baseURL);
+              }
             }
             break;
         }
@@ -283,10 +289,63 @@ class AssetLoader {
     }
   }
 
+  _registerPendingAudio(asset, baseURL) {
+    if (!asset?.id) return;
+    const entry = { asset, baseURL };
+    this._pendingAudio.set(asset.id, entry);
+    if (asset.scriptId && asset.scriptId !== asset.id) {
+      this._pendingAudio.set(asset.scriptId, entry);
+    }
+  }
+
+  hasPendingAudio(assetId) {
+    return Boolean(assetId && (this._pendingAudio.has(assetId) || this._loadingAudio.has(assetId)));
+  }
+
+  async ensureAudioLoaded(world, assetId) {
+    if (!world || !assetId) return null;
+    if (!world.audios) world.audios = {};
+    if (world.audios[assetId]) return world.audios[assetId];
+
+    if (this._loadingAudio.has(assetId)) {
+      return await this._loadingAudio.get(assetId);
+    }
+
+    const entry = this._pendingAudio.get(assetId);
+    if (!entry) return null;
+
+    const { asset, baseURL } = entry;
+    const loadPromise = (async () => {
+      try {
+        await this.loadAudio(world, asset, baseURL);
+        return world.audios[asset.id] || null;
+      } catch (err) {
+        console.error(`[AssetLoader] Failed to lazily load audio [${asset.id}]:`, err);
+        return null;
+      } finally {
+        this._pendingAudio.delete(asset.id);
+        this._loadingAudio.delete(asset.id);
+        if (asset.scriptId && asset.scriptId !== asset.id) {
+          this._pendingAudio.delete(asset.scriptId);
+          this._loadingAudio.delete(asset.scriptId);
+        }
+      }
+    })();
+
+    this._loadingAudio.set(asset.id, loadPromise);
+    if (asset.scriptId && asset.scriptId !== asset.id) {
+      this._loadingAudio.set(asset.scriptId, loadPromise);
+    }
+
+    return await loadPromise;
+  }
+
   async loadAudio(world, asset, baseURL) {
     const audioData = await this.audioResource.loadAudioFromAsset(asset, baseURL);
     if (audioData && audioData.buffer) {
+      if (!world.audios) world.audios = {};
       world.audios[asset.id] = audioData.buffer;
+      this._pendingAudio.delete(asset.id);
     }
   }
 
@@ -300,6 +359,7 @@ class AssetLoader {
     if (world.audios && assetId in world.audios) {
       delete world.audios[assetId];
     }
+    this._pendingAudio.delete(assetId);
   }
 
   releaseUnusedAssets(world, keepIds = []) {
@@ -328,6 +388,12 @@ class AssetLoader {
         }
       }
     }
+
+    for (const key of this._pendingAudio.keys()) {
+      if (!keepSet.has(key)) {
+        this._pendingAudio.delete(key);
+      }
+    }
   }
 }
 __exports.default = AssetLoader;
@@ -347,6 +413,7 @@ const { bus } = __require("Util/EventBus.js");
 const __imp_9 = __require("Util/ConsoleBroadcaster.js"); const ConsoleBroadcaster = __imp_9.default !== undefined ? __imp_9.default : __imp_9;
 const __imp_10 = __require("Util/MiniConsoleOverlay.js"); const MiniConsoleOverlay = __imp_10.default !== undefined ? __imp_10.default : __imp_10;
 const { DEFAULT_PROJECT_PAYLOAD } = __require("Schema/defaultProject.js");
+const { normalizeRuntimeResources, resolveContextName, resolveResourceProfile } = __require("Schema/resourceSettings.js");
 
 class RuntimeLoader {
     async initializeGame(game, canvas, baseURL, mode = "runtime", userPayload = {}) {
@@ -379,6 +446,14 @@ class RuntimeLoader {
             game.baseURL = baseURL;
             game.debugSettings = project.settings.debug;
             game.id = project.id;
+
+            const isPreview = Boolean(game.isPreview || userPayload?.isPreview);
+            const activeContext = resolveContextName(mode, isPreview);
+            game.resourceProfile = payload.resourceProfile && typeof payload.resourceProfile === 'object'
+                ? payload.resourceProfile
+                : resolveResourceProfile(activeContext, {
+                    runtimeResources: project.settings.resources
+                });
             
             this._initMain(game, canvas, mode);
 
@@ -411,7 +486,10 @@ class RuntimeLoader {
             reportProgress("Loading assets...", 70);
             
             const assetLoader = new AssetLoader(
-                new GLImageResource(game.renderer.gl),
+                new GLImageResource(game.renderer.gl, {
+                    textureScale: game.resourceProfile?.textureScale ?? 1,
+                    maxTextureSize: game.resourceProfile?.maxTextureSize ?? 0
+                }),
                 new GLFontResource(game.renderer.gl),
                 new GLAudioResource(game.audioSystem.context)
             );
@@ -420,6 +498,8 @@ class RuntimeLoader {
             await assetLoader.loadAsset(game.world, assets, baseURL, (assetMessage, assetProgress) => {
                 const scaledProgress = 70 + Math.floor((assetProgress / 100) * 20);
                 reportProgress("Loading assets...", scaledProgress); 
+            }, {
+                preloadAudio: game.resourceProfile?.preloadAudio !== false
             });
 
             bus.emit('console:log', {
@@ -491,7 +571,8 @@ class RuntimeLoader {
                     debug: { ...defSettings.debug, ...userSettings.debug },
                     ui: { ...defSettings.ui, ...userSettings.ui },
                     camera: { ...defSettings.camera, ...userSettings.camera },
-                    grid: { ...defSettings.grid, ...userSettings.grid }
+                    grid: { ...defSettings.grid, ...userSettings.grid },
+                    resources: normalizeRuntimeResources(userSettings.resources)
                 }
             },
             scenes: (Array.isArray(userPayload.scenes) && userPayload.scenes.length > 0)
@@ -500,6 +581,7 @@ class RuntimeLoader {
             prefabs: userPayload.prefabs || DEFAULT_PROJECT_PAYLOAD.prefabs,
             assets: userPayload.assets || DEFAULT_PROJECT_PAYLOAD.assets,
             scripts: userPayload.scripts || DEFAULT_PROJECT_PAYLOAD.scripts,
+            resourceProfile: userPayload.resourceProfile || null,
             onProgress: userPayload.onProgress
         };
     }
@@ -510,11 +592,11 @@ class RuntimeLoader {
                           mode === 'release' ||
                           payload?.buildMode === 'release' ||
                           payload?.project?.buildMode === 'release';
+        if (game.miniConsole) {
+            game.miniConsole.destroy();
+            game.miniConsole = null;
+        }
         if (isRelease) {
-            if (game.miniConsole) {
-                game.miniConsole.destroy();
-                game.miniConsole = null;
-            }
             return;
         }
         const debugConfig = game.debugSettings;
@@ -556,7 +638,8 @@ class RuntimeLoader {
             camera: projSettings.camera, 
             grid: projSettings.grid,
             showRulers: sceneSettings.showRulers ?? false,
-            ui: projSettings.ui
+            ui: projSettings.ui,
+            resources: projSettings.resources
         };
     }
 

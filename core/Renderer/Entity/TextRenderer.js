@@ -316,6 +316,10 @@ export default class TextRenderer {
                     }
                 }
 
+                const baseOffsetX = (options.align === "center" || options.align === "right" || Number(options.width) > 0 || Number(options.maxWidth) > 0)
+                    ? 0
+                    : (Number.isFinite(measurement.xMin) ? measurement.xMin : 0);
+
                 const lineLen = line.length;
                 for (let charIdx = 0; charIdx < lineLen; charIdx++) {
                     const ch = line[charIdx];
@@ -333,7 +337,7 @@ export default class TextRenderer {
                         d = this.bufferData;
                     }
 
-                    const x0 = cx + gdat.ox * scale + alignOffsetX - measurement.xMin;
+                    const x0 = cx + gdat.ox * scale + alignOffsetX - baseOffsetX;
                     const y0 = cy + gdat.oy * scale - offsetY;
                     const x1 = x0 + gdat.w * scale;
                     const y1 = y0 + gdat.h * scale;

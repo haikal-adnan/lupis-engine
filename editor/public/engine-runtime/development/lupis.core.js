@@ -173,7 +173,7 @@ class Game {
         this.input = null; 
 
         this.colliderSystem = new ColliderSystem(this);
-        this.variables = new VariableManager();
+        this.variables = new VariableManager(this);
         this.scriptSystem = new ScriptSystem(this);
         this.physicsSystem = new PhysicsSystem(this);
         this.animatorSystem = new AnimatorSystem(this);
@@ -711,12 +711,56 @@ class InputManager {
         this.keyboard = new Keyboard(this.eventManager, this.game);
         this.mouse    = new Mouse(canvas, this.eventManager, onActivity);
         this.touch    = new Touch(canvas, this.eventManager, onActivity);
+        this.claimedTouches = new Map();
     }
 
     destroy() {
+        this.claimedTouches.clear();
         this.mouse.destroy();
         this.touch.destroy();
         this.keyboard.destroy();
+    }
+
+    getTouches(contextEntity = null) {
+        if (contextEntity) {
+            if (contextEntity.active === false || contextEntity.visible === false) {
+                return [];
+            }
+            if (this.game?.layerSystem?.isEntityInputFrozen(contextEntity, 'pointer')) {
+                return [];
+            }
+        }
+
+        const active = this.touch?.touches || [];
+        if (this.claimedTouches.size > 0) {
+            const activeIds = new Set(active.map(t => t.id));
+            for (const id of this.claimedTouches.keys()) {
+                if (!activeIds.has(id)) {
+                    this.claimedTouches.delete(id);
+                }
+            }
+        }
+        return active.slice();
+    }
+
+    claimTouch(id, owner) {
+        if (id === null || id === undefined || !owner) return false;
+        const currentOwner = this.claimedTouches.get(id);
+        if (currentOwner !== undefined && currentOwner !== owner) return false;
+        this.claimedTouches.set(id, owner);
+        return true;
+    }
+
+    releaseTouch(id, owner = null) {
+        if (id === null || id === undefined) return;
+        if (owner === null || owner === undefined || this.claimedTouches.get(id) === owner) {
+            this.claimedTouches.delete(id);
+        }
+    }
+
+    isTouchClaimed(id, exceptOwner = null) {
+        const owner = this.claimedTouches.get(id);
+        return owner !== undefined && owner !== exceptOwner;
     }
 
     isPointerOver(entity, useRaycast = true) {
@@ -785,6 +829,33 @@ class InputManager {
         };
     }
 
+    getPointerWorld(contextEntity = null) {
+        const pointer = this.getPointer(contextEntity);
+        if (!pointer) return null;
+
+        const game = this.game;
+        const canvas = game?.renderer?.canvas || game?.renderer?.gl?.canvas || this.mouse?.canvas;
+        const canvasW = canvas?.width || 0;
+        const canvasH = canvas?.height || 0;
+        const camera = game?.camera;
+
+        let worldX = pointer.x;
+        let worldY = pointer.y;
+        if (camera && canvasW > 0 && canvasH > 0) {
+            const camScale = camera.scale || 1;
+            worldX = (camera.x || 0) + (pointer.x - canvasW / 2) / camScale;
+            worldY = (camera.y || 0) + (pointer.y - canvasH / 2) / camScale;
+        }
+
+        return {
+            ...pointer,
+            x: worldX,
+            y: worldY,
+            screenX: pointer.x,
+            screenY: pointer.y
+        };
+    }
+
     getMouse(contextEntity = null) {
         if (contextEntity) {
             if (contextEntity.active === false || contextEntity.visible === false) {
@@ -806,6 +877,18 @@ __exports.default = InputManager;
 };
 // === Module: Input/Keyboard.js ===
 __reg.m["Input/Keyboard.js"] = function(__require, __exports, __module) {
+const __imp_0 = __require("Core/Config.js"); const Config = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
+
+const BLOCKED_RUNTIME_KEYS = new Set([
+    "Tab", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "PageUp", "PageDown", "Home", "End", "Backspace",
+    "Alt", "F1", "F3", "F5", "F6", "F7", "F10"
+]);
+
+const BLOCKED_RUNTIME_CTRL_KEYS = new Set([
+    "s", "f", "p", "a", "g", "h", "j", "o", "r", "u", "z", "y", "+", "-", "=", "0"
+]);
+
 class Keyboard {
     constructor(eventManager, game = null) {
         this.eventManager = eventManager; 
@@ -813,6 +896,8 @@ class Keyboard {
         this.keys = new Set();
         this.pressed = new Set();
         this.released = new Set();
+        this.pressTimestamps = new Map();
+        this.releaseTimestamps = new Map();
 
         this.shift = false;
         this.alt = false;
@@ -825,26 +910,44 @@ class Keyboard {
         window.addEventListener("keydown", this._onDown);
         window.addEventListener("keyup", this._onUp);
 
-        this._blockAltDown = e => {
-            if (e.key === "Alt") e.preventDefault();
-        };
-        this._blockAltUp = e => {
-            if (e.key === "Alt") e.preventDefault();
-        };
+        this._onPreventDefault = e => this._maybePreventDefault(e);
 
-        window.addEventListener("keydown", this._blockAltDown, { capture: true });
-        window.addEventListener("keyup", this._blockAltUp, { capture: true });
+        window.addEventListener("keydown", this._onPreventDefault, { capture: true, passive: false });
+        window.addEventListener("keyup", this._onPreventDefault, { capture: true, passive: false });
 
         this._blur = () => {
             this.keys.clear();
             this.pressed.clear();
             this.released.clear();
+            this.pressTimestamps.clear();
+            this.releaseTimestamps.clear();
             this.shift = false;
             this.alt = false;
             this.ctrl = false;
             this.meta = false;
         };
         window.addEventListener("blur", this._blur);
+    }
+
+    _maybePreventDefault(e) {
+        if (this._isInputElement(e.target)) return;
+        if (e.key === "Alt") {
+            e.preventDefault();
+            return;
+        }
+        const isPlayMode = Boolean(this.game?.isPreview) || Config.ENGINE_MODE === "runtime";
+        if (!isPlayMode) return;
+
+        if (BLOCKED_RUNTIME_KEYS.has(e.key)) {
+            e.preventDefault();
+            return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+            const lower = String(e.key || "").toLowerCase();
+            if (BLOCKED_RUNTIME_CTRL_KEYS.has(lower) && !(e.shiftKey && lower === "j")) {
+                e.preventDefault();
+            }
+        }
     }
 
     _isInputElement(target) {
@@ -866,6 +969,10 @@ class Keyboard {
 
         if (!this.keys.has(k)) {
             this.pressed.add(k);
+            const ts = (typeof e.timeStamp === 'number' && e.timeStamp > 0)
+                ? e.timeStamp
+                : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+            this.pressTimestamps.set(k, ts);
         }
 
         this.keys.add(k);
@@ -881,6 +988,10 @@ class Keyboard {
 
         this.keys.delete(k);
         this.released.add(k);
+        const ts = (typeof e.timeStamp === 'number' && e.timeStamp > 0)
+            ? e.timeStamp
+            : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        this.releaseTimestamps.set(k, ts);
 
         this.shift = e.shiftKey;
         this.alt = e.altKey;
@@ -918,6 +1029,18 @@ class Keyboard {
         return Array.from(this.pressed);
     }
 
+    getPressTime(k) {
+        if (!k) return null;
+        const val = this.pressTimestamps.get(this._normalizeKey(k));
+        return val !== undefined ? val : null;
+    }
+
+    getReleaseTime(k) {
+        if (!k) return null;
+        const val = this.releaseTimestamps.get(this._normalizeKey(k));
+        return val !== undefined ? val : null;
+    }
+
     endFrame() {
         this.pressed.clear();
         this.released.clear();
@@ -926,8 +1049,8 @@ class Keyboard {
     destroy() {
         window.removeEventListener("keydown", this._onDown);
         window.removeEventListener("keyup", this._onUp);
-        window.removeEventListener("keydown", this._blockAltDown, { capture: true });
-        window.removeEventListener("keyup", this._blockAltUp, { capture: true });
+        window.removeEventListener("keydown", this._onPreventDefault, { capture: true });
+        window.removeEventListener("keyup", this._onPreventDefault, { capture: true });
         window.removeEventListener("blur", this._blur);
     }
 }
@@ -1009,6 +1132,8 @@ class Mouse {
                 const p = MapToCanvasPixels(e, this.canvas, this._cachedRect);
                 px = p.px;
                 py = p.py;
+                this.x = px;
+                this.y = py;
             }
             
             if (this.eventManager) {
@@ -1373,6 +1498,7 @@ class GameLoop {
         this.interval = 1000 / this.fps;
         
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.accumulator = 0;
         this.rafId = null;
         this.isSuspended = false;
@@ -1421,6 +1547,10 @@ class GameLoop {
 
     _suspend() {
         if (this.isSuspended || !this.game.isRunning) return;
+        const suspendWhenHidden = this.game?.resourceProfile?.suspendWhenHidden
+            ?? this.game?.world?.settings?.resources?.suspendWhenHidden
+            ?? true;
+        if (!suspendWhenHidden) return;
         this.isSuspended = true;
         if (this.rafId) {
             cancelAnimationFrame(this.rafId);
@@ -1437,6 +1567,7 @@ class GameLoop {
         if (!this.isSuspended || !this.game.isRunning) return;
         this.isSuspended = false;
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.accumulator = 0;
         if (!this.externalPaused) {
             this.game.markEditorDirty?.(500);
@@ -1453,6 +1584,7 @@ class GameLoop {
     wake() {
         if (!this.game.isRunning || this.isSuspended || this.externalPaused || this.rafId) return;
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.rafId = requestAnimationFrame(t => this.loop(t));
     }
 
@@ -1506,8 +1638,19 @@ class GameLoop {
             const isRecentlyActive = (now - lastInputAt) < 500 || now < (this.game._editorActiveUntil || 0);
 
             if (isInteracting || isRecentlyActive) {
-                this.game.update(delta / 1000);
-                this.game.render(1);
+                const fpsCap = Number(this.game?.resourceProfile?.renderFpsCap) || 0;
+                const minFrameMs = fpsCap > 0 ? (1000 / fpsCap) : 0;
+                const shouldRender = minFrameMs <= 0 || this._lastEditorRenderAt === 0 || (now - this._lastEditorRenderAt) >= minFrameMs;
+
+                if (shouldRender) {
+                    const editorDelta = this._lastEditorRenderAt > 0
+                        ? Math.min(100, now - this._lastEditorRenderAt)
+                        : delta;
+                    this._lastEditorRenderAt = now;
+                    this.game.update(editorDelta / 1000);
+                    this.game.render(1);
+                }
+
                 if (this.game.isRunning && !this.isSuspended && !this.externalPaused) {
                     this.rafId = requestAnimationFrame(t => this.loop(t));
                 }
@@ -1539,6 +1682,7 @@ class GameLoop {
         this.isFirstFrame = true;
         
         this.lastTime = performance.now();
+        this._lastEditorRenderAt = 0;
         this.accumulator = 0;
         this.game.markEditorDirty?.(500);
         this._attachLifecycleListeners();
@@ -1673,6 +1817,8 @@ __exports.DEFAULT_ASSET_TEMPLATES = DEFAULT_ASSET_TEMPLATES;
 };
 // === Module: Schema/defaultProject.js ===
 __reg.m["Schema/defaultProject.js"] = function(__require, __exports, __module) {
+const { DEFAULT_RUNTIME_RESOURCES } = __require("Schema/resourceSettings.js");
+
 // Fallback engine project initialization payload with default configuration, layers, and scene definitions
 const DEFAULT_PROJECT_PAYLOAD = {
   project: {
@@ -1714,7 +1860,8 @@ const DEFAULT_PROJECT_PAYLOAD = {
         opacity: 0.1,
         visible: false,
         snap: false
-      }
+      },
+      resources: { ...DEFAULT_RUNTIME_RESOURCES }
     },
     globalVariables: [],
     tags: ["Untagged", "Player", "Enemy"]
@@ -1913,6 +2060,7 @@ class AudioSystem {
         };
 
         this.activeNodes = new Map();
+        this.pausedNodes = new Map();
         this.pendingAutoplayAudio = [];
         this.isUnlocked = this.context.state === 'running';
 
@@ -2106,6 +2254,21 @@ class AudioSystem {
         }
     }
 
+    _requestLazyAudio(assetId, replayFn) {
+        const loader = this.game?.assetLoader;
+        const world = this.game?.world;
+        if (!loader?.ensureAudioLoaded || !world || !assetId) return false;
+        if (typeof loader.hasPendingAudio === 'function' && !loader.hasPendingAudio(assetId)) {
+            return false;
+        }
+        loader.ensureAudioLoaded(world, assetId)
+            .then((buffer) => {
+                if (buffer) replayFn();
+            })
+            .catch(() => {});
+        return true;
+    }
+
     // Plays audio based on entity Audio component data or explicit override configuration
     play(entity, overrideAudioData = null) {
         if (this._needsUnlock()) {
@@ -2116,7 +2279,10 @@ class AudioSystem {
             }).catch(() => {});
         }
 
-        const audioData = overrideAudioData || entity.components?.Audio;
+        const baseAudio = entity?.components?.Audio || null;
+        const audioData = overrideAudioData && typeof overrideAudioData === 'object'
+            ? (baseAudio ? { ...baseAudio, ...overrideAudioData } : overrideAudioData)
+            : baseAudio;
         if (!audioData || !audioData.assetId) return null;
 
         if (this._needsUnlock() && !this.isUnlocked) {
@@ -2132,12 +2298,21 @@ class AudioSystem {
         }
 
         const audioBuffer = this.game.world.audios?.[audioData.assetId];
-        if (!audioBuffer) return null;
+        if (!audioBuffer) {
+            this._requestLazyAudio(audioData.assetId, () => this.play(entity, overrideAudioData));
+            return null;
+        }
 
         const source = this.context.createBufferSource();
         source.buffer = audioBuffer;
-        source.playbackRate.value = audioData.pitch ?? 1.0;
-        source.loop = audioData.loop ?? false;
+        const now = this.context.currentTime || 0;
+        const playbackRate = Number(audioData.pitch ?? 1.0) || 1.0;
+        const isLoop = Boolean(audioData.loop ?? false);
+        const startWhen = audioData.when !== undefined ? Math.max(now, Number(audioData.when) || 0) : now;
+        const startOffset = this._normalizeOffset(audioBuffer, audioData.offset, isLoop);
+
+        source.playbackRate.value = playbackRate;
+        source.loop = isLoop;
 
         const gainNode = this.context.createGain();
         const rawVol = audioData.volume ?? 100;
@@ -2146,8 +2321,8 @@ class AudioSystem {
         const fadeInDuration = audioData.fadeIn || 0;
 
         if (fadeInDuration > 0) {
-            gainNode.gain.setValueAtTime(0, this.context.currentTime);
-            gainNode.gain.linearRampToValueAtTime(targetVolume, this.context.currentTime + fadeInDuration);
+            gainNode.gain.setValueAtTime(0, startWhen);
+            gainNode.gain.linearRampToValueAtTime(targetVolume, startWhen + fadeInDuration);
         } else {
             gainNode.gain.value = targetVolume;
         }
@@ -2181,12 +2356,32 @@ class AudioSystem {
         const targetBus = this.buses[channelType] || this.buses.sfx;
 
         finalNode.connect(targetBus.gain);
-        source.start();
+        source.start(startWhen, startOffset);
 
-        const nodeId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2));
-        this.activeNodes.set(nodeId, { entity, source, gainNode, pannerNode, targetVolume, audioData, channel: channelType });
+        const nodeId = audioData._reuseNodeId || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2)));
+        const entry = {
+            entity,
+            source,
+            gainNode,
+            pannerNode,
+            targetVolume,
+            audioData,
+            channel: channelType,
+            buffer: audioBuffer,
+            startedAt: startWhen,
+            offset: startOffset,
+            playbackRate,
+            loop: isLoop,
+            paused: false,
+            pausedOffset: 0
+        };
+        this.activeNodes.set(nodeId, entry);
 
-        source.onended = () => this.activeNodes.delete(nodeId);
+        source.onended = () => {
+            if (this.activeNodes.get(nodeId)?.source === source) {
+                this.activeNodes.delete(nodeId);
+            }
+        };
         return nodeId;
     }
 
@@ -2218,12 +2413,23 @@ class AudioSystem {
         } else if (typeof assetIdOrBuffer === 'object') {
             audioBuffer = assetIdOrBuffer;
         }
-        if (!audioBuffer) return null;
+        if (!audioBuffer) {
+            if (typeof assetIdOrBuffer === 'string') {
+                this._requestLazyAudio(assetIdOrBuffer, () => this.playSound(assetIdOrBuffer, options));
+            }
+            return null;
+        }
 
         const source = this.context.createBufferSource();
         source.buffer = audioBuffer;
-        source.playbackRate.value = options.pitch ?? 1.0;
-        source.loop = options.loop ?? false;
+        const now = this.context.currentTime || 0;
+        const playbackRate = Number(options.pitch ?? 1.0) || 1.0;
+        const isLoop = Boolean(options.loop ?? false);
+        const startWhen = options.when !== undefined ? Math.max(now, Number(options.when) || 0) : now;
+        const startOffset = this._normalizeOffset(audioBuffer, options.offset, isLoop);
+
+        source.playbackRate.value = playbackRate;
+        source.loop = isLoop;
 
         const gainNode = this.context.createGain();
         const rawVol = options.volume ?? 100;
@@ -2237,24 +2443,173 @@ class AudioSystem {
         const targetBus = this.buses[channelType] || this.buses.sfx;
 
         gainNode.connect(targetBus.gain);
-        source.start();
+        source.start(startWhen, startOffset);
 
-        const nodeId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2));
-        this.activeNodes.set(nodeId, { entity: null, source, gainNode, targetVolume, audioData: options, channel: channelType });
+        const nodeId = options._reuseNodeId || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('audio_' + Math.random().toString(36).slice(2)));
+        const entry = {
+            entity: null,
+            source,
+            gainNode,
+            targetVolume,
+            audioData: options,
+            channel: channelType,
+            buffer: audioBuffer,
+            startedAt: startWhen,
+            offset: startOffset,
+            playbackRate,
+            loop: isLoop,
+            paused: false,
+            pausedOffset: 0
+        };
+        this.activeNodes.set(nodeId, entry);
 
-        source.onended = () => this.activeNodes.delete(nodeId);
+        source.onended = () => {
+            if (this.activeNodes.get(nodeId)?.source === source) {
+                this.activeNodes.delete(nodeId);
+            }
+        };
         return nodeId;
     }
 
-    // Stops all active audio nodes across all channels
+    _normalizeOffset(buffer, rawOffset, isLoop = false) {
+        let offset = Number(rawOffset);
+        if (!Number.isFinite(offset) || offset < 0) offset = 0;
+        const duration = Number(buffer?.duration);
+        if (Number.isFinite(duration) && duration > 0) {
+            offset = isLoop ? (offset % duration) : Math.min(offset, duration);
+        }
+        return offset;
+    }
+
+    _computePlaybackPosition(nodeData) {
+        if (!nodeData) return 0;
+        if (nodeData.paused) return nodeData.pausedOffset || 0;
+        const now = this.context?.currentTime ?? 0;
+        const elapsed = Math.max(0, now - (nodeData.startedAt ?? 0)) * (nodeData.playbackRate ?? 1);
+        let pos = (nodeData.offset || 0) + elapsed;
+        const duration = Number(nodeData.buffer?.duration);
+        if (Number.isFinite(duration) && duration > 0) {
+            pos = nodeData.loop ? (pos % duration) : Math.min(pos, duration);
+        }
+        return pos;
+    }
+
+    _findEntry(map, entityOrId) {
+        const targetId = typeof entityOrId === 'string' ? entityOrId : entityOrId?.id;
+        if (!targetId) return null;
+        if (map.has(targetId)) {
+            return { nodeId: targetId, nodeData: map.get(targetId) };
+        }
+        for (const [nodeId, nodeData] of map.entries()) {
+            if (nodeData.entity?.id === targetId) {
+                return { nodeId, nodeData };
+            }
+        }
+        return null;
+    }
+
+    getCurrentTime() {
+        return this.context?.currentTime ?? 0;
+    }
+
+    getPlaybackPosition(entityOrNodeId) {
+        const active = this._findEntry(this.activeNodes, entityOrNodeId);
+        if (active) return this._computePlaybackPosition(active.nodeData);
+        const paused = this._findEntry(this.pausedNodes, entityOrNodeId);
+        if (paused) return paused.nodeData.pausedOffset || 0;
+        return 0;
+    }
+
+    getDuration(entityOrNodeId) {
+        const active = this._findEntry(this.activeNodes, entityOrNodeId);
+        if (active) return Number(active.nodeData.buffer?.duration) || 0;
+        const paused = this._findEntry(this.pausedNodes, entityOrNodeId);
+        if (paused) return Number(paused.nodeData.buffer?.duration) || 0;
+        return 0;
+    }
+
+    playAt(entityOrAssetId, when, options = {}) {
+        const opts = { ...options, when };
+        if (entityOrAssetId && typeof entityOrAssetId === 'object' && entityOrAssetId.components?.Audio) {
+            return this.play(entityOrAssetId, opts);
+        }
+        return this.playSound(entityOrAssetId, opts);
+    }
+
+    pause(entityOrNodeId) {
+        const targetId = typeof entityOrNodeId === 'string' ? entityOrNodeId : entityOrNodeId?.id;
+        if (!targetId) return false;
+
+        let pausedAny = false;
+        for (const [nodeId, nodeData] of [...this.activeNodes.entries()]) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                const pos = this._computePlaybackPosition(nodeData);
+                this.activeNodes.delete(nodeId);
+                try { nodeData.source.stop(); } catch (e) {}
+                this.pausedNodes.set(nodeId, { ...nodeData, source: null, paused: true, pausedOffset: pos });
+                pausedAny = true;
+            }
+        }
+        return pausedAny;
+    }
+
+    resume(entityOrNodeId) {
+        const targetId = typeof entityOrNodeId === 'string' ? entityOrNodeId : entityOrNodeId?.id;
+        if (!targetId) return null;
+
+        let resumedId = null;
+        for (const [nodeId, nodeData] of [...this.pausedNodes.entries()]) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                this.pausedNodes.delete(nodeId);
+                const opts = { ...nodeData.audioData, offset: nodeData.pausedOffset || 0, when: this.getCurrentTime(), fadeIn: 0, _reuseNodeId: nodeId };
+                if (nodeData.entity) {
+                    resumedId = this.play(nodeData.entity, opts);
+                } else {
+                    resumedId = this.playSound(nodeData.buffer, opts);
+                }
+            }
+        }
+        return resumedId;
+    }
+
+    seek(entityOrNodeId, timeSec) {
+        const targetId = typeof entityOrNodeId === 'string' ? entityOrNodeId : entityOrNodeId?.id;
+        if (!targetId) return false;
+
+        let sought = false;
+        for (const [nodeId, nodeData] of [...this.activeNodes.entries()]) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                const nextOffset = this._normalizeOffset(nodeData.buffer, timeSec, nodeData.loop);
+                this.activeNodes.delete(nodeId);
+                try { nodeData.source.stop(); } catch (e) {}
+                const opts = { ...nodeData.audioData, offset: nextOffset, when: this.getCurrentTime(), fadeIn: 0, _reuseNodeId: nodeId };
+                if (nodeData.entity) {
+                    this.play(nodeData.entity, opts);
+                } else {
+                    this.playSound(nodeData.buffer, opts);
+                }
+                sought = true;
+            }
+        }
+        for (const [nodeId, nodeData] of this.pausedNodes.entries()) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                nodeData.pausedOffset = this._normalizeOffset(nodeData.buffer, timeSec, nodeData.loop);
+                sought = true;
+            }
+        }
+        return sought;
+    }
+
+    // Stops all active and paused audio nodes across all channels
     stopAll() {
         for (const [nodeId, nodeData] of this.activeNodes.entries()) {
             try { nodeData.source.stop(); } catch(e) {}
             this.activeNodes.delete(nodeId);
         }
+        this.pausedNodes.clear();
     }
 
-    // Stops active audio playback for a specific entity
+    // Stops active or paused audio playback for a specific entity or nodeId
     stop(entityOrId) {
         const targetId = typeof entityOrId === 'string' ? entityOrId : entityOrId?.id;
         if (!targetId) return;
@@ -2262,7 +2617,7 @@ class AudioSystem {
         const now = this.context.currentTime;
 
         for (const [nodeId, nodeData] of this.activeNodes.entries()) {
-            if (nodeData.entity?.id === targetId) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
                 const { source, gainNode, audioData } = nodeData;
                 const fadeOutDuration = audioData.fadeOut || 0;
 
@@ -2278,6 +2633,12 @@ class AudioSystem {
                 }
 
                 this.activeNodes.delete(nodeId);
+            }
+        }
+
+        for (const [nodeId, nodeData] of this.pausedNodes.entries()) {
+            if (nodeId === targetId || nodeData.entity?.id === targetId) {
+                this.pausedNodes.delete(nodeId);
             }
         }
     }
@@ -2316,6 +2677,12 @@ class AudioSystem {
                 }
                 
                 this.activeNodes.delete(nodeId);
+            }
+        }
+
+        for (const [nodeId, nodeData] of this.pausedNodes.entries()) {
+            if (!nodeData.audioData.persist) {
+                this.pausedNodes.delete(nodeId);
             }
         }
     }
@@ -2460,6 +2827,7 @@ class ColliderSystem {
             let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
             for (let b = 0; b < bounds.length; b++) {
                 const bd = bounds[b];
+                this._ensureBoundAABB(bd);
                 if (bd.minX < minX) minX = bd.minX;
                 if (bd.minY < minY) minY = bd.minY;
                 if (bd.maxX > maxX) maxX = bd.maxX;
@@ -2758,6 +3126,148 @@ class ColliderSystem {
         return overlaps[0];
     }
 
+    _matchesTag(entity, targetLower) {
+        if (!targetLower) return true;
+        if (typeof entity.hasTag === 'function') return entity.hasTag(targetLower);
+        if (Array.isArray(entity.tags)) {
+            return entity.tags.some(t => String(t).trim().toLowerCase() === targetLower);
+        }
+        return String(entity.tag || entity.components?.Tags?.value || '').trim().toLowerCase() === targetLower;
+    }
+
+    findEntitiesInRadius(originX, originY, radius, targetTag = null, options = {}) {
+        const ox = Number(originX) || 0;
+        const oy = Number(originY) || 0;
+        const r = Math.max(0, Number(radius) || 0);
+        const entityRadius = Math.max(0, Number(options.entityRadius) || 0);
+        const totalR = r + entityRadius;
+        const totalRSq = totalR * totalR;
+        const targetLower = targetTag ? String(targetTag).trim().toLowerCase() : '';
+        const excludeId = options.exclude
+            ? (typeof options.exclude === 'string' ? options.exclude : (options.exclude.id || options.exclude._id))
+            : null;
+
+        const inactiveLayers = this._getInactiveLayers();
+        const candidates = this._spatialGridValid
+            ? this.querySpatialGrid(ox - totalR, oy - totalR, ox + totalR, oy + totalR)
+            : (this.game?.world?.entities || []);
+
+        const results = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const other = candidates[i];
+            if (!other || other.active === false) continue;
+            const otherId = other.id || other._id;
+            if (excludeId && otherId === excludeId) continue;
+            if (other.layerId && inactiveLayers.has(other.layerId)) continue;
+            if (targetLower && !this._matchesTag(other, targetLower)) continue;
+
+            const tf = other.components && (other.components.Transform || other.components.UITransform);
+            if (!tf) continue;
+            const wt = (other.parentId && this.game?.world)
+                ? RenderUtils.getGlobalTransform(other, this.game.world)
+                : tf;
+            const dx = wt.x - ox;
+            const dy = wt.y - oy;
+            const distSq = dx * dx + dy * dy;
+            if (distSq <= totalRSq) {
+                results.push({ entity: other, distSq, dx, dy });
+            }
+        }
+        return results;
+    }
+
+    findNearestInRadius(originX, originY, radius, targetTag = null, options = {}) {
+        const list = this.findEntitiesInRadius(originX, originY, radius, targetTag, options);
+        let best = null;
+        for (let i = 0; i < list.length; i++) {
+            if (!best || list[i].distSq < best.distSq) {
+                best = list[i];
+            }
+        }
+        return best;
+    }
+
+    findEntitiesInBox(centerX, centerY, width, height, targetTag = null, options = {}) {
+        const cx = Number(centerX) || 0;
+        const cy = Number(centerY) || 0;
+        const hw = Math.max(0, Number(width) || 0) * 0.5;
+        const hh = Math.max(0, Number(height) || 0) * 0.5;
+        const qMinX = cx - hw;
+        const qMaxX = cx + hw;
+        const qMinY = cy - hh;
+        const qMaxY = cy + hh;
+        const targetLower = targetTag ? String(targetTag).trim().toLowerCase() : '';
+        const excludeId = options.exclude
+            ? (typeof options.exclude === 'string' ? options.exclude : (options.exclude.id || options.exclude._id))
+            : null;
+
+        const inactiveLayers = this._getInactiveLayers();
+        const candidates = this._spatialGridValid
+            ? this.querySpatialGrid(qMinX, qMinY, qMaxX, qMaxY)
+            : (this.game?.world?.entities || []);
+
+        const results = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const other = candidates[i];
+            if (!other || other.active === false) continue;
+            const otherId = other.id || other._id;
+            if (excludeId && otherId === excludeId) continue;
+            if (other.layerId && inactiveLayers.has(other.layerId)) continue;
+            if (targetLower && !this._matchesTag(other, targetLower)) continue;
+
+            const bounds = this.getBounds(other);
+            if (bounds.length > 0) {
+                const ua = this._getBoundsUnionAABB(bounds);
+                if (ua.maxX < qMinX || ua.minX > qMaxX || ua.maxY < qMinY || ua.minY > qMaxY) {
+                    continue;
+                }
+            } else {
+                const tf = other.components && (other.components.Transform || other.components.UITransform);
+                if (!tf) continue;
+                const wt = (other.parentId && this.game?.world)
+                    ? RenderUtils.getGlobalTransform(other, this.game.world)
+                    : tf;
+                if (wt.x < qMinX || wt.x > qMaxX || wt.y < qMinY || wt.y > qMaxY) {
+                    continue;
+                }
+            }
+            results.push(other);
+        }
+        return results;
+    }
+
+    separateByTag(entity, targetTag, minDist, strength = 0.5) {
+        const tf = entity?.components?.Transform;
+        if (!tf || entity.active === false) return { x: 0, y: 0, count: 0 };
+        const minD = Math.max(0, Number(minDist) || 0);
+        if (minD <= 0) return { x: 0, y: 0, count: 0 };
+
+        const nearby = this.findEntitiesInRadius(tf.x, tf.y, minD, targetTag, { exclude: entity });
+        const pushFactor = Number(strength) || 0.5;
+        let pushX = 0;
+        let pushY = 0;
+        let count = 0;
+
+        for (let i = 0; i < nearby.length; i++) {
+            const { dx, dy, distSq } = nearby[i];
+            if (distSq > 0.0001) {
+                const dist = Math.sqrt(distSq);
+                const overlap = minD - dist;
+                pushX -= (dx / dist) * overlap * pushFactor;
+                pushY -= (dy / dist) * overlap * pushFactor;
+            } else {
+                pushX += minD * 0.5 * pushFactor;
+            }
+            count++;
+        }
+
+        if (count > 0) {
+            tf.x += pushX;
+            tf.y += pushY;
+        }
+        return { x: pushX, y: pushY, count };
+    }
+
     getColliderShape(entity, scriptId) {
         if (!entity || !entity.components || !entity.components.Collider) return null;
         const shapes = entity.components.Collider.data;
@@ -2836,12 +3346,14 @@ class ColliderSystem {
             if (otherBounds.length === 0) {
                 const oT = other.components && (other.components.Transform || other.components.UITransform);
                 if (oT) {
+                    const useWorld = Boolean(other.parentId && this.game?.world);
+                    const wt = useWorld ? RenderUtils.getGlobalTransform(other, this.game.world) : oT;
                     const fallbackBound = {
-                        x: oT.x,
-                        y: oT.y,
-                        w: (oT.width || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleX ?? 1),
-                        h: (oT.height || DEFAULT_ENTITY_SIZE) * Math.abs(oT.scaleY ?? 1),
-                        rotation: (oT.rotation || 0) * (Math.PI / 180),
+                        x: wt.x,
+                        y: wt.y,
+                        w: (oT.width || DEFAULT_ENTITY_SIZE) * Math.abs(wt.scaleX ?? 1),
+                        h: (oT.height || DEFAULT_ENTITY_SIZE) * Math.abs(wt.scaleY ?? 1),
+                        rotation: (wt.rotation || 0) * (Math.PI / 180),
                         pivotX: oT.pivotX ?? 0.5,
                         pivotY: oT.pivotY ?? 0.5,
                         cornerRadius: 0,
@@ -3170,8 +3682,12 @@ class ColliderSystem {
     }
 
     getBounds(entity) {
-        const t = entity.components.Transform;
-        if (!t) return [];
+        const localT = entity.components.Transform;
+        if (!localT) return [];
+
+        const t = (entity.parentId && this.game?.world)
+            ? { ...RenderUtils.getGlobalTransform(entity, this.game.world), flipX: localT.flipX, flipY: localT.flipY }
+            : localT;
 
         const boundsList = [];
         const isFlippedX = Boolean(t.flipX);
@@ -4221,10 +4737,6 @@ class PhysicsSystem {
             const isKinematic = phys.type === 'kinematic';
             const applyGravity = !isTopDown && !isKinematic && phys.gravityScale !== 0;
             const preDragVelocityX = phys.velocityX;
-            const skipDragX = Boolean(phys._skipDragX);
-            const skipDragY = Boolean(phys._skipDragY);
-            phys._skipDragX = false;
-            phys._skipDragY = false;
 
             const halfGravityDv = applyGravity
                 ? 0.5 * GLOBAL_GRAVITY * phys.gravityScale * dt
@@ -4238,10 +4750,8 @@ class PhysicsSystem {
             if (phys.drag > 0) {
                 const effectiveDrag = GLOBAL_DRAG * phys.drag;
                 const damping = Math.exp(-effectiveDrag * dt);
-                if (!skipDragX) {
-                    phys.velocityX *= damping;
-                }
-                if ((isTopDown || phys.gravityScale === 0) && !skipDragY) {
+                phys.velocityX *= damping;
+                if (isTopDown || phys.gravityScale === 0) {
                     phys.velocityY *= damping;
                 }
             }
@@ -4485,6 +4995,7 @@ class PhysicsSystem {
                             normal: candNormal,
                             distToCenter,
                             overlapWidth,
+                            surfaceGap: Math.max(0, platformTopY - bottomY),
                             isOneWay,
                             entity: other,
                             groundType: 'tilemap'
@@ -4493,12 +5004,10 @@ class PhysicsSystem {
                 } else if (hasCollider || hasShape) {
                     const otherBounds = colliderSys.getBounds(other).filter(b => b.type === 'solid');
                     for (let bB of otherBounds) {
-                        if (isOneWay) {
-                            const bBCorners = colliderSys._getObbCorners(bB);
-                            const platformTopY = Math.min(...bBCorners.map(c => c.y));
-                            if (bottomY > platformTopY + ONE_WAY_GROUNDED_TOLERANCE) {
-                                continue;
-                            }
+                        const bBCorners = colliderSys._getObbCorners(bB);
+                        const bTopY = Math.min(...bBCorners.map(c => c.y));
+                        if (isOneWay && bottomY > bTopY + ONE_WAY_GROUNDED_TOLERANCE) {
+                            continue;
                         }
                         const intersectRes = colliderSys._obbIntersect(sensor, bB, minFloorNormalY);
                         if (intersectRes) {
@@ -4551,6 +5060,7 @@ class PhysicsSystem {
                                     normal: candNormal,
                                     distToCenter,
                                     overlapWidth,
+                                    surfaceGap: Math.max(0, bTopY - bottomY),
                                     isOneWay,
                                     entity: other,
                                     groundType: 'entity'
@@ -4593,9 +5103,12 @@ class PhysicsSystem {
                 groundNormal = dominant.normal;
 
                 const isMovingDownhill = (groundAngle * physComponent.velocityX) > 0;
-                if (physComponent._wasGrounded && reach > 0 && isMovingDownhill && Math.abs(physComponent.velocityX) > DOWNHILL_SNAP_SPEED) {
-                    if (!colliderSys.checkSolid(entity)) {
+                const snapGap = dominant.surfaceGap || 0;
+                if (reach > 0 && physComponent.velocityY >= 0 && !colliderSys.checkSolid(entity)) {
+                    if (physComponent._wasGrounded && isMovingDownhill && Math.abs(physComponent.velocityX) > DOWNHILL_SNAP_SPEED) {
                         colliderSys.moveAndSlide(entity, 0, reach);
+                    } else if (Math.abs(groundAngle) < SLOPE_TARGET_DEADZONE_DEG && snapGap > 0.01) {
+                        colliderSys.moveAndSlide(entity, 0, Math.min(reach, snapGap));
                     }
                 }
                 break;
@@ -5302,6 +5815,10 @@ class SceneSystem {
 
         const sceneLoader = new SceneLoader(world, Config.ENGINE_MODE);
         sceneLoader.loadScene(targetSceneData);
+
+        if (this.game.colliderSystem && typeof this.game.colliderSystem.rebuildSpatialGrid === 'function') {
+            this.game.colliderSystem.rebuildSpatialGrid(world.entities);
+        }
 
         const rw = world.settings.ui?.width || 1920;
         const rh = world.settings.ui?.height || 1080;
@@ -7210,6 +7727,13 @@ class FontMath {
         const lineSpacing = Number(options.lineSpacing || 1.2);
         const letterSpacing = Number(options.letterSpacing || 0);
         const overflow = options.overflow || "";
+        const rawRef = typeof options.wrapReferenceText === "string" ? options.wrapReferenceText : "";
+        const usePredictiveWrap = (
+            limitWidth !== Infinity &&
+            rawRef.length >= String(str).length &&
+            rawRef.startsWith(String(str))
+        );
+        const wrapRef = usePredictiveWrap ? rawRef : "";
 
         let fontCache = null;
         let cacheKey = null;
@@ -7220,7 +7744,7 @@ class FontMath {
                 fontCache = new Map();
                 _measureCaches.set(font, fontCache);
             }
-            cacheKey = `${str}|${size}|${limitWidth}|${autoLine ? 1 : 0}|${effectiveMaxLine}|${lineSpacing}|${letterSpacing}|${overflow}`;
+            cacheKey = `${str}|${size}|${limitWidth}|${autoLine ? 1 : 0}|${effectiveMaxLine}|${lineSpacing}|${letterSpacing}|${overflow}|${wrapRef}`;
             const cached = fontCache.get(cacheKey);
             if (cached) {
                 return cached;
@@ -7249,6 +7773,33 @@ class FontMath {
         let lines = [];
         const rawLines = String(str).split(/\r\n|\r|\n/);
         let isTruncated = false;
+
+        if (wrapRef) {
+            // Predictive word-wrap: lock line breaks to the full target string so partial words start on their final line
+            const fullMeasurement = FontMath.measureText(font, wrapRef, size, {
+                ...options,
+                wrapReferenceText: ""
+            });
+            const visLen = String(str).length;
+            let pos = 0;
+            for (let k = 0; k < fullMeasurement.lines.length; k++) {
+                if (pos >= visLen) break;
+                const fullLine = fullMeasurement.lines[k];
+                const take = Math.min(fullLine.length, visLen - pos);
+                lines.push(fullLine.slice(0, take));
+                pos += take;
+                if (pos >= visLen) break;
+                if (wrapRef[pos] === '\r') {
+                    pos++;
+                    if (pos < visLen && wrapRef[pos] === '\n') pos++;
+                } else if (wrapRef[pos] === '\n') {
+                    pos++;
+                } else {
+                    while (pos < visLen && wrapRef[pos] === ' ') pos++;
+                }
+            }
+            if (lines.length === 0) lines.push("");
+        } else {
 
         for (let p = 0; p < rawLines.length; p++) {
             if (lines.length >= effectiveMaxLine) {
@@ -7336,6 +7887,7 @@ class FontMath {
             } else if (words.length === 0 || rLine === "") {
                 lines.push("");
             }
+        }
         }
 
         if (rawLines.length > lines.length) {
@@ -7865,7 +8417,16 @@ class MiniConsoleOverlay {
             alignItems: 'center',
             justifyContent: 'center'
         });
-        closeBtn.onclick = () => this.close();
+        const closeConsole = (e) => {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            this.close();
+        };
+        closeBtn.onclick = closeConsole;
+        closeBtn.onpointerdown = (e) => e?.stopPropagation?.();
+        closeBtn.ontouchstart = (e) => e?.stopPropagation?.();
 
         btnGroup.appendChild(clearBtn);
         btnGroup.appendChild(closeBtn);
@@ -7885,6 +8446,10 @@ class MiniConsoleOverlay {
         });
         this.domElement.appendChild(this.logContainer);
 
+        const existing = this.container.querySelector('#lupis-mini-console');
+        if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+        }
         this.container.appendChild(this.domElement);
     }
 
@@ -7951,8 +8516,10 @@ class MiniConsoleOverlay {
     }
 
     close() {
-        if (!this.domElement || !this.isVisible) return;
+        if (!this.domElement) return;
         this.domElement.style.display = 'none';
+        this.domElement.style.visibility = 'hidden';
+        this.domElement.style.pointerEvents = 'none';
         this.isVisible = false;
     }
 
@@ -7965,6 +8532,8 @@ class MiniConsoleOverlay {
             this._initDOM();
         }
         this.domElement.style.display = 'flex';
+        this.domElement.style.visibility = 'visible';
+        this.domElement.style.pointerEvents = 'auto';
         this.isVisible = true;
 
         if (this.logContainer) {

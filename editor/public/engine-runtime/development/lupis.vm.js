@@ -9,12 +9,13 @@ const { EntityContextHandler } = __require("Script/Context/EntityContextHandler.
 const { LayerContextHandler } = __require("Script/Context/LayerContextHandler.js");
 const { InputContextHandler } = __require("Script/Context/InputContextHandler.js");
 const { AudioContextHandler } = __require("Script/Context/AudioContextHandler.js");
+const { StorageContextHandler } = __require("Script/Context/StorageContextHandler.js");
+const { ShapeContextHandler } = __require("Script/Context/ShapeContextHandler.js");
 const { CameraContextHandler } = __require("Script/Context/CameraContextHandler.js");
 const { SceneContextHandler } = __require("Script/Context/SceneContextHandler.js");
 const { AssetContextHandler } = __require("Script/Context/AssetContextHandler.js");
 const { UIContextHandler } = __require("Script/Context/UIContextHandler.js");
 const { LifecycleContextHandler } = __require("Script/Context/LifecycleContextHandler.js");
-const { ToolkitContextHandler } = __require("Toolkit/ToolkitContextHandler.js");
 
 
 
@@ -30,12 +31,13 @@ class ContextSystem {
     this.layerHandler = new LayerContextHandler(this);
     this.inputHandler = new InputContextHandler(this);
     this.audioHandler = new AudioContextHandler(this);
+    this.storageHandler = new StorageContextHandler(this);
+    this.shapeHandler = new ShapeContextHandler(this);
     this.cameraHandler = new CameraContextHandler(this);
     this.sceneHandler = new SceneContextHandler(this);
     this.assetHandler = new AssetContextHandler(this);
     this.uiHandler = new UIContextHandler(this);
     this.lifecycleHandler = new LifecycleContextHandler(this);
-    this.toolkitHandler = new ToolkitContextHandler(this);
   }
 
   // Constructs sandboxed execution context for a specific node during a tick
@@ -92,16 +94,21 @@ class ContextSystem {
         getShape: (entity, scriptId) => this.game.colliderSystem?.getColliderShape(entity, scriptId),
         setShapeEnabled: (entity, scriptId, enabled) => this.game.colliderSystem?.setColliderEnabled(entity, scriptId, enabled),
         checkHitbox: (attacker, hitboxIdentifier, filterTag, targetTypes) => this.game.colliderSystem?.checkHitbox(attacker, hitboxIdentifier, filterTag, targetTypes),
-        getBounds: (entity) => this.game.colliderSystem?.getBounds(entity)
+        getBounds: (entity) => this.game.colliderSystem?.getBounds(entity),
+        findInRadius: (originX, originY, radius, filterTag, options) => this.game.colliderSystem?.findEntitiesInRadius(originX, originY, radius, filterTag, options) || [],
+        findInBox: (centerX, centerY, width, height, filterTag, options) => this.game.colliderSystem?.findEntitiesInBox(centerX, centerY, width, height, filterTag, options) || [],
+        findNearestInRadius: (originX, originY, radius, filterTag, options) => this.game.colliderSystem?.findNearestInRadius(originX, originY, radius, filterTag, options) || null,
+        separateByTag: (entity, filterTag, minDist, strength) => this.game.colliderSystem?.separateByTag(entity, filterTag, minDist, strength) || { x: 0, y: 0, count: 0 }
       },
 
       input: this.inputHandler.createFacade(contextParams),
       ui: this.uiHandler.createFacade(contextParams),
-      toolkit: this.toolkitHandler.createFacade(contextParams),
       notify: (message, source = 'Notification', type = 'log') => this.consoleHandler.notify(contextParams, message, source, type),
       signal: this.lifecycleHandler.createSignalFacade(contextParams),
       lifecycle: this.lifecycleHandler.createLifecycleFacade(contextParams),
       audio: this.audioHandler.createFacade(contextParams),
+      storage: this.storageHandler.createFacade(contextParams),
+      shape: this.shapeHandler.createFacade(contextParams),
 
       transition: {
         fade: (mode, duration, color, onComplete) => {
@@ -267,19 +274,36 @@ class ScriptRunner {
         this._compileAllNodes();
     }
 
+    _isExecutionEdge(edge) {
+        const targetNode = this.nodeMap.get(edge.target);
+        const targetPort = targetNode?.inputs?.find(p => p.id === edge.targetHandle);
+        if (targetPort) {
+            return String(targetPort.dataType || '').toLowerCase() === 'execution';
+        }
+        const sourceNode = this.nodeMap.get(edge.source);
+        const sourcePort = sourceNode?.outputs?.find(p => p.id === edge.sourceHandle);
+        if (sourcePort) {
+            return String(sourcePort.dataType || '').toLowerCase() === 'execution';
+        }
+        return edge.targetHandle === 'execIn';
+    }
+
     _buildAdjacencyIndices() {
         this.flowIndex.clear();
         this.dataIndex.clear();
 
-        // Track last incoming edge per target input port so the most recently attached wire wins
-        const lastInputEdge = new Map();
+        // Data input ports remain single-wire (last incoming edge wins); execution inputs allow fan-in
+        const lastDataInputEdge = new Map();
         this.edges.forEach((edge, idx) => {
-            lastInputEdge.set(`${edge.target}:${edge.targetHandle}`, idx);
+            if (!this._isExecutionEdge(edge)) {
+                lastDataInputEdge.set(`${edge.target}:${edge.targetHandle}`, idx);
+            }
         });
 
         this.edges.forEach((edge, idx) => {
             const dataKey = `${edge.target}:${edge.targetHandle}`;
-            if (lastInputEdge.get(dataKey) !== idx) {
+            const isExec = this._isExecutionEdge(edge);
+            if (!isExec && lastDataInputEdge.get(dataKey) !== idx) {
                 return;
             }
 
@@ -493,6 +517,18 @@ class ScriptRunner {
         });
     }
 
+    _resolveEdgeDuration(modifier) {
+        if (modifier?.durationMode === 'variable') {
+            if (!modifier.durationVariableId) return 0;
+            const raw = Number(this.getVariable(modifier.durationVariableId));
+            return Number.isFinite(raw) && raw > 0 ? raw : 0;
+        }
+        const raw = Number(modifier?.duration);
+        return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    }
+
+    _resolveModifierVariable = (varId) => this.getVariable(varId);
+
     _resolveExecInSignal(node) {
         const mode = node.data?.valueModes?.execInSignal || 'input';
         if (mode === 'variable') {
@@ -500,7 +536,7 @@ class ScriptRunner {
             if (!boundVar) return '';
             const rawVar = this.getVariable(boundVar);
             const modifier = node.data?.variableModifiers?.execInSignal;
-            return applyModifiers(rawVar, modifier);
+            return applyModifiers(rawVar, modifier, this._resolveModifierVariable);
         }
         return node.data?.execInSignal ?? '';
     }
@@ -525,9 +561,30 @@ class ScriptRunner {
             p => p.id === 'execIn' && String(p.dataType || '').toLowerCase() === 'execution'
         );
         if (!hasExecIn) return;
-        if (this.dataIndex.has(`${node.id}:execIn`)) return;
-
         const mode = node.data?.execInMode || 'wire';
+        if (this.dataIndex.has(`${node.id}:execIn`)) {
+            if (mode !== 'wire') {
+                const meta = this.getContextMetadata(node);
+                const warnMsg = `${meta.prefix} Node '${meta.node}' has both an incoming 'execIn' wire and execInMode '${mode}'. Auto-trigger '${mode}' is ignored.`;
+                if (this.game?.events) {
+                    this.game.events.emit('console:warn', {
+                        type: 'warn',
+                        time: Date.now(),
+                        message: warnMsg,
+                        source: 'ScriptRunner',
+                        context: {
+                            scene: meta.scene,
+                            entityScriptId: meta.entityScriptId,
+                            script: meta.script,
+                            node: meta.node
+                        }
+                    });
+                }
+                console.warn(`[ScriptRunner Warning] ${warnMsg}`);
+            }
+            return;
+        }
+
         if (mode === 'wire') return;
 
         if (mode === 'onTick') {
@@ -703,7 +760,7 @@ class ScriptRunner {
                         val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                         const modifier = port.source.modifier || port.source.modifiers || edgeInfo.modifier;
                         if (modifier) {
-                            val = applyModifiers(val, modifier);
+                            val = applyModifiers(val, modifier, this._resolveModifierVariable);
                         }
                     }
                 } else if (port.source.kind === 'literal') {
@@ -712,7 +769,7 @@ class ScriptRunner {
                     const rawVar = port.source.scope === 'global'
                         ? this.game.variables.getGlobal(port.source.variableId)
                         : this.getLocalVariable(port.source.variableId);
-                    val = applyModifiers(rawVar, port.source.modifiers);
+                    val = applyModifiers(rawVar, port.source.modifiers, this._resolveModifierVariable);
                 }
             } else {
                 const edgeInfo = this.dataIndex.get(`${node.id}:${portId}`);
@@ -720,7 +777,7 @@ class ScriptRunner {
                     const sourceNode = this.nodeMap.get(edgeInfo.sourceNodeId);
                     val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                     if (edgeInfo.modifier) {
-                        val = applyModifiers(val, edgeInfo.modifier);
+                        val = applyModifiers(val, edgeInfo.modifier, this._resolveModifierVariable);
                     }
                 }
 
@@ -733,7 +790,7 @@ class ScriptRunner {
                         if (boundVar) {
                             const rawVar = this.getVariable(boundVar);
                             const modifier = node.data?.variableModifiers?.[portId];
-                            val = applyModifiers(rawVar, modifier);
+                            val = applyModifiers(rawVar, modifier, this._resolveModifierVariable);
                         }
                     }
                 }
@@ -809,7 +866,7 @@ class ScriptRunner {
                 if (modType === 'condition' && !conditionResults[i]) continue;
 
                 if (modType === 'delay') {
-                    const duration = Math.max(0, Number(modifier.duration) || 0);
+                    const duration = this._resolveEdgeDuration(modifier);
                     if (duration > 0) {
                         this._edgeDelays.push({ edgeId, targetNodeId, targetPortId, remaining: duration });
                         this._markNeedsUpdate();
@@ -818,7 +875,7 @@ class ScriptRunner {
                 }
 
                 if (modType === 'cooldown') {
-                    const duration = Math.max(0, Number(modifier.duration) || 0);
+                    const duration = this._resolveEdgeDuration(modifier);
                     if ((this._edgeCooldowns.get(edgeId) || 0) > 0) continue;
                     if (duration > 0) {
                         this._edgeCooldowns.set(edgeId, duration);
@@ -1034,6 +1091,14 @@ class ScriptSystem {
 
     // Updates active runners needing tick/timer evaluation; UI and runInPause scripts execute during pause
     update(dt) {
+        for (let i = 0; i < this.runners.length; i++) {
+            const runner = this.runners[i];
+            if (runner) {
+                runner._flowDepth = 0;
+                runner._flowStepsInFrame = 0;
+            }
+        }
+
         const tickCount = this.tickRunners.length;
         if (tickCount === 0) return;
 
@@ -1112,12 +1177,14 @@ __exports.default = ScriptSystem;
 // === Module: Script/ValueModifier.js ===
 __reg.m["Script/ValueModifier.js"] = function(__require, __exports, __module) {
 // Transforms an input value via arithmetic, string, logic, array, or template formatters
-function applyModifier(rawVal, modifier) {
+function applyModifier(rawVal, modifier, resolveVariable = null) {
   if (!modifier) return rawVal;
 
   let val = rawVal;
   const modType = modifier.type;
-  const modValue = modifier.value;
+  const modValue = (modifier.valueMode === 'variable' && modifier.valueVariableId && typeof resolveVariable === 'function')
+    ? resolveVariable(modifier.valueVariableId)
+    : modifier.value;
 
   if (modType && modType !== 'none') {
     switch (modType) {
@@ -1197,12 +1264,12 @@ function applyModifier(rawVal, modifier) {
 }
 
 // Sequentially applies an array or single modifier to an input value
-function applyModifiers(rawVal, modifiers) {
+function applyModifiers(rawVal, modifiers, resolveVariable = null) {
   if (!modifiers) return rawVal;
   if (Array.isArray(modifiers)) {
-    return modifiers.reduce((acc, mod) => applyModifier(acc, mod), rawVal);
+    return modifiers.reduce((acc, mod) => applyModifier(acc, mod, resolveVariable), rawVal);
   }
-  return applyModifier(rawVal, modifiers);
+  return applyModifier(rawVal, modifiers, resolveVariable);
 }
 
 __exports.default = {
@@ -1215,13 +1282,25 @@ __exports.applyModifiers = applyModifiers;
 };
 // === Module: Script/VariableManager.js ===
 __reg.m["Script/VariableManager.js"] = function(__require, __exports, __module) {
+const { normalizeStorageType } = __require("Script/Context/StorageContextHandler.js");
+
 // Manages project-wide global variables across scenes and caches script variable schemas
 class VariableManager {
-    constructor() {
+    constructor(game = null) {
+        this.game = game;
         this.globals = new Map();
         this.nameToIdMap = new Map();
         this.scriptSchemas = new Map();
         this._initialGlobalsBackup = [];
+        this._varDefsById = new Map();
+    }
+
+    _getStorage() {
+        return this.game?.contextSystem?.storageHandler || null;
+    }
+
+    _getPersistKey(varId) {
+        return `var:${varId}`;
     }
 
     initGlobals(globalVarsArray = []) {
@@ -1234,6 +1313,9 @@ class VariableManager {
     resetGlobals() {
         this.globals.clear();
         this.nameToIdMap.clear();
+        this._varDefsById.clear();
+
+        const storage = this._getStorage();
 
         if (Array.isArray(this._initialGlobalsBackup)) {
             this._initialGlobalsBackup.forEach(v => {
@@ -1244,6 +1326,11 @@ class VariableManager {
                     val = JSON.parse(JSON.stringify(val));
                 }
 
+                if (v.persist && storage) {
+                    val = storage.get(this._getPersistKey(v.id), normalizeStorageType(v.type), val);
+                }
+
+                this._varDefsById.set(v.id, v);
                 this.nameToIdMap.set(v.name, v.id);
                 this.globals.set(v.id, val);
             });
@@ -1272,6 +1359,12 @@ class VariableManager {
         }
 
         this.globals.set(id, value);
+
+        const def = this._varDefsById.get(id);
+        const storage = this._getStorage();
+        if (def?.persist && storage) {
+            storage.set(this._getPersistKey(id), value);
+        }
     }
 
     hasGlobal(varNameOrId) {
@@ -1444,9 +1537,23 @@ class AudioContextHandler {
     const audioSystem = this.game?.audioSystem;
     const entitySystem = this.game?.entitySystem;
 
+    const resolveTarget = (targetEntityOrId) => {
+      if (!targetEntityOrId || targetEntityOrId === 'self') {
+        return runner.owner?.id;
+      }
+      if (typeof targetEntityOrId === 'object' && targetEntityOrId !== null) {
+        return targetEntityOrId.id;
+      }
+      if (typeof targetEntityOrId === 'string') {
+        const ent = entitySystem?.getEntity(targetEntityOrId, runner.owner);
+        if (ent) return ent.id;
+      }
+      return targetEntityOrId;
+    };
+
     return {
       // Plays audio attached to an entity or as a global one-shot sound
-      play: (targetEntityOrAssetId, options = {}) => {
+      play: (targetEntityOrAssetId, options = null) => {
         if (!audioSystem) return null;
         if (!targetEntityOrAssetId || targetEntityOrAssetId === 'self') {
           const ent = runner.owner;
@@ -1465,25 +1572,44 @@ class AudioContextHandler {
             return audioSystem.play(ent, options);
           }
         }
-        return audioSystem.playSound(targetEntityOrAssetId, options);
+        return audioSystem.playSound(targetEntityOrAssetId, options || {});
+      },
+
+      playAt: (targetEntityOrAssetId, when, options = {}) => {
+        if (!audioSystem) return null;
+        const opts = { ...options, when };
+        if (!targetEntityOrAssetId || targetEntityOrAssetId === 'self') {
+          const ent = runner.owner;
+          if (ent && ent.components?.Audio) {
+            return audioSystem.play(ent, opts);
+          }
+        }
+        if (typeof targetEntityOrAssetId === 'object' && targetEntityOrAssetId !== null) {
+          if (targetEntityOrAssetId.components?.Audio) {
+            return audioSystem.play(targetEntityOrAssetId, opts);
+          }
+        }
+        if (typeof targetEntityOrAssetId === 'string') {
+          const ent = entitySystem?.getEntity(targetEntityOrAssetId, runner.owner);
+          if (ent && ent.components?.Audio) {
+            return audioSystem.play(ent, opts);
+          }
+        }
+        return audioSystem.playSound(targetEntityOrAssetId, opts);
       },
 
       stop: (targetEntityOrId) => {
         if (!audioSystem) return;
-        if (!targetEntityOrId || targetEntityOrId === 'self') {
-          return audioSystem.stop(runner.owner?.id);
-        }
-        if (typeof targetEntityOrId === 'object' && targetEntityOrId !== null) {
-          return audioSystem.stop(targetEntityOrId.id);
-        }
-        if (typeof targetEntityOrId === 'string') {
-          const ent = entitySystem?.getEntity(targetEntityOrId, runner.owner);
-          if (ent) {
-            return audioSystem.stop(ent.id);
-          }
-        }
-        return audioSystem.stop(targetEntityOrId);
+        return audioSystem.stop(resolveTarget(targetEntityOrId));
       },
+
+      pause: (targetEntityOrId) => audioSystem?.pause(resolveTarget(targetEntityOrId)) ?? false,
+      resume: (targetEntityOrId) => audioSystem?.resume(resolveTarget(targetEntityOrId)) ?? null,
+      seek: (targetEntityOrId, timeSec) => audioSystem?.seek(resolveTarget(targetEntityOrId), timeSec) ?? false,
+
+      getCurrentTime: () => audioSystem?.getCurrentTime() ?? 0,
+      getPlaybackPosition: (targetEntityOrId) => audioSystem?.getPlaybackPosition(resolveTarget(targetEntityOrId)) ?? 0,
+      getDuration: (targetEntityOrId) => audioSystem?.getDuration(resolveTarget(targetEntityOrId)) ?? 0,
 
       stopAll: () => audioSystem?.stopAll(),
 
@@ -1924,6 +2050,14 @@ class InputContextHandler {
         return game.input ? game.input.getPointer(targetEntity || runner.owner) : null;
       },
 
+      getPointerWorld: (targetEntity = null) => {
+        if (!game.input) return null;
+        if (typeof game.input.getPointerWorld === 'function') {
+          return game.input.getPointerWorld(targetEntity || runner.owner);
+        }
+        return null;
+      },
+
       get pointer() {
         return this.getPointer();
       },
@@ -1934,6 +2068,30 @@ class InputContextHandler {
 
       get mouse() {
         return this.getMouse();
+      },
+
+      getTouches: (targetEntity = null) => {
+        return game.input && typeof game.input.getTouches === 'function'
+          ? game.input.getTouches(targetEntity || runner.owner)
+          : [];
+      },
+
+      claimTouch: (id, owner) => {
+        return game.input && typeof game.input.claimTouch === 'function'
+          ? game.input.claimTouch(id, owner)
+          : false;
+      },
+
+      releaseTouch: (id, owner = null) => {
+        if (game.input && typeof game.input.releaseTouch === 'function') {
+          game.input.releaseTouch(id, owner);
+        }
+      },
+
+      isTouchClaimed: (id, exceptOwner = null) => {
+        return game.input && typeof game.input.isTouchClaimed === 'function'
+          ? game.input.isTouchClaimed(id, exceptOwner)
+          : false;
       },
 
       keyboard: {
@@ -1947,6 +2105,18 @@ class InputContextHandler {
 
         isReleased: (key) => {
           return game.input?.keyboard ? game.input.keyboard.isReleased(key, runner.owner) : false;
+        },
+
+        getPressTime: (key) => {
+          return game.input?.keyboard && typeof game.input.keyboard.getPressTime === 'function'
+            ? game.input.keyboard.getPressTime(key)
+            : null;
+        },
+
+        getReleaseTime: (key) => {
+          return game.input?.keyboard && typeof game.input.keyboard.getReleaseTime === 'function'
+            ? game.input.keyboard.getReleaseTime(key)
+            : null;
         },
 
         get raw() {
@@ -2207,36 +2377,70 @@ class UIContextHandler {
     return true;
   }
 
-  // Computes cumulative global pixel coordinates for a UI entity
+  // Computes cumulative global pixel coordinates for a UI entity matching RenderUtils anchor/pivot math
   getGlobalTransform(entity, context) {
     if (!entity) return { x: 0, y: 0 };
     const game = this.game;
-    const uiWidth = (game.world && game.world.settings && game.world.settings.ui && game.world.settings.ui.width) || 1920;
-    const uiHeight = (game.world && game.world.settings && game.world.settings.ui && game.world.settings.ui.height) || 1080;
+    const uiSettings = (game.world && game.world.settings && game.world.settings.ui) || { width: 1920, height: 1080 };
+    const activeUI = (uiSettings.scaleMode === 'expand' && game.world && game.world._uiViewport)
+      ? game.world._uiViewport
+      : uiSettings;
+    const uiWidth = activeUI.width || 1920;
+    const uiHeight = activeUI.height || 1080;
 
+    const chain = [];
     let cur = entity;
-    let gx = 0;
-    let gy = 0;
-    while (cur) {
-      const t = cur.components && (cur.components.UITransform || cur.components.Transform);
-      if (t) {
-        gx += (typeof t.x === 'number' ? t.x : 0);
-        gy += (typeof t.y === 'number' ? t.y : 0);
-      }
-      if (cur.parentId && context && context.entity && typeof context.entity.get === 'function') {
+    while (cur && chain.length < 32) {
+      chain.push(cur);
+      if (!cur.parentId) break;
+      if (context && context.entity && typeof context.entity.get === 'function') {
         cur = context.entity.get(cur.parentId);
-      } else if (cur.parentId && game.world && game.world.entities) {
+      } else if (game.world && game.world.entities) {
         cur = game.world.entities.find(e => e.id === cur.parentId || e.scriptId === cur.parentId) || null;
       } else {
-        if (t) {
-          const aX = typeof t.anchorX === 'number' ? t.anchorX : 0.5;
-          const aY = typeof t.anchorY === 'number' ? t.anchorY : 0.5;
-          gx += (uiWidth * aX);
-          gy += (uiHeight * aY);
-        }
-        break;
+        cur = null;
       }
     }
+
+    let gx = 0;
+    let gy = 0;
+    let prevW = uiWidth;
+    let prevH = uiHeight;
+    let prevPivotX = 0;
+    let prevPivotY = 0;
+
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const node = chain[i];
+      const t = node.components && (node.components.UITransform || node.components.Transform);
+      if (!t) continue;
+
+      const isUI = Boolean(node.components && node.components.UITransform);
+      const lx = typeof t.x === 'number' ? t.x : 0;
+      const ly = typeof t.y === 'number' ? t.y : 0;
+      const w = typeof t.width === 'number' ? t.width : 0;
+      const h = typeof t.height === 'number' ? t.height : 0;
+      const pX = typeof t.pivotX === 'number' ? t.pivotX : 0.5;
+      const pY = typeof t.pivotY === 'number' ? t.pivotY : 0.5;
+      const aX = typeof t.anchorX === 'number' ? t.anchorX : 0.5;
+      const aY = typeof t.anchorY === 'number' ? t.anchorY : 0.5;
+
+      if (i === chain.length - 1) {
+        gx = isUI ? (uiWidth * aX) + lx : lx;
+        gy = isUI ? (uiHeight * aY) + ly : ly;
+      } else if (isUI) {
+        gx += prevW * (aX - prevPivotX) + w * (pX - aX) + lx;
+        gy += prevH * (aY - prevPivotY) + h * (pY - aY) + ly;
+      } else {
+        gx += lx;
+        gy += ly;
+      }
+
+      prevW = w;
+      prevH = h;
+      prevPivotX = pX;
+      prevPivotY = pY;
+    }
+
     return { x: gx, y: gy };
   }
 
@@ -3819,7 +4023,7 @@ class UIContextHandler {
       if (ent.components.Audio && ['audiotype', 'volume', 'ismute', 'pitch', 'loop', 'autoplay', 'spatial', 'fadein', 'fadeout', 'refdistance', 'maxdistance'].includes(p)) {
         return 'Audio';
       }
-      if (ent.components.Physics && ['motionmode', 'gravityscale', 'isfrozen', 'drag', 'velocityx', 'velocityy', 'isgrounded', 'movementstate', 'facingdirection', 'aligntoslope', 'mass'].includes(p)) {
+      if (ent.components.Physics && ['motionmode', 'gravityscale', 'isfrozen', 'drag', 'velocityx', 'velocityy', 'isgrounded', 'movementstate', 'aligntoslope', 'mass'].includes(p)) {
         return 'Physics';
       }
       if (ent.components.SpriteAnimator && ['currentclip', 'clip', 'isplaying'].includes(p)) {
@@ -4090,7 +4294,6 @@ class UIContextHandler {
           else if (prop === 'velocityY') comp.velocityY = Number(val);
           else if (prop === 'isGrounded') comp.isGrounded = Boolean(val);
           else if (prop === 'movementState') comp.movementState = String(val);
-          else if (prop === 'facingDirection') comp.facingDirection = String(val);
           else if (prop === 'alignToSlope') comp.alignToSlope = Boolean(val);
           else if (prop === 'slopeAdaptSpeed') comp.slopeAdaptSpeed = Number(val);
           else if (prop === 'maxSlopeAngle') comp.maxSlopeAngle = Number(val);
@@ -4155,6 +4358,363 @@ class UIContextHandler {
     };
   }
 
+  // Processes a multi-touch virtual analog joystick controlling base/knob UITransform
+  processVirtualAnalog(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
+    const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
+    const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
+    const context = isDirect ? inputsOrContext : contextMaybe;
+    const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
+    const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
+
+    const baseName = typeof inputs.baseEntity === 'string' ? inputs.baseEntity.trim() : '';
+    const knobName = typeof inputs.knobEntity === 'string' ? inputs.knobEntity.trim() : '';
+
+    const resolveEntity = (name) => {
+      if (!name || !context?.entity || typeof context.entity.get !== 'function') return null;
+      return context.entity.get(name) || null;
+    };
+
+    const baseEnt = resolveEntity(baseName);
+    const knobEnt = resolveEntity(knobName);
+
+    if (!baseEnt || !knobEnt) {
+      if (context?.console?.warn) {
+        if (!baseEnt && baseName) context.console.warn('[VirtualAnalog] Base entity not found: ' + baseName);
+        if (!knobEnt && knobName) context.console.warn('[VirtualAnalog] Knob entity not found: ' + knobName);
+      }
+      outputs.execOut = true;
+      return {
+        execOut: true,
+        onStart: false,
+        onChange: false,
+        onEnd: false,
+        axisX: 0,
+        axisY: 0,
+        magnitude: 0,
+        angle: 0,
+        isActive: false
+      };
+    }
+
+    const tBase = baseEnt.components && (baseEnt.components.UITransform || baseEnt.components.Transform);
+    const tKnob = knobEnt.components && (knobEnt.components.UITransform || knobEnt.components.Transform);
+    if (!tBase || !tKnob) {
+      outputs.execOut = true;
+      return {
+        execOut: true,
+        onStart: false,
+        onChange: false,
+        onEnd: false,
+        axisX: 0,
+        axisY: 0,
+        magnitude: 0,
+        angle: 0,
+        isActive: false
+      };
+    }
+
+    const defaultRadius = Math.min(tBase.width || 0, tBase.height || 0) * 0.5 || 80;
+    const rawRadius = Number(inputs.maxRadius);
+    const maxRadius = (Number.isFinite(rawRadius) && rawRadius > 0) ? rawRadius : defaultRadius;
+    const rawDeadZone = Number(inputs.deadZone);
+    const deadZone = Number.isFinite(rawDeadZone) ? Math.max(0, Math.min(0.99, rawDeadZone)) : 0.15;
+    const mode = inputs.mode === 'floating' ? 'floating' : 'fixed';
+    const isInteractive = inputs.isInteractive !== false;
+
+    state.config = { maxRadius, deadZone, mode, isInteractive };
+
+    const getEntityCenter = (entity, t) => {
+      const gt = this.getGlobalTransform(entity, context);
+      const w = t.width || 0;
+      const h = t.height || 0;
+      const px = typeof t.pivotX === 'number' ? t.pivotX : 0.5;
+      const py = typeof t.pivotY === 'number' ? t.pivotY : 0.5;
+      return {
+        x: gt.x + (0.5 - px) * w,
+        y: gt.y + (0.5 - py) * h
+      };
+    };
+
+    const toUICoords = (px, py) => {
+      const game = this.game || context?.game;
+      const input = (context && context.input) || (game && game.input);
+      const canvas = game?.renderer?.canvas || game?.renderer?.gl?.canvas || input?.mouse?.canvas;
+      const canvasW = canvas?.width || 1920;
+      const canvasH = canvas?.height || 1080;
+      const uiSettings = game?.world?.settings?.ui || { width: 1920, height: 1080 };
+      const activeUI = (uiSettings.scaleMode === 'expand' && game?.world?._uiViewport)
+        ? game.world._uiViewport
+        : uiSettings;
+      const uiW = activeUI.width || 1920;
+      const uiH = activeUI.height || 1080;
+      return {
+        x: canvasW === uiW ? px : (px / canvasW) * uiW,
+        y: canvasH === uiH ? py : (py / canvasH) * uiH
+      };
+    };
+
+    if (!state.isInitialized || state.baseId !== baseEnt.id || state.knobId !== knobEnt.id) {
+      if (state.pointerId !== null && state.pointerId !== 'mouse') {
+        const prevInput = (context && context.input) || (this.game && this.game.input);
+        if (prevInput && typeof prevInput.releaseTouch === 'function') {
+          prevInput.releaseTouch(state.pointerId, state.ownerKey);
+        }
+      }
+      state.isInitialized = true;
+      state.baseId = baseEnt.id;
+      state.knobId = knobEnt.id;
+      state.ownerKey = `virtualAnalog:${context?.node?.id || baseEnt.id}:${knobEnt.id}:${Math.random().toString(36).slice(2, 8)}`;
+      state.pointerId = null;
+      state.isActive = false;
+      state.floatingActive = false;
+      state.axisX = 0;
+      state.axisY = 0;
+      state.magnitude = 0;
+      state.angle = 0;
+      state.mouseWasDown = false;
+      state.isChild = Boolean(
+        knobEnt.parentId &&
+        (knobEnt.parentId === baseEnt.id || knobEnt.parentId === baseEnt.scriptId)
+      );
+      state.baseHomeX = typeof tBase.x === 'number' ? tBase.x : 0;
+      state.baseHomeY = typeof tBase.y === 'number' ? tBase.y : 0;
+      state.knobHomeX = typeof tKnob.x === 'number' ? tKnob.x : 0;
+      state.knobHomeY = typeof tKnob.y === 'number' ? tKnob.y : 0;
+      const initCenter = getEntityCenter(baseEnt, tBase);
+      state.homeCenterX = initCenter.x;
+      state.homeCenterY = initCenter.y;
+      state.activeCenterX = initCenter.x;
+      state.activeCenterY = initCenter.y;
+    }
+
+    const self = this;
+
+    const resetVisual = () => {
+      if (state.floatingActive) {
+        tBase.x = state.baseHomeX;
+        tBase.y = state.baseHomeY;
+        state.floatingActive = false;
+      }
+      tKnob.x = state.knobHomeX;
+      tKnob.y = state.knobHomeY;
+      state.activeCenterX = state.homeCenterX;
+      state.activeCenterY = state.homeCenterY;
+    };
+
+    const setOutputValues = (axisX, axisY, magnitude, angle, isActive, onStart, onChange, onEnd) => {
+      outputs.axisX = axisX;
+      outputs.axisY = axisY;
+      outputs.magnitude = magnitude;
+      outputs.angle = angle;
+      outputs.isActive = isActive;
+      outputs.onStart = onStart;
+      outputs.onChange = onChange;
+      outputs.onEnd = onEnd;
+    };
+
+    const releasePointer = (input) => {
+      const prevId = state.pointerId;
+      if (prevId !== null && prevId !== 'mouse' && input && typeof input.releaseTouch === 'function') {
+        input.releaseTouch(prevId, state.ownerKey);
+      }
+      const wasActive = state.isActive;
+      state.pointerId = null;
+      state.isActive = false;
+      state.axisX = 0;
+      state.axisY = 0;
+      state.magnitude = 0;
+      state.angle = 0;
+      resetVisual();
+      setOutputValues(0, 0, 0, 0, false, false, false, wasActive);
+      if (wasActive && typeof context?.triggerFlow === 'function') {
+        context.triggerFlow('onEnd');
+      }
+    };
+
+    const processInput = () => {
+      const cfg = state.config;
+      const input = (context && context.input) || (self.game && self.game.input);
+      let onStart = false;
+      let onChange = false;
+      let onEnd = false;
+
+      if (!cfg.isInteractive || !self.isEntityInteractable(baseEnt, context)) {
+        if (state.pointerId !== null || state.isActive) {
+          releasePointer(input);
+        } else {
+          setOutputValues(0, 0, 0, 0, false, false, false, false);
+        }
+        return;
+      }
+
+      if (!input) {
+        setOutputValues(state.axisX, state.axisY, state.magnitude, state.angle, state.isActive, false, false, false);
+        return;
+      }
+
+      const touches = typeof input.getTouches === 'function' ? input.getTouches(baseEnt) : [];
+      const mouse = typeof input.getMouse === 'function' ? input.getMouse(baseEnt) : input.mouse;
+      const mouseIsDown = Boolean(mouse && typeof mouse.isDown === 'function' && (mouse.isDown(0) || mouse.isDown('left')));
+      const mouseIsPressed = Boolean(mouse && typeof mouse.isPressed === 'function' && (mouse.isPressed(0) || mouse.isPressed('left')));
+      const mouseJustPressed = mouseIsPressed || (mouseIsDown && !state.mouseWasDown);
+      state.mouseWasDown = mouseIsDown;
+
+      let activePoint = null;
+
+      if (state.pointerId !== null) {
+        if (state.pointerId === 'mouse') {
+          if (mouseIsDown && mouse) {
+            activePoint = toUICoords(mouse.x, mouse.y);
+          } else {
+            releasePointer(input);
+            return;
+          }
+        } else {
+          const found = touches.find(t => t.id === state.pointerId);
+          if (found) {
+            activePoint = toUICoords(found.x, found.y);
+          } else {
+            releasePointer(input);
+            return;
+          }
+        }
+      } else {
+        const hitBase = (uiPt) => {
+          const center = getEntityCenter(baseEnt, tBase);
+          if (cfg.mode === 'floating') {
+            const halfW = (tBase.width || cfg.maxRadius * 2) * 0.5;
+            const halfH = (tBase.height || cfg.maxRadius * 2) * 0.5;
+            return Math.abs(uiPt.x - center.x) <= halfW && Math.abs(uiPt.y - center.y) <= halfH;
+          }
+          return Math.hypot(uiPt.x - center.x, uiPt.y - center.y) <= cfg.maxRadius;
+        };
+
+        for (let i = 0; i < touches.length; i++) {
+          const t = touches[i];
+          const claimed = typeof input.isTouchClaimed === 'function'
+            ? input.isTouchClaimed(t.id, state.ownerKey)
+            : false;
+          if (claimed) continue;
+
+          const uiPt = toUICoords(t.x, t.y);
+          if (hitBase(uiPt)) {
+            const ok = typeof input.claimTouch === 'function'
+              ? input.claimTouch(t.id, state.ownerKey)
+              : true;
+            if (ok) {
+              state.pointerId = t.id;
+              activePoint = uiPt;
+              break;
+            }
+          }
+        }
+
+        if (state.pointerId === null && touches.length === 0 && mouse && mouseJustPressed) {
+          const uiPt = toUICoords(mouse.x, mouse.y);
+          if (hitBase(uiPt)) {
+            state.pointerId = 'mouse';
+            activePoint = uiPt;
+          }
+        }
+
+        if (state.pointerId !== null && activePoint) {
+          state.isActive = true;
+          onStart = true;
+          const prevCenter = getEntityCenter(baseEnt, tBase);
+          state.homeCenterX = prevCenter.x - ((typeof tBase.x === 'number' ? tBase.x : 0) - state.baseHomeX);
+          state.homeCenterY = prevCenter.y - ((typeof tBase.y === 'number' ? tBase.y : 0) - state.baseHomeY);
+
+          if (cfg.mode === 'floating') {
+            tBase.x = state.baseHomeX + (activePoint.x - state.homeCenterX);
+            tBase.y = state.baseHomeY + (activePoint.y - state.homeCenterY);
+            state.activeCenterX = activePoint.x;
+            state.activeCenterY = activePoint.y;
+            state.floatingActive = true;
+          } else {
+            state.activeCenterX = prevCenter.x;
+            state.activeCenterY = prevCenter.y;
+          }
+        }
+      }
+
+      if (!state.isActive || !activePoint) {
+        setOutputValues(0, 0, 0, 0, false, false, false, false);
+        return;
+      }
+
+      const dx = activePoint.x - state.activeCenterX;
+      const dy = activePoint.y - state.activeCenterY;
+      const dist = Math.hypot(dx, dy);
+      const clampedDist = Math.min(dist, cfg.maxRadius);
+      const nx = dist > 0 ? dx / dist : 0;
+      const ny = dist > 0 ? dy / dist : 0;
+
+      const offsetX = nx * clampedDist;
+      const offsetY = ny * clampedDist;
+      if (state.isChild) {
+        tKnob.x = state.knobHomeX + offsetX;
+        tKnob.y = state.knobHomeY + offsetY;
+      } else {
+        tKnob.x = state.knobHomeX + (state.activeCenterX - state.homeCenterX) + offsetX;
+        tKnob.y = state.knobHomeY + (state.activeCenterY - state.homeCenterY) + offsetY;
+      }
+
+      const rawMag = cfg.maxRadius > 0 ? (clampedDist / cfg.maxRadius) : 0;
+      let nextX = 0;
+      let nextY = 0;
+      let nextMag = 0;
+      let nextAngle = 0;
+
+      if (rawMag > cfg.deadZone) {
+        const scaledMag = (rawMag - cfg.deadZone) / (1 - cfg.deadZone);
+        nextX = Number((nx * scaledMag).toFixed(4));
+        nextY = Number((ny * scaledMag).toFixed(4));
+        nextMag = Number(Math.min(1, scaledMag).toFixed(4));
+        nextAngle = Number(Math.atan2(ny, nx).toFixed(4));
+      }
+
+      if (nextX !== state.axisX || nextY !== state.axisY || nextMag !== state.magnitude) {
+        onChange = true;
+      }
+
+      state.axisX = nextX;
+      state.axisY = nextY;
+      state.magnitude = nextMag;
+      state.angle = nextAngle;
+
+      setOutputValues(nextX, nextY, nextMag, nextAngle, true, onStart, onChange, onEnd);
+
+      if (typeof context?.triggerFlow === 'function') {
+        if (onStart) context.triggerFlow('onStart');
+        if (onChange) context.triggerFlow('onChange');
+      }
+    };
+
+    processInput();
+
+    if (!state.hasTickListener && typeof context?.onTick === 'function') {
+      state.hasTickListener = true;
+      context.onTick(() => {
+        processInput();
+      });
+    }
+
+    outputs.execOut = true;
+    const result = {
+      execOut: true,
+      onStart: Boolean(outputs.onStart),
+      onChange: Boolean(outputs.onChange),
+      onEnd: Boolean(outputs.onEnd),
+      axisX: state.axisX,
+      axisY: state.axisY,
+      magnitude: state.magnitude,
+      angle: state.angle,
+      isActive: state.isActive
+    };
+    Object.assign(outputs, result);
+    return result;
+  }
+
   createFacade(contextParams) {
     const game = this.game;
     const getCtx = (ctx) => ctx || contextParams.context;
@@ -4188,7 +4748,8 @@ class UIContextHandler {
       processAtomicSlider: (state, inputs, outputs, ctx) => this.processAtomicSlider(state, inputs, outputs, getCtx(ctx)),
       processSwitchButton: (state, inputs, outputs, isImage, ctx) => this.processSwitchButton(state, inputs, outputs, isImage, getCtx(ctx)),
       processGridSpawner: (state, inputs, outputs, ctx) => this.processGridSpawner(state, inputs, outputs, getCtx(ctx)),
-      processPrefabBinder: (state, inputs, outputs, ctx) => this.processPrefabBinder(state, inputs, outputs, getCtx(ctx))
+      processPrefabBinder: (state, inputs, outputs, ctx) => this.processPrefabBinder(state, inputs, outputs, getCtx(ctx)),
+      processVirtualAnalog: (state, inputs, outputs, ctx) => this.processVirtualAnalog(state, inputs, outputs, getCtx(ctx))
     };
   }
 }
@@ -4502,7 +5063,8 @@ const CONTEXT_NAMESPACES = Object.freeze([
   'console',
   'assert',
   'audio',
-  'toolkit',
+  'storage',
+  'shape',
   'asset',
   'global',
   'local'
@@ -4589,3386 +5151,6 @@ function checkPayloadBasic(payload) {
 }
 
 __exports.checkPayloadBasic = checkPayloadBasic;
-};
-// === Module: Toolkit/ToolkitContextHandler.js ===
-__reg.m["Toolkit/ToolkitContextHandler.js"] = function(__require, __exports, __module) {
-const { processDialogueRunner, processChoicePresenter } = __require("Toolkit/Dialogue/DialogueRunnerHelper.js");
-const { processPlatformerController, processPlatformerAnimator } = __require("Toolkit/Platformer/PlatformerHelper.js");
-const { processTopDownController, processTopDownAnimator } = __require("Toolkit/TopDown/TopDownHelper.js");
-const { processPlatformerCombat, processEnemyCombat } = __require("Toolkit/Combat/CombatHelper.js");
-const { processEnemyChaser } = __require("Toolkit/AI/AIHelper.js");
-const { processCollectable, applyBobbing, checkOverlap, playAnimationAndDestroy, deactivateAndScheduleRespawn } = __require("Toolkit/Collectable/CollectableHelper.js");
-
-// Subsystem handler providing high-level gameplay kits and controller facades for script nodes
-class ToolkitContextHandler {
-  constructor(contextSystem) {
-    this.contextSystem = contextSystem;
-    this.game = contextSystem.game;
-  }
-
-  createFacade(contextParams) {
-    const getCtx = (ctx) => ctx || contextParams?.context;
-
-    return {
-      dialogue: {
-        runDialogue: (state, inputs, outputs, ctx) => processDialogueRunner(state, inputs, outputs, getCtx(ctx)),
-        presentChoices: (state, inputs, outputs, ctx) => processChoicePresenter(state, inputs, outputs, getCtx(ctx))
-      },
-
-      platformer: {
-        processController: (...args) => {
-          if (args.length <= 2 || (args[2] === undefined && args[3] === undefined)) {
-            return processPlatformerController(args[0], getCtx(args[1]));
-          }
-          return processPlatformerController(args[0], args[1], args[2], getCtx(args[3]));
-        },
-
-        processAnimator: (state, inputs, outputs, ctx) => processPlatformerAnimator(state, inputs, outputs, getCtx(ctx), contextParams?.node)
-      },
-
-      topdown: {
-        processController: (...args) => {
-          if (args.length <= 2 || (args[2] === undefined && args[3] === undefined)) {
-            return processTopDownController(args[0], getCtx(args[1]));
-          }
-          return processTopDownController(args[0], args[1], args[2], getCtx(args[3]));
-        },
-
-        processAnimator: (state, inputs, outputs, ctx) => processTopDownAnimator(state, inputs, outputs, getCtx(ctx), contextParams?.node)
-      },
-
-      combat: {
-        processPlatformerCombat: (state, inputs, outputs, ctx) => processPlatformerCombat(state, inputs, outputs, getCtx(ctx), contextParams?.node),
-
-        processEnemyCombat: (...args) => {
-          if (args.length <= 2 || (args[2] === undefined && args[3] === undefined)) {
-            return processEnemyCombat(args[0], getCtx(args[1]));
-          }
-          return processEnemyCombat(args[0], args[1], args[2], getCtx(args[3]), contextParams?.node);
-        }
-      },
-
-      ai: {
-        processChaser: (...args) => {
-          if (args.length <= 2 || (args[2] === undefined && args[3] === undefined)) {
-            return processEnemyChaser(args[0], getCtx(args[1]));
-          }
-          return processEnemyChaser(args[0], args[1], args[2], getCtx(args[3]));
-        }
-      },
-
-      collectable: {
-        processCollectable: (state, inputs, outputs, ctx) => processCollectable(state, inputs, outputs, getCtx(ctx), contextParams?.node),
-        applyBobbing: (target, dt, speed, amp) => applyBobbing(target, dt, speed, amp),
-        checkOverlap: (target, tag, dist, ctx) => checkOverlap(target, tag, dist, getCtx(ctx)),
-        playAnimationAndDestroy: (target, clip, ctx) => playAnimationAndDestroy(target, clip, getCtx(ctx), contextParams?.node),
-        deactivateAndScheduleRespawn: (target, clip, respawnTime, ctx) => deactivateAndScheduleRespawn(target, clip, respawnTime, getCtx(ctx), contextParams?.node)
-      }
-    };
-  }
-}
-
-__exports.ToolkitContextHandler = ToolkitContextHandler;
-};
-// === Module: Toolkit/AI/AIHelper.js ===
-__reg.m["Toolkit/AI/AIHelper.js"] = function(__require, __exports, __module) {
-const { DEFAULT_DT, INTENTIONAL_MOVE_SPEED, tickKnockback } = __require("System/PhysicsConstants.js");
-
-function processEnemyChaser(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
-  const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
-  const inputs = isDirect ? (stateOrParams || {}) : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const phys = target.components && target.components.Physics;
-  const transform = target.components && target.components.Transform;
-  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
-
-  if (!target._ai) {
-    target._ai = {
-      spawnX: transform ? transform.x : 0,
-      patrolDir: 1,
-      isChasing: false,
-      inAttackRange: false,
-      facing: 'right',
-      targetId: null
-    };
-  }
-  const ai = target._ai;
-
-  const isKnockedBack = tickKnockback(target, dt);
-  if (isKnockedBack) {
-    if (phys) phys.movementState = 'hit';
-    outputs.execOut = true;
-    outputs.isChasing = Boolean(ai.isChasing);
-    outputs.inAttackRange = Boolean(ai.inAttackRange);
-    outputs.movementState = 'hit';
-    outputs.distanceToTarget = -1;
-    outputs.facingDirection = ai.facing || 'right';
-    outputs.targetPlayer = ai.targetId || '';
-    outputs.onTargetAcquired = false;
-    outputs.onTargetLost = false;
-    outputs.onInAttackRange = false;
-    const result = {
-      execOut: true,
-      onTargetAcquired: false,
-      onTargetLost: false,
-      onInAttackRange: false,
-      isChasing: Boolean(ai.isChasing),
-      inAttackRange: Boolean(ai.inAttackRange),
-      movementState: 'hit',
-      distanceToTarget: -1,
-      facingDirection: ai.facing || 'right',
-      targetPlayer: ai.targetId || ''
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  const isCombatAttacking = Boolean(target._combat && target._combat.isAttacking);
-  if (isCombatAttacking) {
-    if (phys) {
-      phys.velocityX = 0;
-      phys.movementState = 'attack';
-    }
-    outputs.execOut = true;
-    outputs.isChasing = Boolean(ai.isChasing);
-    outputs.inAttackRange = true;
-    outputs.movementState = 'attack';
-    outputs.facingDirection = ai.facing || 'right';
-    outputs.targetPlayer = ai.targetId || '';
-    outputs.onTargetAcquired = false;
-    outputs.onTargetLost = false;
-    outputs.onInAttackRange = false;
-    const result = {
-      execOut: true,
-      onTargetAcquired: false,
-      onTargetLost: false,
-      onInAttackRange: false,
-      isChasing: Boolean(ai.isChasing),
-      inAttackRange: true,
-      movementState: 'attack',
-      distanceToTarget: 0,
-      facingDirection: ai.facing || 'right',
-      targetPlayer: ai.targetId || ''
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  const playerTag = String(inputs.playerTag || 'player').trim();
-  const detectRadius = typeof inputs.detectRadius === 'number' ? inputs.detectRadius : 250;
-  const loseRadius = typeof inputs.loseRadius === 'number' ? inputs.loseRadius : 350;
-  const stopRadius = typeof inputs.stopRadius === 'number' ? inputs.stopRadius : 45;
-  const chaseSpeed = typeof inputs.chaseSpeed === 'number' ? inputs.chaseSpeed : 160;
-  const patrolSpeed = typeof inputs.patrolSpeed === 'number' ? inputs.patrolSpeed : 70;
-  const patrolDistance = typeof inputs.patrolDistance === 'number' ? inputs.patrolDistance : 100;
-  const autoFlipX = inputs.autoFlipX !== false && inputs.autoFlipX !== 'false';
-
-  let closestPlayer = null;
-  let minDistance = Infinity;
-  let playerDeltaX = 0;
-
-  let players = [];
-  if (context.entity && typeof context.entity.getAllByTag === 'function') {
-    players = context.entity.getAllByTag(playerTag) || [];
-    if (players.length === 0 && playerTag.toLowerCase() !== playerTag) {
-      players = context.entity.getAllByTag(playerTag.toLowerCase()) || [];
-    }
-  }
-  if (players.length === 0 && context.entity && typeof context.entity.get === 'function') {
-    const byName = context.entity.get(playerTag) || context.entity.get(playerTag.toLowerCase());
-    if (byName) players = [byName];
-  }
-
-  const selfX = transform ? transform.x : 0;
-  const selfY = transform ? transform.y : 0;
-
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i];
-    if (!p || p.active === false || p.id === target.id) continue;
-    const pT = p.components && (p.components.Transform || p.components.UITransform);
-    if (!pT) continue;
-    const dx = pT.x - selfX;
-    const dy = pT.y - selfY;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < minDistance) {
-      minDistance = dist;
-      closestPlayer = p;
-      playerDeltaX = dx;
-    }
-  }
-
-  let wasChasing = ai.isChasing;
-  let isChasing = false;
-  let inAttackRange = false;
-  let moveVelX = 0;
-  let movementState = 'idle';
-
-  if (closestPlayer) {
-    ai.targetId = closestPlayer.id || closestPlayer.scriptId;
-    const currentThreshold = wasChasing ? loseRadius : detectRadius;
-    if (minDistance <= currentThreshold) {
-      isChasing = true;
-      if (minDistance <= stopRadius) {
-        inAttackRange = true;
-        moveVelX = 0;
-        movementState = 'idle';
-        ai.facing = playerDeltaX < 0 ? 'left' : 'right';
-        outputs.onInAttackRange = true;
-      } else {
-        const dirX = playerDeltaX < 0 ? -1 : 1;
-        ai.facing = dirX < 0 ? 'left' : 'right';
-        moveVelX = dirX * chaseSpeed;
-        movementState = 'run';
-      }
-    }
-  }
-
-  if (!isChasing) {
-    ai.targetId = null;
-    const leftLimit = ai.spawnX - patrolDistance;
-    const rightLimit = ai.spawnX + patrolDistance;
-
-    if (selfX <= leftLimit) {
-      ai.patrolDir = 1;
-    } else if (selfX >= rightLimit) {
-      ai.patrolDir = -1;
-    }
-
-    ai.facing = ai.patrolDir < 0 ? 'left' : 'right';
-    moveVelX = ai.patrolDir * patrolSpeed;
-    movementState = 'walk';
-  }
-
-  if (!wasChasing && isChasing) {
-    outputs.onTargetAcquired = true;
-  } else if (wasChasing && !isChasing) {
-    outputs.onTargetLost = true;
-  }
-  ai.isChasing = isChasing;
-  ai.inAttackRange = inAttackRange;
-
-  if (phys) {
-    phys.velocityX = moveVelX;
-    phys.facingDirection = ai.facing;
-    phys.movementState = movementState;
-    phys._isIntentionalMove = Math.abs(moveVelX) > INTENTIONAL_MOVE_SPEED;
-    phys._skipDragX = moveVelX !== 0;
-  } else if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-    context.collider.moveAndSlide(target, moveVelX * dt, 0);
-  }
-
-  if (transform && autoFlipX) {
-    transform.flipX = (ai.facing === 'left');
-  }
-
-  outputs.execOut = true;
-  outputs.isChasing = isChasing;
-  outputs.inAttackRange = inAttackRange;
-  outputs.movementState = movementState;
-  outputs.distanceToTarget = closestPlayer ? Number(minDistance.toFixed(2)) : -1;
-  outputs.facingDirection = ai.facing;
-  outputs.targetPlayer = ai.targetId || '';
-  const result = {
-    execOut: true,
-    onTargetAcquired: Boolean(outputs.onTargetAcquired),
-    onTargetLost: Boolean(outputs.onTargetLost),
-    onInAttackRange: Boolean(outputs.onInAttackRange),
-    isChasing,
-    inAttackRange,
-    movementState,
-    distanceToTarget: outputs.distanceToTarget,
-    facingDirection: outputs.facingDirection,
-    targetPlayer: outputs.targetPlayer
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-__exports.processEnemyChaser = processEnemyChaser;
-};
-// === Module: Toolkit/Collectable/CollectableHelper.js ===
-__reg.m["Toolkit/Collectable/CollectableHelper.js"] = function(__require, __exports, __module) {
-// Toolkit helper for collectables, pickups, and interactive items
-
-function extractTargetClipName(raw) {
-  if (!raw || typeof raw !== 'string') return '';
-  const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
-  return parts.length > 0 ? parts[0] : '';
-}
-
-function findClip(rawClips, targetClipName) {
-  if (!rawClips || !targetClipName) return null;
-  const clips = Array.isArray(rawClips) ? rawClips : (rawClips && typeof rawClips === 'object' ? Object.values(rawClips) : []);
-  if (!clips.length) return null;
-
-  const targetStr = extractTargetClipName(targetClipName);
-  if (!targetStr) return null;
-  const targetLower = targetStr.toLowerCase();
-
-  // 1. Exact match (prefer non-category clip)
-  for (let i = 0; i < clips.length; i++) {
-    const c = clips[i];
-    if (!c || c.type === 'category') continue;
-    if (c.scriptId === targetStr || c.id === targetStr || c.name === targetStr) {
-      return c;
-    }
-  }
-
-  // 2. Case-insensitive match (prefer non-category clip)
-  for (let i = 0; i < clips.length; i++) {
-    const c = clips[i];
-    if (!c || c.type === 'category') continue;
-    if (
-      String(c.scriptId || '').toLowerCase() === targetLower ||
-      String(c.id || '').toLowerCase() === targetLower ||
-      String(c.name || '').toLowerCase() === targetLower
-    ) {
-      return c;
-    }
-  }
-
-  // 3. Fallback without category filter (for older or custom clip schemas)
-  for (let i = 0; i < clips.length; i++) {
-    const c = clips[i];
-    if (!c) continue;
-    if (c.scriptId === targetStr || c.id === targetStr || c.name === targetStr) {
-      return c;
-    }
-    if (
-      String(c.scriptId || '').toLowerCase() === targetLower ||
-      String(c.id || '').toLowerCase() === targetLower ||
-      String(c.name || '').toLowerCase() === targetLower
-    ) {
-      return c;
-    }
-  }
-
-  return null;
-}
-
-function playClipSafe(animator, clipName, forceRestart = false) {
-  if (!animator || !clipName) return 0.35;
-  const rawClips = animator.clips;
-  const targetClipName = extractTargetClipName(clipName);
-  if (!targetClipName) return 0.35;
-
-  const matchedClip = findClip(rawClips, targetClipName);
-  const resolvedId = matchedClip ? matchedClip.id : targetClipName;
-
-  if (resolvedId && (animator.currentClip !== resolvedId || forceRestart)) {
-    animator.currentClip = resolvedId;
-    animator._activeClipId = '';
-    animator._elapsedTime = 0;
-    animator.isPlaying = true;
-    if (matchedClip) matchedClip.frameIndex = 0;
-  } else if (animator.currentClip && !animator.isPlaying) {
-    animator.isPlaying = true;
-  }
-
-  if (matchedClip && Array.isArray(matchedClip.frames) && matchedClip.fps) {
-    const frameCount = matchedClip.frames.length;
-    const fps = matchedClip.fps > 0 ? matchedClip.fps : 12;
-    return frameCount / fps;
-  }
-  return 0.35;
-}
-
-// Applies smooth sinusoidal bobbing effect to entity Y transform
-function applyBobbing(target, dt = 0.016, speed = 3.5, amplitude = 4) {
-  if (!target || target.active === false || target._isDestroyed) return;
-  const transform = target.components && (target.components.Transform || target.components.UITransform);
-  if (!transform) return;
-
-  if (!target._collectable) {
-    target._collectable = {
-      initialY: transform.y,
-      bobTimer: Math.random() * Math.PI * 2,
-      isCollected: false,
-      state: 'idle',
-      animTimer: 0,
-      respawnTimer: 0,
-      lastClip: ''
-    };
-  }
-
-  const cState = target._collectable;
-  cState.bobTimer += dt * speed;
-  transform.y = cState.initialY + Math.sin(cState.bobTimer) * amplitude;
-  target.isDirty = true;
-}
-
-// Checks overlap between target and active collectors matching collectorTag
-function checkOverlap(target, collectorTag = 'player', pickupDistance = 32, context = null) {
-  if (!target || target.active === false || target._isDestroyed) return null;
-
-  // 1. Try native collider check if available
-  if (context?.collider && typeof context.collider.checkOverlap === 'function' && target.components?.Collider) {
-    const hit = context.collider.checkOverlap(target, collectorTag);
-    if (hit) return hit;
-  }
-
-  // 2. Fallback: Transform distance check
-  const tTrans = target.components && (target.components.Transform || target.components.UITransform);
-  if (!tTrans) return null;
-
-  const targetX = tTrans.x;
-  const targetY = tTrans.y;
-
-  let candidates = [];
-  if (context?.entity && typeof context.entity.getAllByTag === 'function') {
-    candidates = context.entity.getAllByTag(collectorTag) || [];
-  }
-
-  for (let i = 0; i < candidates.length; i++) {
-    const other = candidates[i];
-    if (!other || other.active === false || other.id === target.id) continue;
-    const oTrans = other.components && (other.components.Transform || other.components.UITransform);
-    if (!oTrans) continue;
-
-    const dx = Math.abs(oTrans.x - targetX);
-    const dy = Math.abs(oTrans.y - targetY);
-    if (dx <= pickupDistance && dy <= pickupDistance) {
-      return other;
-    }
-  }
-
-  return null;
-}
-
-// Plays collect animation and cleans up entity via context.entity.destroy
-function playAnimationAndDestroy(target, collectClip, context, node = null) {
-  if (!target || target._isDestroyed) return;
-
-  // Disable collider immediately to prevent duplicate pickup
-  if (target.components?.Collider) {
-    target.components.Collider.active = false;
-  }
-
-  const animator = target.components && target.components.SpriteAnimator;
-  if (!target._collectable) {
-    target._collectable = { state: 'idle', animTimer: 0, respawnTimer: 0, isCollected: false, lastClip: '' };
-  }
-
-  const clipInput = String(
-    collectClip !== undefined ? collectClip :
-    (node && node.data && node.data.values && (node.data.values.collectClip ?? node.data.values.collectClips)) || ''
-  ).trim();
-
-  const targetClipName = extractTargetClipName(clipInput);
-  const matchedClip = (animator && targetClipName) ? findClip(animator.clips, targetClipName) : null;
-
-  // Only defer destruction if a matching collection animation clip actually exists
-  if (animator && matchedClip) {
-    const duration = playClipSafe(animator, targetClipName, true);
-    target._collectable.state = 'animating_destroy';
-    target._collectable.animTimer = duration;
-    target._collectable.lastClip = animator.currentClip || '';
-  } else {
-    // If no clip exists, destroy immediately
-    target._collectable.state = 'destroyed';
-    if (context?.entity && typeof context.entity.destroy === 'function') {
-      context.entity.destroy(target);
-    }
-  }
-}
-
-// Deactivates entity after playing collection animation, with optional respawn scheduling
-function deactivateAndScheduleRespawn(target, collectClip, respawnTime = 0, context = null, node = null) {
-  if (!target || target._isDestroyed) return;
-
-  if (target.components?.Collider) {
-    target.components.Collider.active = false;
-  }
-
-  const animator = target.components && target.components.SpriteAnimator;
-  if (!target._collectable) {
-    target._collectable = { state: 'idle', animTimer: 0, respawnTimer: 0, isCollected: false, lastClip: '' };
-  }
-
-  target._collectable.respawnTimer = Number(respawnTime) || 0;
-
-  const clipInput = String(
-    collectClip !== undefined ? collectClip :
-    (node && node.data && node.data.values && (node.data.values.collectClip ?? node.data.values.collectClips)) || ''
-  ).trim();
-
-  const targetClipName = extractTargetClipName(clipInput);
-  const matchedClip = (animator && targetClipName) ? findClip(animator.clips, targetClipName) : null;
-
-  // Only animate if a matching collection animation clip actually exists
-  if (animator && matchedClip) {
-    const duration = playClipSafe(animator, targetClipName, true);
-    target._collectable.state = 'animating_deactivate';
-    target._collectable.animTimer = duration;
-    target._collectable.lastClip = animator.currentClip || '';
-  } else {
-    target.active = false;
-    target.visible = false;
-    target._collectable.state = 'despawned';
-  }
-}
-
-// Main process pipeline for Collectable Item node
-function processCollectable(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
-  const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const node = isDirect ? (inputs && inputs._node ? inputs._node : null) : (nodeMaybe || context?.node);
-
-  const targetId = inputs.targetEntity || (node && node.data && node.data.values && node.data.values.targetEntity) || 'self';
-  const target = context.entity ? context.entity.get(targetId) : null;
-  const itemEntity = target ? (target.scriptId || target.id || '') : (targetId !== 'self' ? targetId : '');
-
-  outputs.itemEntity = outputs.itemEntity || itemEntity;
-  outputs.collectorEntity = outputs.collectorEntity || '';
-
-  // Guard against missing or already destroyed entities (never return undefined!)
-  if (!target || target._isDestroyed) {
-    const fallbackVal = typeof inputs.scoreValue === 'number' ? inputs.scoreValue : (node && node.data && node.data.values && typeof node.data.values.scoreValue === 'number' ? node.data.values.scoreValue : 1);
-    outputs.execOut = true;
-    outputs.isCollected = true;
-    outputs.collectorEntity = outputs.collectorEntity || '';
-    outputs.itemEntity = outputs.itemEntity || itemEntity;
-    outputs.value = fallbackVal;
-    outputs.currentClip = '';
-    outputs.onCollected = false;
-    outputs.onAnimationEnd = false;
-    outputs.onRespawn = false;
-    outputs.onClipChanged = false;
-    const fallbackResult = {
-      execOut: true,
-      isCollected: true,
-      collectorEntity: outputs.collectorEntity || '',
-      itemEntity: outputs.itemEntity || itemEntity,
-      value: fallbackVal,
-      currentClip: '',
-      onCollected: false,
-      onAnimationEnd: false,
-      onRespawn: false,
-      onClipChanged: false
-    };
-    Object.assign(outputs, fallbackResult);
-    return fallbackResult;
-  }
-
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
-  const transform = target.components && (target.components.Transform || target.components.UITransform);
-  const animator = target.components && target.components.SpriteAnimator;
-
-  if (!target._collectable) {
-    target._collectable = {
-      initialY: transform ? transform.y : 0,
-      bobTimer: Math.random() * Math.PI * 2,
-      isCollected: false,
-      state: 'idle',
-      animTimer: 0,
-      respawnTimer: 0,
-      lastClip: ''
-    };
-  }
-
-  const cState = target._collectable;
-
-  const idleInput = String(
-    inputs.idleClip !== undefined ? inputs.idleClip :
-    (inputs.idleClips !== undefined ? inputs.idleClips :
-    (node && node.data && node.data.values && (node.data.values.idleClip ?? node.data.values.idleClips)) || '')
-  ).trim();
-
-  const idleTargetName = extractTargetClipName(idleInput);
-
-  let clipChanged = false;
-
-  outputs.value = typeof inputs.scoreValue === 'number' ? inputs.scoreValue : (node && node.data && node.data.values && typeof node.data.values.scoreValue === 'number' ? node.data.values.scoreValue : 1);
-  outputs.isCollected = Boolean(cState.isCollected);
-
-  // --- Phase A: Handling Animating Destroy ---
-  if (cState.state === 'animating_destroy') {
-    cState.animTimer -= dt;
-    const isAnimFinished = cState.animTimer <= 0 || (animator && !animator.isPlaying);
-    if (isAnimFinished) {
-      cState.state = 'destroyed';
-      outputs.onAnimationEnd = true;
-      if (typeof context.triggerFlow === 'function') context.triggerFlow('onAnimationEnd');
-      if (context.entity && typeof context.entity.destroy === 'function') {
-        context.entity.destroy(target);
-      }
-    }
-    outputs.currentClip = animator ? (animator.currentClip || cState.lastClip || '') : '';
-    outputs.execOut = true;
-    const result = {
-      execOut: true,
-      isCollected: true,
-      collectorEntity: outputs.collectorEntity || '',
-      itemEntity: outputs.itemEntity || itemEntity,
-      value: outputs.value,
-      currentClip: outputs.currentClip,
-      onCollected: false,
-      onAnimationEnd: Boolean(outputs.onAnimationEnd),
-      onRespawn: false,
-      onClipChanged: false
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  // --- Phase B: Handling Animating Deactivate ---
-  if (cState.state === 'animating_deactivate') {
-    cState.animTimer -= dt;
-    const isAnimFinished = cState.animTimer <= 0 || (animator && !animator.isPlaying);
-    if (isAnimFinished) {
-      outputs.onAnimationEnd = true;
-      if (typeof context.triggerFlow === 'function') context.triggerFlow('onAnimationEnd');
-      target.active = false;
-      target.visible = false;
-      cState.state = 'despawned';
-    }
-    outputs.currentClip = animator ? (animator.currentClip || cState.lastClip || '') : '';
-    outputs.execOut = true;
-    const result = {
-      execOut: true,
-      isCollected: true,
-      collectorEntity: outputs.collectorEntity || '',
-      itemEntity: outputs.itemEntity || itemEntity,
-      value: outputs.value,
-      currentClip: outputs.currentClip,
-      onCollected: false,
-      onAnimationEnd: Boolean(outputs.onAnimationEnd),
-      onRespawn: false,
-      onClipChanged: false
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  // --- Phase C: Handling Despawned & Respawn Timer ---
-  if (cState.state === 'despawned') {
-    if (cState.respawnTimer > 0) {
-      cState.respawnTimer -= dt;
-      if (cState.respawnTimer <= 0) {
-        cState.state = 'idle';
-        cState.isCollected = false;
-        target.active = true;
-        target.visible = true;
-
-        if (transform) {
-          transform.y = cState.initialY;
-          target.isDirty = true;
-        }
-
-        if (target.components?.Collider) {
-          target.components.Collider.active = true;
-        }
-
-        // Restore idle animation clip immediately on respawn if configured
-        if (animator && idleTargetName) {
-          const rawClips = animator.clips;
-          const matchedClip = findClip(rawClips, idleTargetName);
-          const resolvedClipId = matchedClip ? matchedClip.id : idleTargetName;
-
-          if (resolvedClipId) {
-            animator.currentClip = resolvedClipId;
-            animator._activeClipId = '';
-            animator._elapsedTime = 0;
-            animator.isPlaying = true;
-            if (matchedClip) matchedClip.frameIndex = 0;
-            clipChanged = true;
-            cState.lastClip = resolvedClipId;
-          }
-        }
-
-        outputs.isCollected = false;
-        outputs.onRespawn = true;
-        if (typeof context.triggerFlow === 'function') context.triggerFlow('onRespawn');
-      }
-    }
-    outputs.currentClip = animator ? (animator.currentClip || cState.lastClip || '') : '';
-    outputs.execOut = true;
-    const result = {
-      execOut: true,
-      isCollected: Boolean(cState.isCollected),
-      collectorEntity: outputs.collectorEntity || '',
-      itemEntity: outputs.itemEntity || itemEntity,
-      value: outputs.value,
-      currentClip: outputs.currentClip,
-      onCollected: false,
-      onAnimationEnd: false,
-      onRespawn: Boolean(outputs.onRespawn),
-      onClipChanged: Boolean(clipChanged)
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  // If entity is inactive, stop processing idle mechanics
-  if (target.active === false) {
-    outputs.currentClip = animator ? (animator.currentClip || cState.lastClip || '') : '';
-    outputs.execOut = true;
-    const result = {
-      execOut: true,
-      isCollected: Boolean(cState.isCollected),
-      collectorEntity: outputs.collectorEntity || '',
-      itemEntity: outputs.itemEntity || itemEntity,
-      value: outputs.value,
-      currentClip: outputs.currentClip,
-      onCollected: false,
-      onAnimationEnd: false,
-      onRespawn: false,
-      onClipChanged: false
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  // --- Phase D: Idle Bobbing ---
-  const autoBobbingVal = inputs.autoBobbing !== undefined 
-    ? inputs.autoBobbing 
-    : (node && node.data && node.data.values && node.data.values.autoBobbing !== undefined ? node.data.values.autoBobbing : true);
-
-  if (cState.state === 'idle' && autoBobbingVal !== false && autoBobbingVal !== 'false') {
-    applyBobbing(target, dt);
-  }
-
-  // --- Phase E: Idle Animation Synchronization (PlatformerHelper style) ---
-  if (cState.state === 'idle' && animator && idleTargetName) {
-    const rawClips = animator.clips;
-    const matchedClip = findClip(rawClips, idleTargetName);
-    const resolvedClipId = matchedClip ? matchedClip.id : idleTargetName;
-
-    if (resolvedClipId && animator.currentClip !== resolvedClipId) {
-      animator.currentClip = resolvedClipId;
-      animator._activeClipId = '';
-      animator._elapsedTime = 0;
-      animator.isPlaying = true;
-      if (matchedClip) matchedClip.frameIndex = 0;
-      clipChanged = true;
-    } else if (animator.currentClip && !animator.isPlaying) {
-      animator.isPlaying = true;
-    }
-    cState.lastClip = animator.currentClip || resolvedClipId;
-  }
-
-  // --- Phase F: Collision & Interaction Detection ---
-  const collectorTag = String(inputs.collectorTag || (node && node.data && node.data.values && node.data.values.collectorTag) || 'player').trim();
-  const collector = checkOverlap(target, collectorTag, 32, context);
-
-  const canCollectVal = inputs.canCollect !== undefined 
-    ? inputs.canCollect 
-    : (node && node.data && node.data.values && node.data.values.canCollect !== undefined ? node.data.values.canCollect : true);
-
-  if (collector && canCollectVal !== false && canCollectVal !== 'false') {
-    // Mode check: keyboard interact key
-    const pickupMode = inputs.pickupMode || (node && node.data && node.data.values && node.data.values.pickupMode) || 'collision';
-    if (pickupMode === 'interact_key') {
-      const key = String(inputs.interactKey || (node && node.data && node.data.values && node.data.values.interactKey) || 'e').toLowerCase();
-      const keyboard = context.input && context.input.keyboard;
-      const isPressed = keyboard && (
-        (typeof keyboard.isJustPressed === 'function' && keyboard.isJustPressed(key)) ||
-        (typeof keyboard.isDown === 'function' && keyboard.isDown(key))
-      );
-      if (!isPressed) {
-        outputs.currentClip = animator ? (animator.currentClip || cState.lastClip || '') : '';
-        outputs.execOut = true;
-        const result = {
-          execOut: true,
-          isCollected: Boolean(cState.isCollected),
-          collectorEntity: outputs.collectorEntity || '',
-          itemEntity: outputs.itemEntity || itemEntity,
-          value: outputs.value,
-          currentClip: outputs.currentClip,
-          onCollected: false,
-          onAnimationEnd: false,
-          onRespawn: false,
-          onClipChanged: Boolean(clipChanged)
-        };
-        Object.assign(outputs, result);
-        return result;
-      }
-    }
-
-    // Trigger collection
-    cState.isCollected = true;
-    outputs.isCollected = true;
-    outputs.collectorEntity = collector.scriptId || collector.id || '';
-    outputs.itemEntity = itemEntity;
-    outputs.value = typeof inputs.scoreValue === 'number' ? inputs.scoreValue : (node && node.data && node.data.values && typeof node.data.values.scoreValue === 'number' ? node.data.values.scoreValue : 1);
-    outputs.onCollected = true;
-
-    // Disable collider immediately to prevent multi-hit
-    if (target.components?.Collider) {
-      target.components.Collider.active = false;
-    }
-
-    // Play Audio SFX
-    const sfx = inputs.sfxName || (node && node.data && node.data.values && node.data.values.sfxName);
-    if (sfx && context.audio && typeof context.audio.play === 'function') {
-      context.audio.play(sfx);
-    }
-
-    // Trigger execution output pin
-    if (typeof context.triggerFlow === 'function') {
-      context.triggerFlow('onCollected');
-    }
-
-    // Execute Despawn Action Strategy
-    const action = String(inputs.despawnAction || (node && node.data && node.data.values && node.data.values.despawnAction) || 'destroy').toLowerCase();
-    const collectClipName = inputs.collectClip !== undefined 
-      ? inputs.collectClip 
-      : (inputs.collectClips !== undefined 
-        ? inputs.collectClips 
-        : (node && node.data && node.data.values && (node.data.values.collectClip ?? node.data.values.collectClips)) || '');
-
-    if (action === 'destroy') {
-      playAnimationAndDestroy(target, collectClipName, context, node);
-      if (target._collectable?.state === 'destroyed') {
-        outputs.onAnimationEnd = true;
-        if (typeof context.triggerFlow === 'function') {
-          context.triggerFlow('onAnimationEnd');
-        }
-      }
-    } else if (action === 'deactivate') {
-      const respawnTime = typeof inputs.respawnTime === 'number' 
-        ? inputs.respawnTime 
-        : (node && node.data && node.data.values && typeof node.data.values.respawnTime === 'number' ? node.data.values.respawnTime : 0);
-      deactivateAndScheduleRespawn(target, collectClipName, respawnTime, context, node);
-      if (target._collectable?.state === 'despawned') {
-        outputs.onAnimationEnd = true;
-        if (typeof context.triggerFlow === 'function') {
-          context.triggerFlow('onAnimationEnd');
-        }
-      }
-    } else if (action === 'none') {
-      const targetClipName = extractTargetClipName(collectClipName);
-      const matchedClip = (animator && targetClipName) ? findClip(animator.clips, targetClipName) : null;
-      if (matchedClip && animator) {
-        playClipSafe(animator, targetClipName, true);
-        cState.lastClip = animator.currentClip || '';
-      }
-    }
-  }
-
-  outputs.currentClip = animator ? (animator.currentClip || cState.lastClip || '') : '';
-  if (clipChanged) {
-    outputs.onClipChanged = true;
-  }
-
-  outputs.execOut = true;
-  const result = {
-    execOut: true,
-    isCollected: Boolean(cState.isCollected),
-    collectorEntity: outputs.collectorEntity || '',
-    itemEntity: outputs.itemEntity || itemEntity,
-    value: outputs.value,
-    currentClip: outputs.currentClip,
-    onCollected: Boolean(outputs.onCollected),
-    onAnimationEnd: Boolean(outputs.onAnimationEnd),
-    onRespawn: Boolean(outputs.onRespawn),
-    onClipChanged: Boolean(outputs.onClipChanged)
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-__exports.findClip = findClip;
-__exports.playClipSafe = playClipSafe;
-__exports.applyBobbing = applyBobbing;
-__exports.checkOverlap = checkOverlap;
-__exports.playAnimationAndDestroy = playAnimationAndDestroy;
-__exports.deactivateAndScheduleRespawn = deactivateAndScheduleRespawn;
-__exports.processCollectable = processCollectable;
-};
-// === Module: Toolkit/Combat/CombatHelper.js ===
-__reg.m["Toolkit/Combat/CombatHelper.js"] = function(__require, __exports, __module) {
-const { DEFAULT_DT, DEFAULT_KNOCKBACK_DURATION, DEFAULT_KNOCKBACK_NUDGE_X, DEFAULT_KNOCKBACK_NUDGE_Y } = __require("System/PhysicsConstants.js");
-
-function processPlatformerCombat(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
-  const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const node = isDirect ? (inputs && inputs._node ? inputs._node : null) : nodeMaybe;
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const animator = target.components && target.components.SpriteAnimator;
-  const phys = target.components && target.components.Physics;
-  const transform = target.components && target.components.Transform;
-  const keyboard = context.input.keyboard;
-  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
-
-  if (!target._combat) {
-    target._combat = {
-      isAttacking: false,
-      currentCombo: 0,
-      comboTimer: 0,
-      cooldownTimer: 0,
-      bufferAttack: false,
-      hasTriggeredHitboxActive: false,
-      hitEntitiesThisAttack: [],
-      currentAttackDef: null,
-      activeClipId: '',
-      lastFacing: 'right'
-    };
-  }
-  const cState = target._combat;
-
-  if (cState.cooldownTimer > 0) {
-    cState.cooldownTimer -= dt;
-    if (cState.cooldownTimer < 0) cState.cooldownTimer = 0;
-  }
-
-  let config = inputs.attacksConfig;
-  if (!config && node && node.data && node.data.values && node.data.values.attacksConfig) {
-    config = node.data.values.attacksConfig;
-  }
-  if (typeof config === 'string') {
-    try {
-      config = JSON.parse(config);
-    } catch (e) {
-      config = null;
-    }
-  }
-
-  const defaultAttacks = {
-    ground: [
-      {
-        clip: 'attack1',
-        startFrame: 1,
-        endFrame: 3,
-        hitbox: { offsetX: 32, offsetY: 0, width: 40, height: 32 },
-        damage: 10,
-        knockbackX: 150,
-        knockbackY: -50,
-        forwardStep: 20
-      },
-      {
-        clip: 'attack2',
-        startFrame: 2,
-        endFrame: 4,
-        hitbox: { offsetX: 36, offsetY: 0, width: 44, height: 32 },
-        damage: 15,
-        knockbackX: 250,
-        knockbackY: -80,
-        forwardStep: 30
-      }
-    ],
-    air: [
-      {
-        clip: 'airAttack',
-        startFrame: 1,
-        endFrame: 4,
-        hitbox: { offsetX: 25, offsetY: 5, width: 44, height: 44 },
-        damage: 12,
-        knockbackX: 120,
-        knockbackY: 80,
-        forwardStep: 0
-      }
-    ]
-  };
-
-  let groundList = defaultAttacks.ground;
-  let airList = defaultAttacks.ground;
-
-  if (config && typeof config === 'object') {
-    if (Array.isArray(config)) {
-      groundList = config.length > 0 ? config : defaultAttacks.ground;
-      airList = groundList;
-    } else if (config.ground || config.air) {
-      groundList = Array.isArray(config.ground) && config.ground.length > 0 ? config.ground : defaultAttacks.ground;
-      airList = Array.isArray(config.air) && config.air.length > 0 ? config.air : (groundList || defaultAttacks.air);
-    } else if (config.clip || config.colliderScriptId || config.hitbox) {
-      groundList = [config];
-      airList = [config];
-    }
-  }
-
-  let facing = String(inputs.facingDirection || '').trim().toLowerCase();
-  if (facing !== 'left' && facing !== 'right') {
-    if (phys && (phys.facingDirection === 'left' || phys.facingDirection === 'right')) {
-      facing = phys.facingDirection;
-    } else if (transform && typeof transform.flipX === 'boolean') {
-      facing = transform.flipX ? 'left' : 'right';
-    } else {
-      facing = cState.lastFacing || 'right';
-    }
-  }
-  cState.lastFacing = facing;
-
-  let isGrounded = true;
-  if (typeof inputs.isGrounded === 'boolean') {
-    isGrounded = inputs.isGrounded;
-  } else if (phys && typeof phys.isGrounded === 'boolean') {
-    isGrounded = Boolean(phys.isGrounded);
-  }
-
-  const keyAttack = String(inputs.keyAttack || '').trim().toLowerCase();
-  const isAttackPressed = Boolean(keyboard && typeof keyboard.isPressed === 'function' && keyAttack && keyboard.isPressed(keyAttack));
-  const isTriggerActive = Boolean(inputs.triggerAttack === true || inputs.triggerAttack === 'true');
-  const isAttackTriggered = isAttackPressed || isTriggerActive;
-
-  const nodeValCooldown = node && node.data && node.data.values && node.data.values.attackCooldown;
-  const attackCooldown = typeof inputs.attackCooldown === 'number' ? inputs.attackCooldown : (typeof nodeValCooldown === 'number' ? nodeValCooldown : 0);
-  const comboBufferTime = typeof inputs.comboBufferTime === 'number' ? inputs.comboBufferTime : 0.35;
-  const autoLockMovement = inputs.autoLockMovement !== false && inputs.autoLockMovement !== 'false';
-
-  function findClip(clips, clipName) {
-    if (!clips || !clipName) return null;
-    const arr = Array.isArray(clips) ? clips : Object.values(clips);
-    const targetLower = String(clipName).trim().toLowerCase();
-    return arr.find(c =>
-      c.id === clipName ||
-      c.scriptId === clipName ||
-      c.name === clipName ||
-      String(c.id || '').toLowerCase() === targetLower ||
-      String(c.scriptId || '').toLowerCase() === targetLower ||
-      String(c.name || '').toLowerCase() === targetLower
-    ) || null;
-  }
-
-  function triggerAttack(comboIdx) {
-    const list = isGrounded ? groundList : airList;
-    const attackDef = list[comboIdx % list.length];
-    cState.isAttacking = true;
-    cState.currentCombo = comboIdx;
-    cState.comboTimer = comboBufferTime;
-    cState.bufferAttack = false;
-    cState.hasTriggeredHitboxActive = false;
-    cState.hitEntitiesThisAttack = [];
-    cState.currentAttackDef = attackDef;
-
-    if (animator && attackDef && attackDef.clip) {
-      const rawClips = animator.clips;
-      const clipObj = findClip(rawClips, attackDef.clip);
-      const resolvedId = clipObj ? clipObj.id : attackDef.clip;
-      animator.currentClip = resolvedId;
-      animator._activeClipId = '';
-      animator._elapsedTime = 0;
-      animator.isPlaying = true;
-      if (clipObj) clipObj.frameIndex = 0;
-      cState.activeClipId = resolvedId;
-    }
-
-    if (attackDef && attackDef.forwardStep && isGrounded && transform) {
-      const step = attackDef.forwardStep * (facing === 'left' ? -1 : 1);
-      if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-        context.collider.moveAndSlide(target, step, 0);
-      } else {
-        transform.x += step;
-      }
-    }
-
-    outputs.onAttackStart = true;
-  }
-
-  const canStartAttack = !cState.isAttacking && (cState.cooldownTimer <= 0);
-
-  if (!cState.isAttacking) {
-    if (cState.comboTimer > 0) {
-      cState.comboTimer -= dt;
-      if (cState.comboTimer <= 0) {
-        cState.currentCombo = 0;
-      }
-    }
-
-    if (canStartAttack && isAttackTriggered) {
-      const nextCombo = (cState.comboTimer > 0 && isGrounded && attackCooldown <= 0) ? (cState.currentCombo + 1) : 0;
-      triggerAttack(nextCombo);
-    }
-  } else {
-    if (isAttackTriggered) {
-      cState.bufferAttack = true;
-    }
-
-    const attackDef = cState.currentAttackDef;
-    const activeClipId = animator ? (animator.currentClip || cState.activeClipId) : cState.activeClipId;
-    const rawClips = animator ? animator.clips : [];
-    const clipObj = findClip(rawClips, activeClipId);
-
-    const currentFrame = (clipObj && typeof clipObj.frameIndex === 'number') ? clipObj.frameIndex : 0;
-    const totalFrames = (clipObj && Array.isArray(clipObj.frames)) ? clipObj.frames.length : 1;
-    const isAnimFinished = animator ? (!animator.isPlaying || currentFrame >= totalFrames - 1) : false;
-
-    let startFrame = 1;
-    if (attackDef) {
-      if (typeof attackDef.startFrame === 'number') startFrame = attackDef.startFrame;
-      else if (attackDef.hitbox && typeof attackDef.hitbox.startFrame === 'number') startFrame = attackDef.hitbox.startFrame;
-    }
-    let endFrame = 1;
-    if (attackDef) {
-      if (typeof attackDef.endFrame === 'number') endFrame = attackDef.endFrame;
-      else if (attackDef.hitbox && typeof attackDef.hitbox.endFrame === 'number') endFrame = attackDef.hitbox.endFrame;
-      else endFrame = Math.max(startFrame, totalFrames - 1);
-    }
-
-    const isHitboxFrame = currentFrame >= startFrame && currentFrame <= endFrame;
-    const colScriptId = attackDef ? (attackDef.colliderScriptId || attackDef.colliderId) : null;
-
-    if (isHitboxFrame) {
-      if (!cState.hasTriggeredHitboxActive) {
-        outputs.onHitboxActive = true;
-        cState.hasTriggeredHitboxActive = true;
-      }
-
-      if (colScriptId && context.collider && typeof context.collider.setShapeEnabled === 'function') {
-        context.collider.setShapeEnabled(target, colScriptId, true);
-      }
-
-      const targetTag = String(inputs.targetTag || 'enemy').trim();
-      const sign = (facing === 'left') ? -1 : 1;
-      let hitCandidates = [];
-
-      if (colScriptId && context.collider && typeof context.collider.checkHitbox === 'function') {
-        const hits = context.collider.checkHitbox(target, colScriptId, targetTag, ['hurtbox', 'solid', 'trigger']) || [];
-        hitCandidates = hits.map(h => h.entity);
-      } else {
-        if (targetTag && context.entity && typeof context.entity.getAllByTag === 'function') {
-          const candidates = context.entity.getAllByTag(targetTag);
-
-          let hbW = 40;
-          let hbH = 32;
-          let hbOffX = 32;
-          let hbOffY = 0;
-          if (colScriptId && target.components && target.components.Collider && target.components.Collider.data) {
-            const colShape = target.components.Collider.data.find(s => s.scriptId === colScriptId || s.id === colScriptId);
-            if (colShape) {
-              hbW = Number(colShape.width || 40);
-              hbH = Number(colShape.height || 32);
-              hbOffX = Number(colShape.offsetX || 0);
-              hbOffY = Number(colShape.offsetY || 0);
-            }
-          } else {
-            const hb = (attackDef && attackDef.hitbox) ? attackDef.hitbox : { offsetX: 32, offsetY: 0, width: 40, height: 32 };
-            hbW = Number(hb.width || 40);
-            hbH = Number(hb.height || 32);
-            hbOffX = typeof hb.offsetX === 'number' ? hb.offsetX : 32;
-            hbOffY = typeof hb.offsetY === 'number' ? hb.offsetY : 0;
-          }
-
-          const hbCenterX = (transform ? transform.x : 0) + (hbOffX * sign);
-          const hbCenterY = (transform ? transform.y : 0) + hbOffY;
-          const hbMinX = hbCenterX - (hbW * 0.5);
-          const hbMaxX = hbCenterX + (hbW * 0.5);
-          const hbMinY = hbCenterY - (hbH * 0.5);
-          const hbMaxY = hbCenterY + (hbH * 0.5);
-
-          for (let i = 0; i < candidates.length; i++) {
-            const other = candidates[i];
-            if (!other || other.active === false || other.id === target.id) continue;
-            if (cState.hitEntitiesThisAttack.includes(other.id)) continue;
-
-            let overlaps = false;
-            const otherCollider = other.components && other.components.Collider;
-            if (otherCollider && Array.isArray(otherCollider.data) && otherCollider.data.length > 0) {
-              const otherT = other.components.Transform || { x: 0, y: 0, width: 32, height: 32 };
-              for (const cB of otherCollider.data) {
-                if (cB.enabled === false) continue;
-                const bW = Number(cB.width || otherT.width || 32);
-                const bH = Number(cB.height || otherT.height || 32);
-                const bX = (otherT.x || 0) + Number(cB.offsetX || 0);
-                const bY = (otherT.y || 0) + Number(cB.offsetY || 0);
-                if (hbMinX < (bX + bW * 0.5) && hbMaxX > (bX - bW * 0.5) &&
-                    hbMinY < (bY + bH * 0.5) && hbMaxY > (bY - bH * 0.5)) {
-                  overlaps = true;
-                  break;
-                }
-              }
-            }
-
-            if (!overlaps) {
-              const oT = other.components && (other.components.Transform || other.components.UITransform);
-              if (oT) {
-                const oW = (oT.width || 32) * Math.abs(typeof oT.scaleX === 'number' ? oT.scaleX : 1);
-                const oH = (oT.height || 32) * Math.abs(typeof oT.scaleY === 'number' ? oT.scaleY : 1);
-                const oPivotX = typeof oT.pivotX === 'number' ? oT.pivotX : 0.5;
-                const oPivotY = typeof oT.pivotY === 'number' ? oT.pivotY : 0.5;
-                const oMinX = oT.x - (oW * oPivotX);
-                const oMaxX = oMinX + oW;
-                const oMinY = oT.y - (oH * oPivotY);
-                const oMaxY = oMinY + oH;
-                overlaps = (hbMinX < oMaxX && hbMaxX > oMinX && hbMinY < oMaxY && hbMaxY > oMinY);
-              }
-            }
-
-            if (overlaps) {
-              hitCandidates.push(other);
-            }
-          }
-        }
-      }
-
-      for (let i = 0; i < hitCandidates.length; i++) {
-        const other = hitCandidates[i];
-        if (!other || cState.hitEntitiesThisAttack.includes(other.id)) continue;
-        cState.hitEntitiesThisAttack.push(other.id);
-        const dmg = Number(attackDef ? attackDef.damage : 10) || 10;
-        
-        if (other.components && other.components.Health) {
-          const curHp = typeof other.components.Health.current === 'number' ? other.components.Health.current : 100;
-          other.components.Health.current = Math.max(0, curHp - dmg);
-        } else if (typeof other.hp === 'number') {
-          other.hp = Math.max(0, other.hp - dmg);
-        }
-
-        let rawKbX = 150;
-        if (attackDef) {
-          if (typeof attackDef.knockbackX === 'number') rawKbX = attackDef.knockbackX;
-          else if (attackDef.knockback && typeof attackDef.knockback.x === 'number') rawKbX = attackDef.knockback.x;
-        }
-        const kbX = rawKbX * sign;
-
-        let kbY = -50;
-        if (attackDef) {
-          if (typeof attackDef.knockbackY === 'number') kbY = attackDef.knockbackY;
-          else if (attackDef.knockback && typeof attackDef.knockback.y === 'number') kbY = attackDef.knockback.y;
-        }
-
-        other._knockback = {
-          duration: DEFAULT_KNOCKBACK_DURATION,
-          velocityX: kbX,
-          velocityY: kbY
-        };
-
-        if (other.components && other.components.Physics) {
-          other.components.Physics.velocityX = kbX;
-          other.components.Physics.velocityY = kbY;
-          other.components.Physics.isGrounded = false;
-          other.components.Physics._isIntentionalMove = true;
-        }
-
-        const nudgeX = kbX > 0 ? DEFAULT_KNOCKBACK_NUDGE_X : -DEFAULT_KNOCKBACK_NUDGE_X;
-        if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-          context.collider.moveAndSlide(other, nudgeX, DEFAULT_KNOCKBACK_NUDGE_Y);
-        } else if (other.components && other.components.Transform) {
-          other.components.Transform.x += nudgeX;
-          other.components.Transform.y += DEFAULT_KNOCKBACK_NUDGE_Y;
-        }
-
-        outputs.onHit = true;
-        outputs.hitTarget = other.id || other.scriptId || '';
-        outputs.damage = dmg;
-      }
-    } else {
-      if (colScriptId && context.collider && typeof context.collider.setShapeEnabled === 'function') {
-        context.collider.setShapeEnabled(target, colScriptId, false);
-      }
-    }
-
-    if (isAnimFinished) {
-      if (colScriptId && context.collider && typeof context.collider.setShapeEnabled === 'function') {
-        context.collider.setShapeEnabled(target, colScriptId, false);
-      }
-      if (cState.bufferAttack && isGrounded && attackCooldown <= 0) {
-        triggerAttack(cState.currentCombo + 1);
-      } else {
-        cState.isAttacking = false;
-        cState.comboTimer = comboBufferTime;
-        if (attackCooldown > 0) {
-          cState.cooldownTimer = attackCooldown;
-        }
-        outputs.onAttackEnd = true;
-      }
-    }
-  }
-
-  const canMove = !(autoLockMovement && cState.isAttacking && isGrounded);
-
-  outputs.execOut = true;
-  outputs.isAttacking = cState.isAttacking;
-  outputs.canMove = canMove;
-  outputs.isCoolingDown = cState.cooldownTimer > 0;
-  outputs.cooldownRemaining = Math.max(0, cState.cooldownTimer || 0);
-  outputs.currentCombo = cState.currentCombo;
-  outputs.currentClip = animator ? (animator.currentClip || cState.activeClipId || '') : (cState.activeClipId || '');
-  if (!outputs.damage) outputs.damage = cState.currentAttackDef ? (cState.currentAttackDef.damage || 0) : 0;
-  if (!outputs.hitTarget) outputs.hitTarget = '';
-  const result = {
-    execOut: true,
-    onAttackStart: Boolean(outputs.onAttackStart),
-    onHitboxActive: Boolean(outputs.onHitboxActive),
-    onHit: Boolean(outputs.onHit),
-    onAttackEnd: Boolean(outputs.onAttackEnd),
-    isAttacking: outputs.isAttacking,
-    canMove: outputs.canMove,
-    isCoolingDown: outputs.isCoolingDown,
-    cooldownRemaining: outputs.cooldownRemaining,
-    currentCombo: outputs.currentCombo,
-    currentClip: outputs.currentClip,
-    hitTarget: outputs.hitTarget,
-    damage: outputs.damage
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-function processEnemyCombat(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
-  const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const node = isDirect ? (inputs && inputs._node ? inputs._node : null) : nodeMaybe;
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const animator = target.components && target.components.SpriteAnimator;
-  const phys = target.components && target.components.Physics;
-  const transform = target.components && target.components.Transform;
-  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
-
-  if (!target._combat) {
-    target._combat = {
-      isAttacking: false,
-      cooldownTimer: 0,
-      hasTriggeredHitboxActive: false,
-      hitEntitiesThisAttack: [],
-      lastFacing: 'right',
-      activeClipId: ''
-    };
-  }
-  const cState = target._combat;
-
-  if (cState.cooldownTimer > 0) {
-    cState.cooldownTimer = Math.max(0, cState.cooldownTimer - dt);
-  }
-
-  let facing = String(inputs.facingDirection || '').trim().toLowerCase();
-  if (facing !== 'left' && facing !== 'right') {
-    if (target._ai && target._ai.facing) {
-      facing = target._ai.facing;
-    } else if (phys && (phys.facingDirection === 'left' || phys.facingDirection === 'right')) {
-      facing = phys.facingDirection;
-    } else if (transform && typeof transform.flipX === 'boolean') {
-      facing = transform.flipX ? 'left' : 'right';
-    } else {
-      facing = cState.lastFacing || 'right';
-    }
-  }
-  cState.lastFacing = facing;
-
-  let hb = inputs.hitboxConfig;
-  if (!hb && node && node.data && node.data.values && node.data.values.hitboxConfig) {
-    hb = node.data.values.hitboxConfig;
-  }
-  if (typeof hb === 'string') {
-    try { hb = JSON.parse(hb); } catch (e) { hb = null; }
-  }
-  const hitbox = (hb && typeof hb === 'object') ? hb : { offsetX: 30, offsetY: 0, width: 36, height: 32 };
-
-  const attackClipName = String(inputs.attackClip || (node && node.data && node.data.values && node.data.values.attackClip) || 'attack').trim();
-  const attackCooldown = typeof inputs.attackCooldown === 'number' ? inputs.attackCooldown : 1.5;
-  const startFrame = typeof inputs.startFrame === 'number' ? inputs.startFrame : 1;
-  const endFrame = typeof inputs.endFrame === 'number' ? inputs.endFrame : 3;
-  const damage = typeof inputs.damage === 'number' ? inputs.damage : 10;
-  const knockbackX = typeof inputs.knockbackX === 'number' ? inputs.knockbackX : 180;
-  const knockbackY = typeof inputs.knockbackY === 'number' ? inputs.knockbackY : -60;
-  const autoTriggerInRange = inputs.autoTriggerInRange !== false && inputs.autoTriggerInRange !== 'false';
-
-  function findClip(clips, clipName) {
-    if (!clips || !clipName) return null;
-    const arr = Array.isArray(clips) ? clips : Object.values(clips);
-    const targetLower = String(clipName).trim().toLowerCase();
-    return arr.find(c =>
-      c.id === clipName ||
-      c.scriptId === clipName ||
-      c.name === clipName ||
-      String(c.id || '').toLowerCase() === targetLower ||
-      String(c.scriptId || '').toLowerCase() === targetLower ||
-      String(c.name || '').toLowerCase() === targetLower
-    ) || null;
-  }
-
-  function startAttack() {
-    cState.isAttacking = true;
-    cState.hasTriggeredHitboxActive = false;
-    cState.hitEntitiesThisAttack = [];
-
-    if (animator && attackClipName) {
-      const rawClips = animator.clips;
-      const clipObj = findClip(rawClips, attackClipName);
-      const resolvedId = clipObj ? clipObj.id : attackClipName;
-      animator.currentClip = resolvedId;
-      animator._activeClipId = '';
-      animator._elapsedTime = 0;
-      animator.isPlaying = true;
-      if (clipObj) clipObj.frameIndex = 0;
-      cState.activeClipId = resolvedId;
-    }
-
-    outputs.onAttackStart = true;
-  }
-
-  const canAttack = !cState.isAttacking && cState.cooldownTimer <= 0;
-  const isExplicitTrigger = Boolean(inputs.triggerAttack === true);
-  const isInRange = Boolean(target._ai && target._ai.inAttackRange);
-
-  if (canAttack && (isExplicitTrigger || (autoTriggerInRange && isInRange))) {
-    startAttack();
-  }
-
-  if (cState.isAttacking) {
-    const activeClipId = animator ? (animator.currentClip || cState.activeClipId) : cState.activeClipId;
-    const rawClips = animator ? animator.clips : [];
-    const clipObj = findClip(rawClips, activeClipId);
-
-    const currentFrame = (clipObj && typeof clipObj.frameIndex === 'number') ? clipObj.frameIndex : 0;
-    const totalFrames = (clipObj && Array.isArray(clipObj.frames)) ? clipObj.frames.length : 1;
-    const isAnimFinished = animator ? (!animator.isPlaying || currentFrame >= totalFrames - 1) : false;
-
-    const isHitboxFrame = (currentFrame >= startFrame && currentFrame <= endFrame);
-    const colScriptId = hitbox ? (hitbox.colliderScriptId || (node && node.data && node.data.values && node.data.values.colliderScriptId)) : null;
-
-    if (isHitboxFrame) {
-      if (!cState.hasTriggeredHitboxActive) {
-        outputs.onHitboxActive = true;
-        cState.hasTriggeredHitboxActive = true;
-      }
-
-      if (colScriptId && context.collider && typeof context.collider.setShapeEnabled === 'function') {
-        context.collider.setShapeEnabled(target, colScriptId, true);
-      }
-
-      const playerTag = String(inputs.playerTag || 'player').trim();
-      const sign = (facing === 'left') ? -1 : 1;
-      let hitCandidates = [];
-
-      if (colScriptId && context.collider && typeof context.collider.checkHitbox === 'function') {
-        const hits = context.collider.checkHitbox(target, colScriptId, playerTag, ['hurtbox', 'solid', 'trigger']) || [];
-        hitCandidates = hits.map(h => h.entity);
-      } else {
-        let candidates = [];
-        if (context.entity && typeof context.entity.getAllByTag === 'function') {
-          candidates = context.entity.getAllByTag(playerTag) || [];
-          if (candidates.length === 0 && playerTag.toLowerCase() !== playerTag) {
-            candidates = context.entity.getAllByTag(playerTag.toLowerCase()) || [];
-          }
-        }
-        if (candidates.length === 0 && context.entity && typeof context.entity.get === 'function') {
-          const byName = context.entity.get(playerTag) || context.entity.get(playerTag.toLowerCase());
-          if (byName) candidates = [byName];
-        }
-
-        if (candidates.length > 0) {
-          let hbW = 36;
-          let hbH = 32;
-          let hbOffX = 30;
-          let hbOffY = 0;
-          if (colScriptId && target.components && target.components.Collider && target.components.Collider.data) {
-            const colShape = target.components.Collider.data.find(s => s.scriptId === colScriptId || s.id === colScriptId);
-            if (colShape) {
-              hbW = Number(colShape.width || 36);
-              hbH = Number(colShape.height || 32);
-              hbOffX = Number(colShape.offsetX || 0);
-              hbOffY = Number(colShape.offsetY || 0);
-            }
-          } else {
-            hbW = Number(hitbox.width || 36);
-            hbH = Number(hitbox.height || 32);
-            hbOffX = typeof hitbox.offsetX === 'number' ? hitbox.offsetX : 30;
-            hbOffY = typeof hitbox.offsetY === 'number' ? hitbox.offsetY : 0;
-          }
-
-          const hbCenterX = (transform ? transform.x : 0) + (hbOffX * sign);
-          const hbCenterY = (transform ? transform.y : 0) + hbOffY;
-          const hbMinX = hbCenterX - (hbW * 0.5);
-          const hbMaxX = hbCenterX + (hbW * 0.5);
-          const hbMinY = hbCenterY - (hbH * 0.5);
-          const hbMaxY = hbCenterY + (hbH * 0.5);
-
-          for (let i = 0; i < candidates.length; i++) {
-            const player = candidates[i];
-            if (!player || player.active === false || player.id === target.id) continue;
-            if (cState.hitEntitiesThisAttack.includes(player.id)) continue;
-
-            let overlaps = false;
-            const playerCollider = player.components && player.components.Collider;
-            if (playerCollider && Array.isArray(playerCollider.data) && playerCollider.data.length > 0) {
-              const playerT = player.components.Transform || { x: 0, y: 0, width: 32, height: 32 };
-              for (const cB of playerCollider.data) {
-                if (cB.enabled === false) continue;
-                const bW = Number(cB.width || playerT.width || 32);
-                const bH = Number(cB.height || playerT.height || 32);
-                const bX = (playerT.x || 0) + Number(cB.offsetX || 0);
-                const bY = (playerT.y || 0) + Number(cB.offsetY || 0);
-                if (hbMinX < (bX + bW * 0.5) && hbMaxX > (bX - bW * 0.5) &&
-                    hbMinY < (bY + bH * 0.5) && hbMaxY > (bY - bH * 0.5)) {
-                  overlaps = true;
-                  break;
-                }
-              }
-            }
-
-            if (!overlaps) {
-              const pT = player.components && (player.components.Transform || player.components.UITransform);
-              if (pT) {
-                const pW = (pT.width || 32) * Math.abs(typeof pT.scaleX === 'number' ? pT.scaleX : 1);
-                const pH = (pT.height || 32) * Math.abs(typeof pT.scaleY === 'number' ? pT.scaleY : 1);
-                const pPivotX = typeof pT.pivotX === 'number' ? pT.pivotX : 0.5;
-                const pPivotY = typeof pT.pivotY === 'number' ? pT.pivotY : 0.5;
-                const pMinX = pT.x - (pW * pPivotX);
-                const pMaxX = pMinX + pW;
-                const pMinY = pT.y - (pH * pPivotY);
-                const pMaxY = pMinY + pH;
-                overlaps = (hbMinX < pMaxX && hbMaxX > pMinX && hbMinY < pMaxY && hbMaxY > pMinY);
-              }
-            }
-
-            if (overlaps) {
-              hitCandidates.push(player);
-            }
-          }
-        }
-      }
-
-      for (let i = 0; i < hitCandidates.length; i++) {
-        const player = hitCandidates[i];
-        if (!player || cState.hitEntitiesThisAttack.includes(player.id)) continue;
-        cState.hitEntitiesThisAttack.push(player.id);
-        
-        if (player.components && player.components.Health) {
-          const curHp = typeof player.components.Health.current === 'number' ? player.components.Health.current : 100;
-          player.components.Health.current = Math.max(0, curHp - damage);
-        } else if (typeof player.hp === 'number') {
-          player.hp = Math.max(0, player.hp - damage);
-        }
-
-        const kbX = knockbackX * sign;
-        const kbY = knockbackY;
-
-        player._knockback = {
-          duration: DEFAULT_KNOCKBACK_DURATION,
-          velocityX: kbX,
-          velocityY: kbY
-        };
-
-        if (player.components && player.components.Physics) {
-          player.components.Physics.velocityX = kbX;
-          player.components.Physics.velocityY = kbY;
-          player.components.Physics.isGrounded = false;
-          player.components.Physics._isIntentionalMove = true;
-        }
-
-        const nudgeX = kbX > 0 ? DEFAULT_KNOCKBACK_NUDGE_X : -DEFAULT_KNOCKBACK_NUDGE_X;
-        if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-          context.collider.moveAndSlide(player, nudgeX, DEFAULT_KNOCKBACK_NUDGE_Y);
-        } else if (player.components && player.components.Transform) {
-          player.components.Transform.x += nudgeX;
-          player.components.Transform.y += DEFAULT_KNOCKBACK_NUDGE_Y;
-        }
-
-        outputs.onHit = true;
-        outputs.hitPlayer = player.id || player.scriptId || '';
-        outputs.damageDealt = damage;
-      }
-    } else {
-      if (colScriptId && context.collider && typeof context.collider.setShapeEnabled === 'function') {
-        context.collider.setShapeEnabled(target, colScriptId, false);
-      }
-    }
-
-    if (isAnimFinished) {
-      if (colScriptId && context.collider && typeof context.collider.setShapeEnabled === 'function') {
-        context.collider.setShapeEnabled(target, colScriptId, false);
-      }
-      cState.isAttacking = false;
-      if (attackCooldown > 0) {
-        cState.cooldownTimer = attackCooldown;
-      }
-      outputs.onAttackEnd = true;
-    }
-  }
-
-  outputs.execOut = true;
-  outputs.isAttacking = cState.isAttacking;
-  outputs.isCoolingDown = cState.cooldownTimer > 0;
-  outputs.cooldownRemaining = Math.max(0, cState.cooldownTimer || 0);
-  outputs.currentClip = animator ? (animator.currentClip || cState.activeClipId || '') : (cState.activeClipId || '');
-  if (!outputs.damageDealt) outputs.damageDealt = 0;
-  if (!outputs.hitPlayer) outputs.hitPlayer = '';
-  const result = {
-    execOut: true,
-    onAttackStart: Boolean(outputs.onAttackStart),
-    onHitboxActive: Boolean(outputs.onHitboxActive),
-    onHit: Boolean(outputs.onHit),
-    onAttackEnd: Boolean(outputs.onAttackEnd),
-    isAttacking: outputs.isAttacking,
-    isCoolingDown: outputs.isCoolingDown,
-    cooldownRemaining: outputs.cooldownRemaining,
-    currentClip: outputs.currentClip,
-    damageDealt: outputs.damageDealt,
-    hitPlayer: outputs.hitPlayer
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-__exports.processPlatformerCombat = processPlatformerCombat;
-__exports.processEnemyCombat = processEnemyCombat;
-};
-// === Module: Toolkit/Dialogue/DialogueRunnerHelper.js ===
-__reg.m["Toolkit/Dialogue/DialogueRunnerHelper.js"] = function(__require, __exports, __module) {
-function processDialogueRunner(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
-  const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  let dialogMap = inputs.dialogMap || inputs.dialogueMap;
-
-  if (!dialogMap) {
-    if (typeof context.hasVariable === 'function') {
-      if (context.hasVariable('dialogueMap')) {
-        dialogMap = context.getVariable('dialogueMap');
-      } else if (context.hasVariable('dialogMap')) {
-        dialogMap = context.getVariable('dialogMap');
-      }
-    }
-  }
-
-  let charMap = inputs.charMap || inputs.characterMap;
-  if (!charMap) {
-    if (typeof context.hasVariable === 'function') {
-      if (context.hasVariable('characterMap')) {
-        charMap = context.getVariable('characterMap');
-      } else if (context.hasVariable('charMap')) {
-        charMap = context.getVariable('charMap');
-      }
-    }
-  }
-
-  dialogMap = context.assert.exists(dialogMap, 'Dialog Map must be provided');
-
-  let dialogId = inputs.dialogId;
-  if (state.vnNextDialogId && (dialogId === state.vnLastDialogId || !dialogId)) {
-    dialogId = state.vnNextDialogId;
-  }
-  if (!dialogId && dialogMap) {
-    const keys = Object.keys(dialogMap);
-    if (keys.length > 0) {
-      dialogId = keys[0];
-    }
-  }
-  state.vnLastDialogId = dialogId;
-
-  const entry = dialogMap ? dialogMap[dialogId] : false;
-
-  const makeResult = () => ({
-    onNext: Boolean(outputs.onNext),
-    onChoice: Boolean(outputs.onChoice),
-    onEnd: Boolean(outputs.onEnd),
-    nextDialogId: outputs.nextDialogId || '',
-    choices: outputs.choices || []
-  });
-
-  if (!entry) {
-    if (context.console && typeof context.console.warn === 'function') {
-      context.console.warn("[Dialogue Runner] Dialog ID '" + (dialogId || '') + "' not found in Dialog Map.");
-    }
-    outputs.onEnd = true;
-    context.triggerFlow('onEnd');
-    return makeResult();
-  }
-
-  const now = Date.now();
-  if (!state.vnLoopGuard) {
-    state.vnLoopGuard = { lastTime: now, count: 0 };
-  }
-  const guard = state.vnLoopGuard;
-  if (now - guard.lastTime < 150) {
-    guard.count++;
-    if (guard.count > 25) {
-      if (context.console && typeof context.console.error === 'function') {
-        context.console.error("[Dialogue Runner] Auto loop detected on dialog '" + dialogId + "' (" + guard.count + " iterations in <150ms). Execution aborted to prevent game freeze.");
-      }
-      outputs.onEnd = true;
-      context.triggerFlow('onEnd');
-      return makeResult();
-    }
-  } else {
-    guard.lastTime = now;
-    guard.count = 1;
-  }
-
-  const parseVars = (text) => {
-    if (!text || typeof text !== 'string') return '';
-    return text.replace(/\{([^{}]+)\}/g, (match, expression) => {
-      const trimmed = expression.trim();
-      if (!trimmed || /^emit(?:Click)?\s*\(/i.test(trimmed)) return match;
-
-      const scopeMatch = trimmed.match(/^(local|global)(?:[:.]|\(([^)]+)\))(.*)$/i);
-      let scope = false;
-      let varName = false;
-
-      if (scopeMatch) {
-        scope = scopeMatch[1].toLowerCase();
-        varName = (scopeMatch[2] || scopeMatch[3] || '').replace(/^[:.]/, '').trim();
-      } else {
-        varName = trimmed;
-      }
-
-      if (!varName) return match;
-
-      const resolveVar = (sc, name) => {
-        try {
-          if (sc === 'local' && typeof context.getLocal === 'function') {
-            return { found: true, val: context.getLocal(name) };
-          }
-          if (sc === 'global' && typeof context.getGlobal === 'function') {
-            return { found: true, val: context.getGlobal(name) };
-          }
-        } catch (e) {
-          return { found: false };
-        }
-        return { found: false };
-      };
-
-      let result = false;
-      let hasResult = false;
-
-      if (scope === 'local') {
-        const res = resolveVar('local', varName);
-        if (res.found) {
-          result = res.val;
-          hasResult = true;
-        }
-      } else if (scope === 'global') {
-        const res = resolveVar('global', varName);
-        if (res.found) {
-          result = res.val;
-          hasResult = true;
-        }
-      } else {
-        if (typeof context.hasVariable === 'function' && context.hasVariable(varName)) {
-          try {
-            result = context.getVariable(varName);
-            hasResult = true;
-          } catch (e) {}
-        }
-        if (!hasResult) {
-          const resLocal = resolveVar('local', varName);
-          if (resLocal.found) {
-            result = resLocal.val;
-            hasResult = true;
-          }
-        }
-        if (!hasResult) {
-          const resGlobal = resolveVar('global', varName);
-          if (resGlobal.found) {
-            result = resGlobal.val;
-            hasResult = true;
-          }
-        }
-      }
-
-      if (hasResult) {
-        return typeof result === 'object' && result ? JSON.stringify(result) : String(result);
-      }
-      return match;
-    });
-  };
-
-  const splitArgs = (str) => {
-    const args = [];
-    let cur = '';
-    let inQuote = false;
-    let quoteChar = '';
-    let depth = 0;
-    for (let i = 0; i < str.length; i++) {
-      const c = str[i];
-      if (inQuote) {
-        cur += c;
-        if (c === quoteChar && str[i - 1] !== '\\') {
-          inQuote = false;
-        }
-      } else if (c === '"' || c === "'") {
-        inQuote = true;
-        quoteChar = c;
-        cur += c;
-      } else if (c === '(' || c === '[' || c === '{') {
-        depth++;
-        cur += c;
-      } else if (c === ')' || c === ']' || c === '}') {
-        depth--;
-        cur += c;
-      } else if (c === ',' && depth === 0) {
-        if (cur.trim()) args.push(cur.trim());
-        cur = '';
-      } else {
-        cur += c;
-      }
-    }
-    if (cur.trim()) args.push(cur.trim());
-    return args;
-  };
-
-  const parseSignalArg = (raw) => {
-    const trimmed = (raw || '').trim();
-    if (!trimmed) return false;
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) {
-      return { signal: trimmed, value: true };
-    }
-    const signal = trimmed.slice(0, colonIdx).trim();
-    const valRaw = trimmed.slice(colonIdx + 1).trim();
-    if (valRaw === '') {
-      return { signal, value: true };
-    }
-    try {
-      return { signal, value: JSON.parse(valRaw) };
-    } catch (e) {
-      return { signal, value: valRaw };
-    }
-  };
-
-  const rawEntryText = parseVars(entry.text || '');
-
-  let fullText = '';
-  const emitCues = [];
-  let lastIdx = 0;
-  const emitRegex = /\{emit\s*\(([^)]*)\)\}/gi;
-  let m;
-  while ((m = emitRegex.exec(rawEntryText))) {
-    fullText += rawEntryText.slice(lastIdx, m.index);
-    const charIdx = fullText.length;
-    const sigs = splitArgs(m[1]).map(parseSignalArg).filter(Boolean);
-    if (sigs.length > 0) {
-      emitCues.push({ index: charIdx, signals: sigs, triggered: false });
-    }
-    lastIdx = emitRegex.lastIndex;
-  }
-  fullText += rawEntryText.slice(lastIdx);
-
-  const triggerPendingEmits = (currentIdx) => {
-    const cues = state.vnEmitCues;
-    if (!cues || !context.signal || typeof context.signal.emit !== 'function') return;
-    for (let i = 0; i < cues.length; i++) {
-      const cue = cues[i];
-      if (!cue.triggered && currentIdx >= cue.index) {
-        cue.triggered = true;
-        for (let s = 0; s < cue.signals.length; s++) {
-          context.signal.emit(cue.signals[s].signal, cue.signals[s].value);
-        }
-      }
-    }
-  };
-
-  const textEntId = inputs.textEntity || 'dialogText';
-  const textEnt = context.assert.exists(context.entity.get(textEntId), 'Dialogue Text entity must exist');
-  let textComp = textEnt.components ? textEnt.components.TextRenderer : false;
-  if (!textComp) {
-    const children = context.entity.getChildren(textEnt);
-    for (let c = 0; c < children.length; c++) {
-      if (children[c].components && children[c].components.TextRenderer) {
-        textComp = children[c].components.TextRenderer;
-        break;
-      }
-    }
-  }
-  context.assert.exists(textComp, 'Dialogue entity or its children must have TextRenderer component');
-
-  const spkEntId = inputs.speakerEntity || 'characterName';
-  const nameEntId = inputs.nameEntity || 'nameBox';
-  const spkEnt = spkEntId ? context.entity.get(spkEntId) : false;
-  const nameEnt = nameEntId ? context.entity.get(nameEntId) : false;
-
-  const clickEntId = inputs.clickEntity || inputs.clickArea;
-  const clickEnt = (clickEntId && typeof clickEntId === 'object') ? clickEntId : (clickEntId ? context.entity.get(clickEntId) : false);
-  if (clickEntId && !clickEnt) {
-    if (context.console && typeof context.console.warn === 'function') {
-      context.console.warn("[Dialogue Runner] clickEntity '" + clickEntId + "' not found.");
-    }
-  }
-
-  const charData = charMap ? charMap[entry.speaker] : false;
-  const rawSpeaker = charData && charData.displayName ? charData.displayName : (entry.speaker ? entry.speaker : '');
-  const isNarrator = !entry.speaker || entry.speaker === 'narrator' || (charData && charData.displayName === '');
-
-  if (isNarrator) {
-    if (nameEnt) nameEnt.visible = false;
-    if (spkEnt) spkEnt.visible = false;
-  } else {
-    if (nameEnt) nameEnt.visible = true;
-    if (spkEnt) {
-      spkEnt.visible = true;
-      let spkComp = spkEnt.components ? spkEnt.components.TextRenderer : false;
-      if (!spkComp) {
-        const children = context.entity.getChildren(spkEnt);
-        for (let c = 0; c < children.length; c++) {
-          if (children[c].components && children[c].components.TextRenderer) {
-            spkComp = children[c].components.TextRenderer;
-            break;
-          }
-        }
-      }
-      if (spkComp) {
-        spkComp.value = parseVars(rawSpeaker);
-        if (charData && charData.nameColor) {
-          spkComp.color = charData.nameColor;
-        }
-      }
-    }
-  }
-
-  const portEntId = inputs.portraitEntity || 'spriteCharacter';
-  let targetEnt = portEntId ? context.entity.get(portEntId) : false;
-  if (targetEnt) {
-    let portEnt = targetEnt;
-    let imgComp = portEnt.components ? portEnt.components.SpriteRenderer : false;
-    let animComp = portEnt.components ? portEnt.components.SpriteAnimator : false;
-
-    if (!imgComp && !animComp) {
-      const children = context.entity.getChildren(targetEnt);
-      for (let c = 0; c < children.length; c++) {
-        if (children[c].components && (children[c].components.SpriteRenderer || children[c].components.SpriteAnimator)) {
-          portEnt = children[c];
-          imgComp = portEnt.components.SpriteRenderer || false;
-          animComp = portEnt.components.SpriteAnimator || false;
-          break;
-        }
-      }
-    }
-
-    if (isNarrator) {
-      portEnt.visible = false;
-      if (targetEnt !== portEnt) targetEnt.visible = false;
-    } else {
-      let spriteVal = false;
-      if (charData && charData.sprites) {
-        const emo = entry.emotion;
-        if (emo && charData.sprites[emo]) {
-          spriteVal = charData.sprites[emo];
-        } else {
-          spriteVal = charData.sprites.neutral || charData.sprites.default || false;
-        }
-      }
-
-      if (spriteVal) {
-        let finalAssetId = spriteVal;
-        if (context.asset && typeof context.asset.resolveId === 'function') {
-          const resolved = context.asset.resolveId(spriteVal);
-          if (resolved) {
-            finalAssetId = resolved;
-          }
-        }
-        if (imgComp) {
-          imgComp.assetId = finalAssetId;
-        }
-        if (animComp && animComp.clips && Array.isArray(animComp.clips)) {
-          const matchedClip = animComp.clips.find(c => 
-            c.scriptId === spriteVal || 
-            c.scriptId === entry.emotion || 
-            c.id === spriteVal || 
-            c.id === entry.emotion ||
-            c.assetId === finalAssetId ||
-            c.id === finalAssetId
-          );
-          if (matchedClip) {
-            animComp.currentClip = matchedClip.id;
-          }
-        }
-        portEnt.visible = true;
-        if (targetEnt !== portEnt) targetEnt.visible = true;
-      } else {
-        portEnt.visible = false;
-        if (targetEnt !== portEnt) targetEnt.visible = false;
-      }
-    }
-  }
-
-  const rawSpeed = Number(inputs.speed);
-  const speed = isNaN(rawSpeed) ? 40 : Math.max(0, rawSpeed);
-
-  state.vnTargetText = fullText;
-  state.vnEmitCues = emitCues;
-  state.vnTimer = 0;
-  state.vnCompleted = false;
-
-  const currentPointer = context.input ? context.input.getPointer() : false;
-  state.vnWasDown = Boolean(currentPointer && currentPointer.down);
-
-  if (speed === 0 || fullText.length === 0) {
-    state.vnIndex = fullText.length;
-    state.vnIsTyping = false;
-    textComp.value = fullText;
-    triggerPendingEmits(fullText.length);
-    if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
-      state.vnCompleted = true;
-      outputs.choices = entry.choices;
-      outputs.onChoice = true;
-      context.triggerFlow('onChoice');
-    }
-  } else {
-    state.vnIndex = 0;
-    state.vnIsTyping = true;
-    textComp.value = '';
-    triggerPendingEmits(0);
-  }
-
-  context.onTick((tickDt) => {
-    if (state.vnCompleted) return;
-
-    const dtSec = (typeof tickDt === 'number' && tickDt > 0) ? tickDt : (context.dt || 0.016);
-    const dt = dtSec * 1000;
-
-    const pointer = context.input ? context.input.getPointer() : false;
-    const isPointerDown = Boolean(pointer && pointer.down);
-    const isNewPointerDown = pointer && pointer.pressed !== undefined
-      ? Boolean(pointer.pressed)
-      : (isPointerDown && !state.vnWasDown);
-    state.vnWasDown = isPointerDown;
-
-    const kbd = context.input && context.input.keyboard;
-    const isKeyAdvance = Boolean(
-      kbd && (
-        kbd.isPressed('Space') ||
-        kbd.isPressed('Enter') ||
-        kbd.isPressed('KeyZ')
-      )
-    );
-
-    let isPointerClick = false;
-    if (isNewPointerDown) {
-      if (clickEnt) {
-        if (clickEnt.active !== false && clickEnt.visible !== false) {
-          if (context.input && typeof context.input.isPointerOver === 'function') {
-            isPointerClick = Boolean(context.input.isPointerOver(clickEnt, true));
-          }
-        }
-      } else if (!clickEntId) {
-        isPointerClick = true;
-      }
-    }
-
-    const isClick = isPointerClick || isKeyAdvance;
-
-    if (state.vnIsTyping) {
-      if (isClick) {
-        state.vnIndex = state.vnTargetText.length;
-        textComp.value = state.vnTargetText;
-        state.vnIsTyping = false;
-        triggerPendingEmits(state.vnTargetText.length);
-        if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
-          state.vnCompleted = true;
-          outputs.choices = entry.choices;
-          outputs.onChoice = true;
-          context.triggerFlow('onChoice');
-        }
-        return;
-      }
-
-      const charSpeed = Math.max(1, speed);
-      state.vnTimer += dt;
-      while (state.vnTimer >= charSpeed && state.vnIndex < state.vnTargetText.length) {
-        state.vnTimer -= charSpeed;
-        state.vnIndex++;
-        triggerPendingEmits(state.vnIndex);
-      }
-      textComp.value = state.vnTargetText.slice(0, state.vnIndex);
-
-      if (state.vnIndex >= state.vnTargetText.length) {
-        state.vnIsTyping = false;
-        if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
-          state.vnCompleted = true;
-          outputs.choices = entry.choices;
-          outputs.onChoice = true;
-          context.triggerFlow('onChoice');
-        }
-      }
-    } else {
-      if (isClick) {
-        if (entry.choices && Array.isArray(entry.choices) && entry.choices.length > 0) {
-          return;
-        }
-        state.vnCompleted = true;
-        if (entry.next) {
-          state.vnNextDialogId = entry.next;
-          outputs.nextDialogId = entry.next;
-          outputs.onNext = true;
-          context.triggerFlow('onNext');
-        } else {
-          state.vnNextDialogId = false;
-          outputs.onEnd = true;
-          context.triggerFlow('onEnd');
-        }
-      }
-    }
-  });
-  const result = {
-    onNext: Boolean(outputs.onNext),
-    onChoice: Boolean(outputs.onChoice),
-    onEnd: Boolean(outputs.onEnd),
-    nextDialogId: outputs.nextDialogId || '',
-    choices: outputs.choices || []
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-function processChoicePresenter(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
-  const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const choices = inputs.choices;
-  const buttons = inputs.buttonEntities || ['btnChoice1', 'btnChoice2', 'btnChoice3'];
-  const textEntities = inputs.textEntities || ['btnChoice1Text', 'btnChoice2Text', 'btnChoice3Text'];
-
-  context.assert.isArray(choices, 'Choices must be a valid array');
-  context.assert.isArray(buttons, 'Button entities must be a valid array');
-
-  const parseVars = (text) => {
-    if (!text || typeof text !== 'string') return '';
-    return text.replace(/\{([^{}]+)\}/g, (match, expression) => {
-      const trimmed = expression.trim();
-      if (!trimmed || /^emit(?:Click)?\s*\(/i.test(trimmed)) return match;
-      const scopeMatch = trimmed.match(/^(local|global)(?:[:.]|\(([^)]+)\))(.*)$/i);
-      let scope = false;
-      let varName = false;
-      if (scopeMatch) {
-        scope = scopeMatch[1].toLowerCase();
-        varName = (scopeMatch[2] || scopeMatch[3] || '').replace(/^[:.]/, '').trim();
-      } else {
-        varName = trimmed;
-      }
-      if (!varName) return match;
-
-      const resolveVar = (sc, name) => {
-        try {
-          if (sc === 'local' && typeof context.getLocal === 'function') {
-            return { found: true, val: context.getLocal(name) };
-          }
-          if (sc === 'global' && typeof context.getGlobal === 'function') {
-            return { found: true, val: context.getGlobal(name) };
-          }
-        } catch (e) {
-          return { found: false };
-        }
-        return { found: false };
-      };
-
-      let result = false;
-      let hasResult = false;
-      if (scope === 'local') {
-        const res = resolveVar('local', varName);
-        if (res.found) { result = res.val; hasResult = true; }
-      } else if (scope === 'global') {
-        const res = resolveVar('global', varName);
-        if (res.found) { result = res.val; hasResult = true; }
-      } else {
-        if (typeof context.hasVariable === 'function' && context.hasVariable(varName)) {
-          try { result = context.getVariable(varName); hasResult = true; } catch (e) {}
-        }
-        if (!hasResult) {
-          const resLocal = resolveVar('local', varName);
-          if (resLocal.found) { result = resLocal.val; hasResult = true; }
-        }
-        if (!hasResult) {
-          const resGlobal = resolveVar('global', varName);
-          if (resGlobal.found) { result = resGlobal.val; hasResult = true; }
-        }
-      }
-      return hasResult ? (typeof result === 'object' && result ? JSON.stringify(result) : String(result)) : match;
-    });
-  };
-
-  const splitArgs = (str) => {
-    const args = [];
-    let cur = '';
-    let inQuote = false;
-    let quoteChar = '';
-    let depth = 0;
-    for (let i = 0; i < str.length; i++) {
-      const c = str[i];
-      if (inQuote) {
-        cur += c;
-        if (c === quoteChar && str[i - 1] !== '\\') inQuote = false;
-      } else if (c === '"' || c === "'") {
-        inQuote = true;
-        quoteChar = c;
-        cur += c;
-      } else if (c === '(' || c === '[' || c === '{') {
-        depth++; cur += c;
-      } else if (c === ')' || c === ']' || c === '}') {
-        depth--; cur += c;
-      } else if (c === ',' && depth === 0) {
-        if (cur.trim()) args.push(cur.trim());
-        cur = '';
-      } else {
-        cur += c;
-      }
-    }
-    if (cur.trim()) args.push(cur.trim());
-    return args;
-  };
-
-  const parseSignalArg = (raw) => {
-    const trimmed = (raw || '').trim();
-    if (!trimmed) return false;
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) return { signal: trimmed, value: true };
-    const signal = trimmed.slice(0, colonIdx).trim();
-    const valRaw = trimmed.slice(colonIdx + 1).trim();
-    if (valRaw === '') return { signal, value: true };
-    try {
-      return { signal, value: JSON.parse(valRaw) };
-    } catch (e) {
-      return { signal, value: valRaw };
-    }
-  };
-
-  for (let i = 0; i < buttons.length; i++) {
-    const btnEnt = context.entity.get(buttons[i]);
-    const txtEnt = textEntities && textEntities[i] ? context.entity.get(textEntities[i]) : false;
-    if (!btnEnt) continue;
-
-    if (i < choices.length) {
-      btnEnt.visible = true;
-      if (txtEnt) txtEnt.visible = true;
-
-      let textComp = txtEnt && txtEnt.components ? txtEnt.components.TextRenderer : false;
-      if (!textComp) {
-        textComp = btnEnt.components ? btnEnt.components.TextRenderer : false;
-        if (!textComp) {
-          const children = context.entity.getChildren(btnEnt);
-          for (let c = 0; c < children.length; c++) {
-            if (children[c].components && children[c].components.TextRenderer) {
-              textComp = children[c].components.TextRenderer;
-              break;
-            }
-          }
-        }
-      }
-      if (textComp) {
-        const rawText = choices[i].text || '';
-        const textWithoutEmit = rawText.replace(/\{emitClick\s*\([^)]*\)\}/gi, '').trim();
-        textComp.value = parseVars(textWithoutEmit);
-      }
-    } else {
-      btnEnt.visible = false;
-      if (txtEnt) txtEnt.visible = false;
-    }
-  }
-
-  state.choiceShowTime = Date.now();
-  const initPointer = context.input ? context.input.getPointer() : false;
-  state.choiceWasDown = Boolean(initPointer && initPointer.down);
-
-  context.onTick(() => {
-    const pointer = context.input ? context.input.getPointer() : false;
-    const isPointerDown = pointer && pointer.down;
-
-    const rawDelay = Number(inputs.activationDelay);
-    const delay = isNaN(rawDelay) ? 0.25 : Math.max(0, rawDelay);
-    const now = Date.now();
-
-    if ((now - state.choiceShowTime) / 1000 < delay) {
-      state.choiceWasDown = Boolean(isPointerDown);
-      return;
-    }
-
-    const isClick = pointer && pointer.pressed !== undefined
-      ? Boolean(pointer.pressed)
-      : (isPointerDown && !state.choiceWasDown);
-    state.choiceWasDown = isPointerDown;
-
-    if (!isClick) return;
-
-    for (let i = 0; i < choices.length; i++) {
-      if (i >= buttons.length) break;
-      const btnEnt = context.entity.get(buttons[i]);
-      if (!btnEnt || !btnEnt.visible) continue;
-      const txtEnt = textEntities && textEntities[i] ? context.entity.get(textEntities[i]) : false;
-      let isHovering = false;
-      if (context.input && typeof context.input.isPointerOver === 'function') {
-        isHovering = context.input.isPointerOver(btnEnt, true);
-        if (!isHovering && txtEnt) {
-          isHovering = context.input.isPointerOver(txtEnt, true);
-        }
-        if (!isHovering) {
-          isHovering = context.input.isPointerOver(btnEnt, false);
-        }
-        if (!isHovering && txtEnt) {
-          isHovering = context.input.isPointerOver(txtEnt, false);
-        }
-      }
-      if (isHovering) {
-        const selected = choices[i];
-
-        for (let j = 0; j < buttons.length; j++) {
-          const b = context.entity.get(buttons[j]);
-          if (b) b.visible = false;
-          if (textEntities && textEntities[j]) {
-            const t = context.entity.get(textEntities[j]);
-            if (t) t.visible = false;
-          }
-        }
-
-        state.vnNextDialogId = selected.next;
-        outputs.nextDialogId = selected.next;
-
-        const rawText = selected.text || '';
-        const emitMatches = [...rawText.matchAll(/\{emitClick\s*\(([^)]*)\)\}/gi)];
-        for (let m = 0; m < emitMatches.length; m++) {
-          const sigs = splitArgs(emitMatches[m][1]).map(parseSignalArg).filter(Boolean);
-          for (let s = 0; s < sigs.length; s++) {
-            context.signal.emit(sigs[s].signal, sigs[s].value);
-          }
-        }
-
-        if (selected.signals && Array.isArray(selected.signals) && selected.signals.length > 0) {
-          for (let s = 0; s < selected.signals.length; s++) {
-            const sig = selected.signals[s];
-            context.signal.emit(sig, true);
-          }
-        }
-
-        outputs.execOut = true;
-        context.triggerFlow('execOut');
-        return;
-      }
-    }
-  });
-  const result = {
-    execOut: Boolean(outputs.execOut),
-    nextDialogId: outputs.nextDialogId || ''
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-__exports.processDialogueRunner = processDialogueRunner;
-__exports.processChoicePresenter = processChoicePresenter;
-};
-// === Module: Toolkit/Platformer/PlatformerHelper.js ===
-__reg.m["Toolkit/Platformer/PlatformerHelper.js"] = function(__require, __exports, __module) {
-const { DEFAULT_DT, DROP_THROUGH_DURATION, DEFAULT_DROP_PUSH_VELOCITY, INTENTIONAL_MOVE_SPEED, MOVEMENT_WALK_MAX_SPEED, IS_MOVING_UP_VELOCITY, tickKnockback } = __require("System/PhysicsConstants.js");
-
-function isEntityOneWay(entity, oneWayTag) {
-  if (!entity || !oneWayTag) return false;
-  if (entity.components?.Tilemap?.isOneWay || entity.components?.Tilemap?.oneWay) return true;
-  if (entity.components?.Collider?.isOneWay || entity.components?.Collider?.oneWay) return true;
-  const tag = entity.tag || entity.components?.Tags?.value || entity.components?.Tilemap?.tag || '';
-  if (!tag || typeof tag !== 'string') return false;
-  const targets = oneWayTag.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
-  if (targets.length === 0) return false;
-  const tags = tag.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
-  return targets.some(target => tags.includes(target));
-}
-
-function getBoxCorners(b) {
-  if (b.vertices) return b.vertices;
-  const cx = b.x, cy = b.y;
-  const cos = Math.cos(b.rotation || 0), sin = Math.sin(b.rotation || 0);
-  const left = -b.w * (b.pivotX ?? 0.5);
-  const right = b.w * (1 - (b.pivotX ?? 0.5));
-  const top = -b.h * (b.pivotY ?? 0.5);
-  const bottom = b.h * (1 - (b.pivotY ?? 0.5));
-  return [
-    { x: cx + left*cos - top*sin, y: cy + left*sin + top*cos },
-    { x: cx + right*cos - top*sin, y: cy + right*sin + top*cos },
-    { x: cx + right*cos - bottom*sin, y: cy + right*sin + bottom*cos },
-    { x: cx + left*cos - bottom*sin, y: cy + left*sin + bottom*cos }
-  ];
-}
-
-function isStandingOnOneWayPlatform(target, oneWayTag, context) {
-  if (!oneWayTag) return false;
-  const phys = target.components && target.components.Physics;
-  if (phys) {
-    if (phys.isGroundedOnOneWay) return true;
-    if (phys.groundEntity && isEntityOneWay(phys.groundEntity, oneWayTag)) return true;
-  }
-  const colliderSys = (context.game && context.game.colliderSystem) || context.colliderSystem;
-  if (!colliderSys || typeof colliderSys.getBounds !== 'function') return false;
-  const entities = context.game?.world?.entities || [];
-  const boundsList = colliderSys.getBounds(target).filter(b => b.type === 'solid');
-  if (boundsList.length === 0) return false;
-
-  const getCorners = typeof colliderSys._getObbCorners === 'function' ? (b) => colliderSys._getObbCorners(b) : getBoxCorners;
-
-  for (const bA of boundsList) {
-    const corners = getCorners(bA);
-    const bottomY = Math.max(...corners.map(c => c.y));
-    const minX = Math.min(...corners.map(c => c.x));
-    const maxX = Math.max(...corners.map(c => c.x));
-    const sensor = {
-      x: minX + 2,
-      y: bottomY,
-      w: Math.max(1, (maxX - minX) - 4),
-      h: 6,
-      rotation: 0,
-      pivotX: 0,
-      pivotY: 0
-    };
-    for (const other of entities) {
-      if (other === target || other.active === false) continue;
-      if (!isEntityOneWay(other, oneWayTag)) continue;
-      if (other.components?.Tilemap && other.components.Tilemap.isSolid) {
-        if (colliderSys._getTilemapHitBounds && colliderSys._getTilemapHitBounds(sensor, other)) return true;
-      } else if (other.components?.Collider || other.components?.ShapeRenderer) {
-        const oBounds = colliderSys.getBounds(other).filter(b => b.type === 'solid');
-        for (const bB of oBounds) {
-          if (colliderSys._obbIntersect && colliderSys._obbIntersect(sensor, bB)) return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-function processPlatformerController(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
-  const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const phys = target.components && target.components.Physics;
-  const keyboard = context.input.keyboard;
-
-  const oneWayTag = String(inputs.oneWayTag !== undefined ? inputs.oneWayTag : 'platform').trim();
-  target._oneWayTag = oneWayTag;
-  if (phys) phys._oneWayTag = oneWayTag;
-
-  const dt = typeof context.dt === 'number' ? context.dt : DEFAULT_DT;
-
-  if (!context.game || !context.game.physicsSystem) {
-    if (typeof target._dropThroughTimer === 'number' && target._dropThroughTimer > 0) {
-      target._dropThroughTimer = Math.max(0, target._dropThroughTimer - dt);
-    }
-    if (phys && typeof phys._dropThroughTimer === 'number' && phys._dropThroughTimer > 0) {
-      phys._dropThroughTimer = Math.max(0, phys._dropThroughTimer - dt);
-    }
-  }
-
-  if (!state.platformer) {
-    state.platformer = { wasGrounded: false };
-  }
-  const pState = state.platformer;
-
-  const keyLeft = String(inputs.keyLeft || 'a').trim().toLowerCase();
-  const keyRight = String(inputs.keyRight || 'd').trim().toLowerCase();
-  const keyJump = String(inputs.keyJump || 'space').trim().toLowerCase();
-  const keyDown = String(inputs.keyDown || 's').trim().toLowerCase();
-
-  const speed = typeof inputs.speed === 'number' ? inputs.speed : 260;
-  const jumpForce = typeof inputs.jumpForce === 'number' ? inputs.jumpForce : 520;
-  const dropNudge = typeof inputs.dropNudge === 'number' ? inputs.dropNudge : 6;
-  const combatState = target._combat;
-  const isCombatAttacking = Boolean(combatState && combatState.isAttacking);
-
-  const isKnockedBack = tickKnockback(target, dt);
-
-  let moveDirX = 0;
-  if (!isCombatAttacking && !isKnockedBack && keyboard) {
-    if (keyboard.isDown(keyRight)) moveDirX += 1;
-    if (keyboard.isDown(keyLeft)) moveDirX -= 1;
-  }
-
-  const isGrounded = Boolean(phys ? phys.isGrounded : true);
-  const isDownPressed = keyboard ? keyboard.isDown(keyDown) : false;
-  const isJumpTriggered = !isCombatAttacking && !isKnockedBack && keyboard && keyboard.isPressed(keyJump);
-  const isDownTriggered = !isCombatAttacking && !isKnockedBack && keyboard && keyboard.isPressed(keyDown);
-
-  let didDrop = false;
-  let didJump = false;
-
-  const onOneWay = isGrounded && isStandingOnOneWayPlatform(target, oneWayTag, context);
-  const wantsDrop = (isDownPressed && isJumpTriggered) || (isDownTriggered && keyboard && keyboard.isDown(keyJump));
-  const canJump = isGrounded || Boolean(phys && phys._coyoteTimer > 0);
-
-  if (onOneWay && wantsDrop) {
-    const dropDuration = DROP_THROUGH_DURATION;
-    target._dropThroughTimer = dropDuration;
-    target._dropThroughEntity = phys ? phys.groundEntity : null;
-    if (phys) {
-      phys._dropThroughTimer = dropDuration;
-      phys._dropThroughEntity = phys.groundEntity;
-      phys.velocityY = Math.max(DEFAULT_DROP_PUSH_VELOCITY, (phys.velocityY || 0) + DEFAULT_DROP_PUSH_VELOCITY);
-      phys.isGrounded = false;
-      phys.isGroundedOnOneWay = false;
-      phys.groundEntity = null;
-      phys._coyoteTimer = 0;
-    }
-    if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-      context.collider.moveAndSlide(target, 0, dropNudge);
-    } else if (target.components && target.components.Transform) {
-      target.components.Transform.y += dropNudge;
-    }
-    didDrop = true;
-    outputs.onDrop = true;
-  } else if (canJump && isJumpTriggered) {
-    if (phys) {
-      phys.velocityY = -Math.abs(jumpForce);
-      phys.isGrounded = false;
-      phys.isGroundedOnOneWay = false;
-      phys._coyoteTimer = 0;
-    }
-    didJump = true;
-    outputs.onJump = true;
-  }
-
-  if (phys) {
-    if (!isKnockedBack) {
-      phys.velocityX = moveDirX * speed;
-      phys._isIntentionalMove = Math.abs(phys.velocityX) > INTENTIONAL_MOVE_SPEED;
-      phys._skipDragX = moveDirX !== 0;
-    }
-    if (moveDirX > 0) {
-      phys.facingDirection = 'right';
-      phys.customFacing = true;
-    } else if (moveDirX < 0) {
-      phys.facingDirection = 'left';
-      phys.customFacing = true;
-    }
-  } else if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-    const moveX = moveDirX * speed * dt;
-    context.collider.moveAndSlide(target, moveX, 0);
-  }
-
-  if (!pState.wasGrounded && isGrounded && !didDrop && !didJump) {
-    outputs.onLand = true;
-  }
-  pState.wasGrounded = isGrounded;
-
-  outputs.isGrounded = isGrounded;
-  outputs.isGroundedOnOneWay = Boolean(onOneWay);
-  outputs.groundType = phys ? (phys.groundType || (onOneWay ? 'entity' : null)) : null;
-  outputs.movementState = isCombatAttacking ? 'attack' : (phys ? phys.movementState : (moveDirX !== 0 ? 'running' : 'idle'));
-  outputs.facingDirection = phys ? (phys.facingDirection || 'right') : (moveDirX < 0 ? 'left' : 'right');
-  outputs.velocityX = phys ? (phys.velocityX || 0) : (moveDirX * speed);
-  outputs.velocityY = phys ? (phys.velocityY || 0) : 0;
-  outputs.execOut = true;
-  const result = {
-    isGrounded,
-    isGroundedOnOneWay: Boolean(onOneWay),
-    groundType: phys ? (phys.groundType || (onOneWay ? 'entity' : null)) : null,
-    movementState: isCombatAttacking ? 'attack' : (phys ? phys.movementState : (moveDirX !== 0 ? 'running' : 'idle')),
-    facingDirection: phys ? (phys.facingDirection || 'right') : (moveDirX < 0 ? 'left' : 'right'),
-    velocityX: phys ? (phys.velocityX || 0) : (moveDirX * speed),
-    velocityY: phys ? (phys.velocityY || 0) : 0,
-    onJump: didJump,
-    onLand: Boolean(outputs.onLand),
-    onDrop: didDrop,
-    execOut: true
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-function processPlatformerAnimator(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
-  const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const node = isDirect ? (inputs && inputs._node ? inputs._node : null) : nodeMaybe;
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const animator = context.assert.hasComponent(target, 'SpriteAnimator');
-  const phys = target.components && target.components.Physics;
-  const transform = target.components && target.components.Transform;
-
-  if (!state.platformerAnim) {
-    state.platformerAnim = {
-      lastState: 'idle',
-      lastFacing: 'right',
-      lastClip: '',
-      prevX: transform ? transform.x : 0,
-      prevY: transform ? transform.y : 0
-    };
-  }
-  const pState = state.platformerAnim;
-
-  function parseClips(raw) {
-    if (!raw || typeof raw !== 'string') return false;
-    const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
-    if (parts.length === 0) return false;
-    if (parts.length === 1) {
-      return { left: parts[0], right: parts[0], isSingle: true };
-    }
-    const p0 = parts[0].toLowerCase();
-    const p1 = parts[1].toLowerCase();
-    if (p0.includes('left') || p0.endsWith('_l') || p0.endsWith('-l')) {
-      return { left: parts[0], right: parts[1], isSingle: false };
-    }
-    if (p1.includes('left') || p1.endsWith('_l') || p1.endsWith('-l')) {
-      return { left: parts[1], right: parts[0], isSingle: false };
-    }
-    if (p0.includes('right') || p0.endsWith('_r') || p0.endsWith('-r')) {
-      return { left: parts[1], right: parts[0], isSingle: false };
-    }
-    if (p1.includes('right') || p1.endsWith('_r') || p1.endsWith('-r')) {
-      return { left: parts[0], right: parts[1], isSingle: false };
-    }
-    return { left: parts[0], right: parts[1], isSingle: false };
-  }
-
-  const idleInput = String(inputs.idleClips || (node && node.data && node.data.values && node.data.values.idleClips) || '');
-  const walkInput = String(inputs.walkClips || (node && node.data && node.data.values && node.data.values.walkClips) || '');
-  const runInput = String(inputs.runClips || (node && node.data && node.data.values && node.data.values.runClips) || '');
-  const jumpInput = String(inputs.jumpClips || (node && node.data && node.data.values && node.data.values.jumpClips) || '');
-  const fallInput = String(inputs.fallClips || (node && node.data && node.data.values && node.data.values.fallClips) || '');
-  const hitInput = String(inputs.hitClips || (node && node.data && node.data.values && node.data.values.hitClips) || '');
-
-  const idleCfg = parseClips(idleInput);
-  const walkCfg = parseClips(walkInput);
-  const runCfg = parseClips(runInput);
-  const jumpCfg = parseClips(jumpInput);
-  const fallCfg = parseClips(fallInput);
-  const hitCfg = parseClips(hitInput);
-
-  let facing = '';
-  const inputFacing = String(inputs.facingDirection || '').trim().toLowerCase();
-  if (inputFacing === 'left' || inputFacing === 'right') {
-    facing = inputFacing;
-  } else if (phys && (phys.facingDirection === 'left' || phys.facingDirection === 'right')) {
-    facing = phys.facingDirection;
-  } else if (phys && typeof phys.velocityX === 'number' && Math.abs(phys.velocityX) > 5) {
-    facing = phys.velocityX < 0 ? 'left' : 'right';
-  } else if (transform && typeof transform.x === 'number') {
-    const dx = transform.x - pState.prevX;
-    if (dx < -0.2) facing = 'left';
-    else if (dx > 0.2) facing = 'right';
-  }
-
-  if (!facing) {
-    facing = pState.lastFacing || 'right';
-  }
-  pState.lastFacing = facing;
-
-  let moveState = '';
-  const inputState = String(inputs.movementState || '').trim().toLowerCase();
-  if (inputState) {
-    if (inputState === 'idle' || inputState === 'stand') moveState = 'idle';
-    else if (inputState === 'walk' || inputState === 'walking' || inputState === 'patrol') moveState = 'walk';
-    else if (inputState === 'running' || inputState === 'run' || inputState === 'moving') moveState = 'run';
-    else if (inputState === 'jumping' || inputState === 'jump') moveState = 'jump';
-    else if (inputState === 'falling' || inputState === 'fall') moveState = 'fall';
-    else if (inputState === 'air' || inputState === 'inair') moveState = 'jump';
-    else if (inputState === 'attack' || inputState === 'attacking') moveState = 'attack';
-    else if (inputState === 'hit' || inputState === 'hurt' || inputState === 'damaged') moveState = 'hit';
-    else moveState = inputState;
-  }
-
-  const isHitInput = Boolean(inputs.isHit === true || inputs.isHit === 'true');
-  const isKnockedBack = Boolean(target._knockback && target._knockback.duration > 0);
-  const isEntityHit = Boolean(target._isHit || (target._hit && target._hit.duration > 0));
-  const isHitMoveState = (moveState === 'hit');
-  let isHit = isHitInput || isKnockedBack || isEntityHit || isHitMoveState;
-
-  if (!isHit && pState.lastState === 'hit' && hitCfg) {
-    const currentClipId = animator.currentClip || pState.lastClip;
-    const rawClips = animator.clips;
-    const clips = Array.isArray(rawClips) ? rawClips : (rawClips && typeof rawClips === 'object' ? Object.values(rawClips) : []);
-    const activeClip = clips.find(c => c.id === currentClipId || c.scriptId === currentClipId || c.name === currentClipId);
-    if (activeClip && activeClip.isLooping === false && animator.isPlaying) {
-      const totalFrames = Array.isArray(activeClip.frames) ? activeClip.frames.length : 1;
-      const currentFrame = typeof activeClip.frameIndex === 'number' ? activeClip.frameIndex : 0;
-      if (currentFrame < totalFrames - 1) {
-        isHit = true;
-      }
-    }
-  }
-
-  if (inputs.enabled === false) {
-    outputs.execOut = true;
-    return;
-  }
-
-  if (isHit && hitCfg) {
-    const combatState = target._combat || state.platformerCombat;
-    if (combatState) {
-      combatState.isAttacking = false;
-      combatState.bufferAttack = false;
-    }
-
-    let autoFlipX = true;
-    if (inputs.autoFlipX === false || inputs.autoFlipX === 'false') {
-      autoFlipX = false;
-    }
-    const isSingle = Boolean(hitCfg.isSingle);
-    const targetClipName = (facing === 'left') ? hitCfg.left : hitCfg.right;
-    let shouldFlip = false;
-    if (isSingle && autoFlipX) {
-      shouldFlip = (facing === 'left');
-    }
-    if (transform) {
-      transform.flipX = shouldFlip;
-      pState.prevX = transform.x;
-      pState.prevY = transform.y;
-    }
-
-    const rawClips = animator.clips;
-    const clips = Array.isArray(rawClips) ? rawClips : (rawClips && typeof rawClips === 'object' ? Object.values(rawClips) : []);
-
-    let matchedClip = false;
-    if (targetClipName) {
-      const targetLower = targetClipName.toLowerCase();
-      for (let i = 0; i < clips.length; i++) {
-        const c = clips[i];
-        if (c.scriptId === targetClipName || c.id === targetClipName || c.name === targetClipName) {
-          matchedClip = c;
-          break;
-        }
-        if (String(c.scriptId || '').toLowerCase() === targetLower ||
-            String(c.id || '').toLowerCase() === targetLower ||
-            String(c.name || '').toLowerCase() === targetLower) {
-          matchedClip = c;
-          break;
-        }
-      }
-    }
-
-    const resolvedClipId = matchedClip ? matchedClip.id : targetClipName;
-
-    let clipChanged = false;
-    if (resolvedClipId && animator.currentClip !== resolvedClipId) {
-      animator.currentClip = resolvedClipId;
-      animator._activeClipId = '';
-      animator._elapsedTime = 0;
-      animator.isPlaying = true;
-      if (matchedClip) matchedClip.frameIndex = 0;
-      clipChanged = true;
-    } else if (animator.currentClip && !animator.isPlaying) {
-      animator.isPlaying = true;
-    }
-
-    pState.lastState = 'hit';
-    pState.lastClip = animator.currentClip || resolvedClipId;
-
-    outputs.execOut = true;
-    outputs.currentClip = animator.currentClip || resolvedClipId || '';
-    outputs.activeState = 'hit';
-    outputs.facingDirection = facing;
-    outputs.isFlipped = shouldFlip;
-
-    if (clipChanged) {
-      outputs.onClipChanged = true;
-    }
-    const result = {
-      execOut: true,
-      currentClip: outputs.currentClip,
-      activeState: 'hit',
-      facingDirection: facing,
-      isFlipped: shouldFlip,
-      onClipChanged: Boolean(outputs.onClipChanged)
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  const combatState = target._combat || state.platformerCombat;
-  const isCombatAttacking = Boolean(
-    (combatState && combatState.isAttacking) ||
-    moveState === 'attack' ||
-    moveState === 'attacking'
-  );
-
-  if (isCombatAttacking) {
-    let autoFlipX = true;
-    if (inputs.autoFlipX === false || inputs.autoFlipX === 'false') {
-      autoFlipX = false;
-    }
-    let shouldFlip = false;
-    if (autoFlipX) {
-      shouldFlip = (facing === 'left');
-    }
-    if (transform) {
-      transform.flipX = shouldFlip;
-      pState.prevX = transform.x;
-      pState.prevY = transform.y;
-    }
-    pState.lastState = 'attack';
-    pState.lastClip = animator.currentClip || '';
-    outputs.execOut = true;
-    outputs.currentClip = animator.currentClip || '';
-    outputs.activeState = 'attack';
-    outputs.facingDirection = facing;
-    outputs.isFlipped = shouldFlip;
-    const result = {
-      execOut: true,
-      currentClip: outputs.currentClip,
-      activeState: 'attack',
-      facingDirection: facing,
-      isFlipped: shouldFlip,
-      onClipChanged: false
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  if (!moveState) {
-    if (phys) {
-      const isGrounded = Boolean(phys.isGrounded);
-      const vy = Number(phys.velocityY) || 0;
-      const vx = Number(phys.velocityX) || 0;
-      if (!isGrounded) {
-        if (vy < IS_MOVING_UP_VELOCITY) moveState = 'jump';
-        else if (vy > -IS_MOVING_UP_VELOCITY) moveState = 'fall';
-        else moveState = 'jump';
-      } else {
-        const speed = Math.abs(vx);
-        if (speed > INTENTIONAL_MOVE_SPEED) {
-          if (phys && phys.movementState === 'walk' && walkCfg) moveState = 'walk';
-          else if (walkCfg && !runCfg) moveState = 'walk';
-          else if (walkCfg && runCfg && speed < MOVEMENT_WALK_MAX_SPEED) moveState = 'walk';
-          else moveState = 'run';
-        } else {
-          moveState = 'idle';
-        }
-      }
-    } else if (transform) {
-      const dy = (typeof transform.y === 'number') ? transform.y - pState.prevY : 0;
-      const dx = (typeof transform.x === 'number') ? transform.x - pState.prevX : 0;
-      if (dy < -0.5) moveState = 'jump';
-      else if (dy > 0.5) moveState = 'fall';
-      else if (Math.abs(dx) > 0.2) {
-        if (walkCfg && !runCfg) moveState = 'walk';
-        else moveState = 'run';
-      } else {
-        moveState = 'idle';
-      }
-    } else {
-      moveState = pState.lastState || 'idle';
-    }
-  }
-
-  let selectedCfg = false;
-  let resolvedState = moveState;
-
-  if (moveState === 'fall') {
-    if (fallCfg) selectedCfg = fallCfg;
-    else if (jumpCfg) { selectedCfg = jumpCfg; resolvedState = 'jump'; }
-    else if (runCfg) { selectedCfg = runCfg; resolvedState = 'run'; }
-    else if (walkCfg) { selectedCfg = walkCfg; resolvedState = 'walk'; }
-    else if (idleCfg) { selectedCfg = idleCfg; resolvedState = 'idle'; }
-  } else if (moveState === 'jump') {
-    if (jumpCfg) selectedCfg = jumpCfg;
-    else if (fallCfg) { selectedCfg = fallCfg; resolvedState = 'fall'; }
-    else if (runCfg) { selectedCfg = runCfg; resolvedState = 'run'; }
-    else if (walkCfg) { selectedCfg = walkCfg; resolvedState = 'walk'; }
-    else if (idleCfg) { selectedCfg = idleCfg; resolvedState = 'idle'; }
-  } else if (moveState === 'walk') {
-    if (walkCfg) selectedCfg = walkCfg;
-    else if (runCfg) { selectedCfg = runCfg; resolvedState = 'run'; }
-    else if (idleCfg) { selectedCfg = idleCfg; resolvedState = 'idle'; }
-  } else if (moveState === 'run') {
-    if (runCfg) selectedCfg = runCfg;
-    else if (walkCfg) { selectedCfg = walkCfg; resolvedState = 'walk'; }
-    else if (idleCfg) { selectedCfg = idleCfg; resolvedState = 'idle'; }
-  } else {
-    resolvedState = 'idle';
-    if (idleCfg) selectedCfg = idleCfg;
-    else if (walkCfg) { selectedCfg = walkCfg; resolvedState = 'walk'; }
-    else if (runCfg) { selectedCfg = runCfg; resolvedState = 'run'; }
-  }
-
-  if (!selectedCfg) {
-    outputs.execOut = true;
-    outputs.currentClip = animator.currentClip || '';
-    outputs.activeState = moveState;
-    outputs.facingDirection = facing;
-    outputs.isFlipped = false;
-    const result = {
-      execOut: true,
-      currentClip: outputs.currentClip,
-      activeState: moveState,
-      facingDirection: facing,
-      isFlipped: false,
-      onClipChanged: false
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  let autoFlipX = true;
-  if (inputs.autoFlipX === false || inputs.autoFlipX === 'false') {
-    autoFlipX = false;
-  }
-
-  const isSingle = Boolean(selectedCfg.isSingle);
-  const targetClipName = (facing === 'left') ? selectedCfg.left : selectedCfg.right;
-
-  let shouldFlip = false;
-  if (isSingle && autoFlipX) {
-    shouldFlip = (facing === 'left');
-  }
-
-  if (transform) {
-    transform.flipX = shouldFlip;
-  }
-
-  const rawClips = animator.clips;
-  const clips = Array.isArray(rawClips) ? rawClips : (rawClips && typeof rawClips === 'object' ? Object.values(rawClips) : []);
-
-  let matchedClip = false;
-  if (targetClipName) {
-    const targetLower = targetClipName.toLowerCase();
-    for (let i = 0; i < clips.length; i++) {
-      const c = clips[i];
-      if (c.scriptId === targetClipName || c.id === targetClipName || c.name === targetClipName) {
-        matchedClip = c;
-        break;
-      }
-      if (String(c.scriptId || '').toLowerCase() === targetLower ||
-          String(c.id || '').toLowerCase() === targetLower ||
-          String(c.name || '').toLowerCase() === targetLower) {
-        matchedClip = c;
-        break;
-      }
-    }
-  }
-
-  const resolvedClipId = matchedClip ? matchedClip.id : targetClipName;
-
-  let clipChanged = false;
-  if (resolvedClipId && animator.currentClip !== resolvedClipId) {
-    animator.currentClip = resolvedClipId;
-    animator._activeClipId = '';
-    animator._elapsedTime = 0;
-    animator.isPlaying = true;
-    if (matchedClip) matchedClip.frameIndex = 0;
-    clipChanged = true;
-  } else if (animator.currentClip && !animator.isPlaying) {
-    animator.isPlaying = true;
-  }
-
-  if (transform) {
-    pState.prevX = transform.x;
-    pState.prevY = transform.y;
-  }
-  pState.lastState = resolvedState;
-  pState.lastClip = animator.currentClip || resolvedClipId;
-
-  outputs.execOut = true;
-  outputs.currentClip = animator.currentClip || resolvedClipId || '';
-  outputs.activeState = resolvedState;
-  outputs.facingDirection = facing;
-  outputs.isFlipped = shouldFlip;
-
-  if (clipChanged) {
-    outputs.onClipChanged = true;
-  }
-  const result = {
-    execOut: true,
-    currentClip: outputs.currentClip,
-    activeState: resolvedState,
-    facingDirection: facing,
-    isFlipped: shouldFlip,
-    onClipChanged: Boolean(outputs.onClipChanged)
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-__exports.processPlatformerController = processPlatformerController;
-__exports.processPlatformerAnimator = processPlatformerAnimator;
-};
-// === Module: Toolkit/TopDown/TopDownHelper.js ===
-__reg.m["Toolkit/TopDown/TopDownHelper.js"] = function(__require, __exports, __module) {
-function parseClips(raw) {
-  if (!raw) return null;
-  if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
-  if (typeof raw !== 'string') return null;
-  const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
-  if (parts.length === 0) return null;
-  if (parts.length === 1) {
-    return { down: parts[0], up: parts[0], right: parts[0], left: parts[0], isSingle: true };
-  }
-
-  const map = {};
-  const directions = ['down_right', 'down_left', 'up_right', 'up_left', 'down', 'up', 'right', 'left'];
-  const unassigned = [];
-
-  for (const part of parts) {
-    const lower = part.toLowerCase();
-    let matchedDir = null;
-    for (const dir of directions) {
-      if (lower.includes(dir)) {
-        matchedDir = dir;
-        break;
-      }
-    }
-    if (matchedDir && !map[matchedDir]) {
-      map[matchedDir] = part;
-    } else {
-      unassigned.push(part);
-    }
-  }
-
-  if (unassigned.length > 0) {
-    const defaultOrder = ['down', 'up', 'right', 'left'];
-    let uIdx = 0;
-    for (const d of defaultOrder) {
-      if (!map[d] && uIdx < unassigned.length) {
-        map[d] = unassigned[uIdx++];
-      }
-    }
-  }
-
-  if (map.right && !map.left) {
-    map.left = map.right;
-    map.canFlipLeft = true;
-  }
-
-  const fallback = map.down || map.right || map.up || map.left || parts[0];
-  map.down = map.down || fallback;
-  map.up = map.up || fallback;
-  map.right = map.right || fallback;
-  map.left = map.left || fallback;
-
-  return map;
-}
-
-function processTopDownController(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe) {
-  const isDirect = !outputsMaybe && (!contextMaybe || typeof contextMaybe !== 'object');
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const phys = target.components && target.components.Physics;
-  const transform = target.components && target.components.Transform;
-  const keyboard = context.input && context.input.keyboard;
-
-  if (!state.topDownController) {
-    state.topDownController = {
-      wasMoving: false,
-      lastDirection: 'down',
-      lastAngle: 90
-    };
-  }
-  const cState = state.topDownController;
-
-  const keyUp = String(inputs.keyUp !== undefined ? inputs.keyUp : 'w').toLowerCase();
-  const keyDown = String(inputs.keyDown !== undefined ? inputs.keyDown : 's').toLowerCase();
-  const keyLeft = String(inputs.keyLeft !== undefined ? inputs.keyLeft : 'a').toLowerCase();
-  const keyRight = String(inputs.keyRight !== undefined ? inputs.keyRight : 'd').toLowerCase();
-  const keySprint = String(inputs.keySprint !== undefined ? inputs.keySprint : 'shift').toLowerCase();
-
-  let dirX = 0;
-  let dirY = 0;
-  if (keyboard) {
-    if (keyboard.isDown(keyRight)) dirX += 1;
-    if (keyboard.isDown(keyLeft))  dirX -= 1;
-    if (keyboard.isDown(keyDown))  dirY += 1;
-    if (keyboard.isDown(keyUp))    dirY -= 1;
-  }
-
-  const normalizeDiag = inputs.normalizeDiagonal !== false && inputs.normalizeDiagonal !== 'false';
-  if (normalizeDiag && dirX !== 0 && dirY !== 0) {
-    const invSqrt2 = 1 / Math.SQRT2;
-    dirX *= invSqrt2;
-    dirY *= invSqrt2;
-  }
-
-  const isSprinting = Boolean(keySprint && keyboard && keyboard.isDown(keySprint));
-  const sprintMult = Number(inputs.sprintMultiplier) || 1.5;
-  const speed = Number(inputs.speed !== undefined ? inputs.speed : 200);
-  const currentSpeed = speed * (isSprinting ? sprintMult : 1.0);
-
-  const velocityX = dirX * currentSpeed;
-  const velocityY = dirY * currentSpeed;
-  const isMoving = (dirX !== 0 || dirY !== 0);
-
-  let facingAngle = cState.lastAngle !== undefined ? cState.lastAngle : 90;
-  let facingDirection = cState.lastDirection || 'down';
-  const faceMouse = Boolean(inputs.faceMouse === true || inputs.faceMouse === 'true');
-
-  if (faceMouse && context.input && context.input.mouse) {
-    const mousePos = typeof context.input.mouse.getPosition === 'function'
-      ? context.input.mouse.getPosition()
-      : (context.input.mouse.position || context.input.mouse);
-    if (mousePos && transform) {
-      const dx = mousePos.x - transform.x;
-      const dy = mousePos.y - transform.y;
-      if (dx !== 0 || dy !== 0) {
-        const rad = Math.atan2(dy, dx);
-        let deg = (rad * 180) / Math.PI;
-        if (deg < 0) deg += 360;
-        facingAngle = Math.round(deg);
-      }
-    }
-  } else if (isMoving) {
-    const rad = Math.atan2(dirY, dirX);
-    let deg = (rad * 180) / Math.PI;
-    if (deg < 0) deg += 360;
-    facingAngle = Math.round(deg);
-  }
-
-  if (isMoving || faceMouse) {
-    if (facingAngle >= 315 || facingAngle < 45) {
-      facingDirection = 'right';
-    } else if (facingAngle >= 45 && facingAngle < 135) {
-      facingDirection = 'down';
-    } else if (facingAngle >= 135 && facingAngle < 225) {
-      facingDirection = 'left';
-    } else {
-      facingDirection = 'up';
-    }
-    cState.lastDirection = facingDirection;
-    cState.lastAngle = facingAngle;
-  }
-
-  const dt = typeof context.dt === 'number' ? context.dt : 0.016;
-  const moveState = isMoving ? (isSprinting ? 'run' : 'walk') : 'idle';
-
-  if (phys) {
-    phys.velocityX = velocityX;
-    phys.velocityY = velocityY;
-    phys.movementState = moveState;
-    phys.facingDirection = facingDirection;
-    phys._isIntentionalMove = isMoving;
-  } else if (context.collider && typeof context.collider.moveAndSlide === 'function') {
-    context.collider.moveAndSlide(target, velocityX * dt, velocityY * dt);
-  } else if (transform) {
-    transform.x += velocityX * dt;
-    transform.y += velocityY * dt;
-  }
-
-  const onMove = isMoving;
-  const onStop = Boolean(cState.wasMoving && !isMoving);
-  const onSprint = Boolean(isSprinting && isMoving);
-  cState.wasMoving = isMoving;
-
-  const result = {
-    isMoving,
-    isSprinting,
-    movementState: moveState,
-    facingDirection,
-    facingAngle,
-    velocityX,
-    velocityY,
-    onMove,
-    onStop,
-    onSprint,
-    execOut: true
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-function processTopDownAnimator(stateOrParams, inputsOrContext, outputsMaybe, contextMaybe, nodeMaybe) {
-  const isDirect = (arguments.length <= 2 && typeof stateOrParams === 'object' && !outputsMaybe && !contextMaybe);
-  const inputs = isDirect ? stateOrParams : (inputsOrContext || {});
-  const context = isDirect ? inputsOrContext : contextMaybe;
-  const state = isDirect ? (context && context.state ? context.state : {}) : (stateOrParams || {});
-  const outputs = (!isDirect && outputsMaybe) ? outputsMaybe : {};
-  const node = isDirect ? (inputs && inputs._node ? inputs._node : null) : nodeMaybe;
-
-  const targetId = inputs.targetEntity || 'self';
-  const target = context.assert.exists(context.entity.get(targetId));
-  const animator = context.assert.hasComponent(target, 'SpriteAnimator');
-  const phys = target.components && target.components.Physics;
-  const transform = target.components && target.components.Transform;
-
-  if (!state.topDownAnim) {
-    state.topDownAnim = {
-      lastState: 'idle',
-      lastFacing: 'down',
-      lastClip: '',
-      prevX: transform ? transform.x : 0,
-      prevY: transform ? transform.y : 0
-    };
-  }
-  const aState = state.topDownAnim;
-
-  const idleInput = String(inputs.idleClips || (node && node.data && node.data.values && node.data.values.idleClips) || '');
-  const walkInput = String(inputs.walkClips || (node && node.data && node.data.values && node.data.values.walkClips) || '');
-  const runInput = String(inputs.runClips || (node && node.data && node.data.values && node.data.values.runClips) || '');
-  const hitInput = String(inputs.hitClips || (node && node.data && node.data.values && node.data.values.hitClips) || '');
-
-  const idleCfg = parseClips(idleInput);
-  const walkCfg = parseClips(walkInput);
-  const runCfg = parseClips(runInput);
-  const hitCfg = parseClips(hitInput);
-
-  let facing = '';
-  const inputFacing = String(inputs.facingDirection || '').trim().toLowerCase();
-  if (['down', 'up', 'left', 'right', 'down_left', 'down_right', 'up_left', 'up_right'].includes(inputFacing)) {
-    facing = inputFacing;
-  } else if (phys && phys.facingDirection) {
-    facing = String(phys.facingDirection).trim().toLowerCase();
-  } else if (phys && (phys.velocityX !== 0 || phys.velocityY !== 0)) {
-    const vx = Number(phys.velocityX) || 0;
-    const vy = Number(phys.velocityY) || 0;
-    const rad = Math.atan2(vy, vx);
-    let deg = (rad * 180) / Math.PI;
-    if (deg < 0) deg += 360;
-    if (deg >= 315 || deg < 45) facing = 'right';
-    else if (deg >= 45 && deg < 135) facing = 'down';
-    else if (deg >= 135 && deg < 225) facing = 'left';
-    else facing = 'up';
-  } else if (transform) {
-    const dx = transform.x - aState.prevX;
-    const dy = transform.y - aState.prevY;
-    if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) {
-      const rad = Math.atan2(dy, dx);
-      let deg = (rad * 180) / Math.PI;
-      if (deg < 0) deg += 360;
-      if (deg >= 315 || deg < 45) facing = 'right';
-      else if (deg >= 45 && deg < 135) facing = 'down';
-      else if (deg >= 135 && deg < 225) facing = 'left';
-      else facing = 'up';
-    }
-  }
-
-  if (!facing) {
-    facing = aState.lastFacing || 'down';
-  }
-  aState.lastFacing = facing;
-
-  let moveState = '';
-  const inputState = String(inputs.movementState || '').trim().toLowerCase();
-  if (inputState) {
-    if (inputState === 'idle' || inputState === 'stand') moveState = 'idle';
-    else if (inputState === 'walk' || inputState === 'walking') moveState = 'walk';
-    else if (inputState === 'running' || inputState === 'run' || inputState === 'sprint') moveState = 'run';
-    else if (inputState === 'hit' || inputState === 'hurt' || inputState === 'damaged') moveState = 'hit';
-    else moveState = inputState;
-  } else if (phys) {
-    const spd = Math.hypot(phys.velocityX || 0, phys.velocityY || 0);
-    if (spd > 10) {
-      if (phys.movementState === 'run' && runCfg) moveState = 'run';
-      else if (walkCfg && !runCfg) moveState = 'walk';
-      else if (walkCfg && runCfg && spd < 120) moveState = 'walk';
-      else moveState = 'run';
-    } else {
-      moveState = 'idle';
-    }
-  } else {
-    moveState = aState.lastState || 'idle';
-  }
-
-  const isHitInput = Boolean(inputs.isHit === true || inputs.isHit === 'true');
-  const isHit = isHitInput || (moveState === 'hit');
-
-  let selectedCfg = null;
-  let resolvedState = moveState;
-
-  if (isHit && hitCfg) {
-    selectedCfg = hitCfg;
-    resolvedState = 'hit';
-  } else if (moveState === 'run') {
-    if (runCfg) selectedCfg = runCfg;
-    else if (walkCfg) { selectedCfg = walkCfg; resolvedState = 'walk'; }
-    else if (idleCfg) { selectedCfg = idleCfg; resolvedState = 'idle'; }
-  } else if (moveState === 'walk') {
-    if (walkCfg) selectedCfg = walkCfg;
-    else if (runCfg) { selectedCfg = runCfg; resolvedState = 'run'; }
-    else if (idleCfg) { selectedCfg = idleCfg; resolvedState = 'idle'; }
-  } else {
-    resolvedState = 'idle';
-    if (idleCfg) selectedCfg = idleCfg;
-    else if (walkCfg) { selectedCfg = walkCfg; resolvedState = 'walk'; }
-    else if (runCfg) { selectedCfg = runCfg; resolvedState = 'run'; }
-  }
-
-  if (!selectedCfg) {
-    outputs.execOut = true;
-    outputs.currentClip = animator.currentClip || '';
-    outputs.activeState = moveState;
-    outputs.facingDirection = facing;
-    outputs.isFlipped = false;
-    const result = {
-      execOut: true,
-      currentClip: outputs.currentClip,
-      activeState: moveState,
-      facingDirection: facing,
-      isFlipped: false,
-      onClipChanged: false
-    };
-    Object.assign(outputs, result);
-    return result;
-  }
-
-  const directionMode = String(inputs.directionMode || '4way').toLowerCase();
-  const autoFlipX = inputs.autoFlipX !== false && inputs.autoFlipX !== 'false';
-
-  if (directionMode === 'rotation') {
-    const angle = Number(inputs.facingAngle) || 0;
-    if (transform) {
-      transform.rotation = angle;
-    }
-  }
-
-  let targetClipName = selectedCfg[facing] || selectedCfg.down || selectedCfg.right || '';
-  let shouldFlip = false;
-
-  if (facing === 'left' && autoFlipX) {
-    if (selectedCfg.canFlipLeft || selectedCfg.left === selectedCfg.right || selectedCfg.isSingle) {
-      shouldFlip = true;
-      targetClipName = selectedCfg.right || selectedCfg.down || '';
-    }
-  }
-
-  if (transform) {
-    transform.flipX = shouldFlip;
-    aState.prevX = transform.x;
-    aState.prevY = transform.y;
-  }
-
-  const rawClips = animator.clips;
-  const clips = Array.isArray(rawClips) ? rawClips : (rawClips && typeof rawClips === 'object' ? Object.values(rawClips) : []);
-
-  let matchedClip = null;
-  if (targetClipName) {
-    const targetLower = targetClipName.toLowerCase();
-    for (let i = 0; i < clips.length; i++) {
-      const c = clips[i];
-      if (c.scriptId === targetClipName || c.id === targetClipName || c.name === targetClipName) {
-        matchedClip = c;
-        break;
-      }
-      if (String(c.scriptId || '').toLowerCase() === targetLower ||
-          String(c.id || '').toLowerCase() === targetLower ||
-          String(c.name || '').toLowerCase() === targetLower) {
-        matchedClip = c;
-        break;
-      }
-    }
-  }
-
-  const resolvedClipId = matchedClip ? matchedClip.id : targetClipName;
-  let clipChanged = false;
-
-  if (resolvedClipId && animator.currentClip !== resolvedClipId) {
-    animator.currentClip = resolvedClipId;
-    animator._activeClipId = '';
-    animator._elapsedTime = 0;
-    animator.isPlaying = true;
-    if (matchedClip) matchedClip.frameIndex = 0;
-    clipChanged = true;
-  } else if (animator.currentClip && !animator.isPlaying) {
-    animator.isPlaying = true;
-  }
-
-  aState.lastState = resolvedState;
-  aState.lastClip = animator.currentClip || resolvedClipId;
-
-  const result = {
-    execOut: true,
-    currentClip: animator.currentClip || resolvedClipId || '',
-    activeState: resolvedState,
-    facingDirection: facing,
-    isFlipped: shouldFlip,
-    onClipChanged: clipChanged
-  };
-  Object.assign(outputs, result);
-  return result;
-}
-
-__exports.processTopDownController = processTopDownController;
-__exports.processTopDownAnimator = processTopDownAnimator;
 };
 })();
 //# sourceMappingURL=lupis.vm.js.map

@@ -125,6 +125,10 @@ export default class SceneSystem {
         const sceneLoader = new SceneLoader(world, Config.ENGINE_MODE);
         sceneLoader.loadScene(targetSceneData);
 
+        if (this.game.colliderSystem && typeof this.game.colliderSystem.rebuildSpatialGrid === 'function') {
+            this.game.colliderSystem.rebuildSpatialGrid(world.entities);
+        }
+
         const rw = world.settings.ui?.width || 1920;
         const rh = world.settings.ui?.height || 1080;
 

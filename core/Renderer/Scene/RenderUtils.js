@@ -698,6 +698,11 @@ export default class RenderUtils {
         const letterSpacing = Number(tx.letterSpacing) || 0;
         const overflow = tx.overflow || "wrap";
         const shadowEnabled = Boolean(tx.shadowEnabled);
+        const wrapReferenceText = (
+            typeof tx._typewriterFullText === "string" &&
+            tx._typewriterFullText.length >= textVal.length &&
+            tx._typewriterFullText.startsWith(textVal)
+        ) ? tx._typewriterFullText : "";
 
         const textOptions = {
             text: textVal,
@@ -712,6 +717,7 @@ export default class RenderUtils {
             lineSpacing,
             letterSpacing,
             overflow,
+            wrapReferenceText,
             outlineWidth: tx.outlineWidth || 0,
             outlineColor: HexToVec4(tx.outlineColor || "#000000"),
             shadowEnabled,
@@ -735,7 +741,8 @@ export default class RenderUtils {
                 mc.letterSpacing === letterSpacing &&
                 mc.overflow === overflow &&
                 mc.maxLine === maxLine &&
-                mc.autoLine === autoLine
+                mc.autoLine === autoLine &&
+                mc.wrapReferenceText === wrapReferenceText
             ) {
                 measurement = mc.result;
             } else {
@@ -751,12 +758,13 @@ export default class RenderUtils {
                     overflow,
                     maxLine,
                     autoLine,
+                    wrapReferenceText,
                     result: measurement
                 };
             }
             const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(fontSize);
             const hasCustomVAlign = alignLine === 'mid' || alignLine === 'bottom' || alignLine === 'center' || alignLine === 'middle';
-            if (!hasCustomVAlign && autoLine) {
+            if (!hasCustomVAlign && autoLine && !wrapReferenceText) {
                 if (rawT.height !== newH) {
                     rawT.height = newH;
                     trans.height = rawT.height;
