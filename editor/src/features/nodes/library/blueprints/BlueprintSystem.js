@@ -408,36 +408,37 @@ return;`
 const v0 = inputs.v0;
 const v1 = inputs.v1;
 const altKey = 'te' + 'xt';
-const rawFmt = (format !== undefined && format !== null)
+const _hasVal = (v) => Boolean(v) || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint';
+const rawFmt = _hasVal(format)
   ? format
   : (Object.prototype.hasOwnProperty.call(inputs, altKey) ? inputs[altKey] : 'Score: {v0} / {v1}');
 const formatStr = String(rawFmt);
-const _ctx = typeof context !== 'undefined' ? context : null;
+const _ctx = (typeof context === 'object' && context) ? context : null;
 
 function _resolvePath(root, subPath) {
   if (!subPath) return root;
   const parts = subPath.replace(/\\[(\\d+)\\]/g, '.$1').split('.').map(p => p.trim()).filter(Boolean);
   let cur = root;
   for (let i = 0; i < parts.length; i++) {
-    if (cur === null || cur === undefined) return undefined;
+    if (!cur) return;
     const key = parts[i];
     if (cur instanceof Map) {
       cur = cur.has(key) ? cur.get(key) : (cur.has(Number(key)) ? cur.get(Number(key)) : undefined);
     } else if (typeof cur === 'object') {
       cur = cur[key];
     } else {
-      return undefined;
+      return;
     }
   }
   return cur;
 }
 
 function _formatVal(val) {
-  if (val === undefined || val === null) return '';
   if (val instanceof Map) { try { return JSON.stringify(Object.fromEntries(val)); } catch (_) { return String(val); } }
   if (val instanceof Set) { try { return JSON.stringify(Array.from(val)); } catch (_) { return String(val); } }
-  if (typeof val === 'object') { try { return JSON.stringify(val); } catch (_) { return String(val); } }
-  return String(val);
+  if (val && typeof val === 'object') { try { return JSON.stringify(val); } catch (_) { return String(val); } }
+  if (_hasVal(val)) return String(val);
+  return '';
 }
 
 function _readScoped(scope, rootVar) {
@@ -446,25 +447,25 @@ function _readScoped(scope, rootVar) {
     if (scope === 'local') {
       if (_ctx.local && typeof _ctx.local.get === 'function') {
         const v = _ctx.local.get(rootVar);
-        if (v !== undefined) return { found: true, val: v };
+        if (_hasVal(v)) return { found: true, val: v };
       }
       if (typeof _ctx.hasLocal === 'function') {
         if (_ctx.hasLocal(rootVar)) return { found: true, val: _ctx.getLocal(rootVar) };
       } else if (typeof _ctx.getLocal === 'function') {
         const v = _ctx.getLocal(rootVar);
-        if (v !== undefined && v !== null) return { found: true, val: v };
+        if (_hasVal(v)) return { found: true, val: v };
       }
       if (_ctx.state && (rootVar in _ctx.state)) return { found: true, val: _ctx.state[rootVar] };
     } else if (scope === 'global') {
       if (_ctx.global && typeof _ctx.global.get === 'function') {
         const v = _ctx.global.get(rootVar);
-        if (v !== undefined) return { found: true, val: v };
+        if (_hasVal(v)) return { found: true, val: v };
       }
       if (_ctx.game && _ctx.game.variables && typeof _ctx.game.variables.hasGlobal === 'function') {
         if (_ctx.game.variables.hasGlobal(rootVar)) return { found: true, val: _ctx.game.variables.getGlobal(rootVar) };
       } else if (typeof _ctx.getGlobal === 'function') {
         const v = _ctx.getGlobal(rootVar);
-        if (v !== undefined && v !== null) return { found: true, val: v };
+        if (_hasVal(v)) return { found: true, val: v };
       }
     }
   } catch (_) {}

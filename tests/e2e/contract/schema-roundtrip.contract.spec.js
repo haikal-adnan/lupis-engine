@@ -9,7 +9,7 @@ test.use({
 
 test.describe('@contract Schema Roundtrip Persistence', () => {
   test('persists custom entity and schemaVersion across save and page reload', async ({ page, hierarchy, popup, settingsModal }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     await expect(worldLayer).toBeVisible();
 
     const createdEntity = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);

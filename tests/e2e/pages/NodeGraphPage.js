@@ -26,37 +26,46 @@ export class NodeGraphPage {
     ).first();
     this.edgeDeleteBtn = page.getByTestId('node-inspector-edge-delete-btn');
 
-    // Node Library Locators
-    this.openModalBtn = page.getByTestId('node-library-open-modal-btn');
-    this.sidebarSearchInput = page.getByTestId('node-library-sidebar-search-input');
-    this.sidebarSearchClearBtn = page.getByTestId('node-library-sidebar-search-clear-button');
-    this.sidebarNoResults = page.getByTestId('node-library-sidebar-no-results');
-    this.sidebarSearchResults = page.getByTestId('node-library-sidebar-search-results');
-    this.sidebarSearchItems = this.sidebarSearchResults.getByTestId('node-library-sidebar-search-item');
+    // Node Library (bottom-bar Nodes panel) Locators
+    this.openModalBtn = page.getByTestId('bottom-tab-nodes');
+    this.modal = page.getByTestId('node-library-panel');
+    this.sidebarSearchInput = page.getByTestId('node-library-panel-search-input');
+    this.sidebarSearchClearBtn = page.getByTestId('node-library-panel-search-clear-button');
+    this.sidebarNoResults = page.getByTestId('node-library-panel-empty');
+    this.sidebarSearchResults = this.modal;
+    this.sidebarSearchItems = this.modal.locator('[data-testid="node-library-item"]');
 
-    this.modal = page.getByTestId('node-library-modal');
-    this.modalCloseBtn = page.getByTestId('node-library-modal-close-btn');
-    this.modalSearchInput = page.getByTestId('node-library-modal-search-input');
-    this.modalSearchClearBtn = page.getByTestId('node-library-modal-search-clear-button');
-    this.modalBackBtn = page.getByTestId('node-library-modal-back-btn');
-    this.modalNoResults = page.getByTestId('node-library-modal-no-results');
-    this.modalCategoryCards = this.modal.getByTestId('node-library-modal-category-card');
-    this.modalCategoryItems = this.modal.getByTestId('node-library-modal-category-items');
-    this.modalSearchResults = this.modal.getByTestId('node-library-modal-search-results');
-    this.modalItems = this.modalCategoryItems.or(this.modalSearchResults).locator('[data-node-type]');
-    this.addCustomNodeBtn = page.getByTestId('node-library-add-custom-node-btn');
-    this.modalAddCustomNodeBtn = this.modal.getByTestId('node-library-modal-add-custom-btn');
+    this.modalCloseBtn = this.openModalBtn;
+    this.modalSearchInput = this.sidebarSearchInput;
+    this.modalSearchClearBtn = this.sidebarSearchClearBtn;
+    this.modalBackBtn = this.modal.getByTestId('node-library-panel-category-all');
+    this.modalNoResults = this.sidebarNoResults;
+    this.modalCategoryCards = this.modal.getByTestId('node-library-panel-category-btn');
+    this.modalCategoryItems = this.modal.getByTestId('node-library-panel-items');
+    this.modalSearchResults = this.modalCategoryItems;
+    this.modalItems = this.sidebarSearchItems;
+    this.recentCategoryBtn = this.modal.getByTestId('node-library-panel-category-recent');
+    this.allCategoryBtn = this.modal.getByTestId('node-library-panel-category-all');
+    this.addCustomNodeBtn = page.getByTestId('node-library-panel-add-custom-btn');
+    this.modalAddCustomNodeBtn = this.addCustomNodeBtn;
+  }
+
+  async openNodesPanel() {
+    if (!(await this.modal.isVisible())) {
+      await this.openModalBtn.scrollIntoViewIfNeeded();
+      await this.openModalBtn.click();
+    }
+    await expect(this.modal).toBeVisible();
   }
 
   async addCustomNodeViaLibrary() {
+    await this.openNodesPanel();
     await expect(this.addCustomNodeBtn).toBeVisible();
     await this.addCustomNodeBtn.click();
   }
 
   async addCustomNodeViaModal() {
-    await this.openModal();
-    await expect(this.modalAddCustomNodeBtn).toBeVisible();
-    await this.modalAddCustomNodeBtn.click();
+    await this.addCustomNodeViaLibrary();
   }
 
   collectPageErrors() {
@@ -130,19 +139,8 @@ export class NodeGraphPage {
     return this.nodeById(nodeId);
   }
 
-  async dropFromSidebarToCanvas(sourceLocator, targetPosition = { x: 450, y: 250 }) {
-    await sourceLocator.hover();
-    await this.page.mouse.down();
-
-    const canvasBox = await this.canvas.boundingBox();
-    if (!canvasBox) throw new Error('Graph canvas panel was not found in the DOM');
-
-    await this.page.mouse.move(
-      canvasBox.x + targetPosition.x,
-      canvasBox.y + targetPosition.y,
-      { steps: 5 }
-    );
-    await this.page.mouse.up();
+  async dropFromSidebarToCanvas(sourceLocator, targetPosition = { x: 450, y: 180 }) {
+    await sourceLocator.dragTo(this.canvas, { targetPosition });
   }
 
   async selectNodeById(nodeId) {
@@ -257,17 +255,18 @@ export class NodeGraphPage {
   }
 
   async openModal() {
-    await this.openModalBtn.scrollIntoViewIfNeeded();
-    await this.openModalBtn.click();
-    await expect(this.modal).toBeVisible();
+    await this.openNodesPanel();
   }
 
   async closeModal() {
-    await this.modalCloseBtn.click();
+    if (await this.modal.isVisible()) {
+      await this.openModalBtn.click();
+    }
     await expect(this.modal).toBeHidden();
   }
 
   async searchInModal(query) {
+    await this.openNodesPanel();
     await this.modalSearchInput.fill(query);
     await expect(this.modalSearchInput).toHaveValue(query);
   }
@@ -282,21 +281,16 @@ export class NodeGraphPage {
   }
 
   async ensureCategoryList() {
+    await this.openNodesPanel();
     if ((await this.modalSearchInput.inputValue()) !== '') {
       await this.clearModalSearch();
     }
-    const anyCard = this.modalCategoryCards.first();
-    await expect(this.modalBackBtn.or(anyCard)).toBeVisible();
-
-    if ((await this.modalBackBtn.count()) > 0) {
-      await this.modalBackBtn.click();
-    }
-    await expect(anyCard).toBeVisible();
+    await expect(this.modalCategoryCards.first()).toBeVisible();
   }
 
   modalCategoryCardByLabel(categoryLabel) {
     return this.modal.locator(
-      `[data-testid="node-library-modal-category-card"][data-category-label="${categoryLabel}" i]`
+      `[data-testid="node-library-panel-category-btn"][data-category-label="${categoryLabel}" i]`
     );
   }
 
@@ -305,7 +299,6 @@ export class NodeGraphPage {
     const card = this.modalCategoryCardByLabel(categoryLabel);
     await expect(card).toBeVisible();
     await card.click();
-    await expect(this.modalBackBtn).toBeVisible();
   }
 
   modalItemByType(nodeType) {
@@ -324,12 +317,11 @@ export class NodeGraphPage {
 
   modalRecentItemByType(nodeType) {
     return this.modal
-      .locator(`[data-testid="node-library-modal-recent-item"][data-node-type="${nodeType}"]`)
+      .locator(`[data-testid="node-library-item"][data-node-type="${nodeType}"]`)
       .first();
   }
 
   async addFirstFromModalCategory(categoryLabel) {
-    await this.openModal();
     await this.openCategory(categoryLabel);
 
     const item = this.modalItems.first();
@@ -337,45 +329,32 @@ export class NodeGraphPage {
     const type = await item.getAttribute('data-node-type');
 
     await item.dblclick();
-    await expect(this.modal).toBeHidden();
     return type;
   }
 
   async searchInSidebar(query) {
+    await this.openNodesPanel();
     await this.sidebarSearchInput.fill(query);
     await expect(this.sidebarSearchInput).toHaveValue(query);
   }
 
   async clearSidebarSearch() {
-    if ((await this.sidebarSearchClearBtn.count()) > 0) {
-      await this.sidebarSearchClearBtn.click();
-    } else {
-      await this.sidebarSearchInput.fill('');
-    }
-    await expect(this.sidebarSearchInput).toHaveValue('');
+    await this.clearModalSearch();
   }
 
   sidebarSearchItemByType(nodeType) {
-    return this.sidebarSearchResults
-      .locator(`[data-testid="node-library-sidebar-search-item"][data-node-type="${nodeType}"]`)
+    return this.modal
+      .locator(`[data-testid="node-library-item"][data-node-type="${nodeType}"]`)
       .first();
   }
 
   sidebarRecentItemByType(nodeType) {
-    return this.page
-      .locator(`[data-testid="node-library-sidebar-recent-item"][data-node-type="${nodeType}"]`)
-      .first();
-  }
-
-  sidebarSearchItemsInGroup(groupLabel) {
-    return this.sidebarSearchItems.filter({
-      has: this.page.getByText(groupLabel, { exact: true }),
-    });
+    return this.modalRecentItemByType(nodeType);
   }
 
   async addFromSidebarGroup(groupLabel, index = 0) {
-    await this.searchInSidebar(groupLabel);
-    const item = this.sidebarSearchItemsInGroup(groupLabel).nth(index);
+    await this.openCategory(groupLabel);
+    const item = this.modalItems.nth(index);
     await expect(item).toBeVisible();
 
     const type = await item.getAttribute('data-node-type');
@@ -384,9 +363,8 @@ export class NodeGraphPage {
   }
 
   async sidebarGroupTypes(groupLabel) {
-    await this.searchInSidebar(groupLabel);
-    const items = this.sidebarSearchItemsInGroup(groupLabel);
-    await expect(items.first()).toBeVisible();
-    return items.evaluateAll((els) => els.map((el) => el.dataset.nodeType));
+    await this.openCategory(groupLabel);
+    await expect(this.modalItems.first()).toBeVisible();
+    return this.modalItems.evaluateAll((els) => els.map((el) => el.dataset.nodeType));
   }
 }

@@ -61,7 +61,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const victimNode = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await victimNode.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'Victim_Entity_ID' });
@@ -103,7 +103,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const sourceEntity = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await sourceEntity.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'Clone_Template_ID' });
@@ -145,7 +145,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const worldEntity = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await worldEntity.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'WorldEntity_Transform' });
@@ -188,7 +188,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const worldEntity = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await worldEntity.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'TargetEntity_SetTransform' });
@@ -243,7 +243,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
       entityName: 'LayerModifierEntity',
       scriptName: 'Script_SetLayer_ZIndex',
       variables: [
-        { name: 'targetLayer', type: 'string', value: 'World_Layer' },
+        { name: 'targetLayer', type: 'string', value: 'worldLayer' },
         { name: 'newZIndex', type: 'number', value: 7 },
       ],
       nodes: [
@@ -287,7 +287,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const physEntity = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await physEntity.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'FrozenEntity' });
@@ -346,7 +346,7 @@ test.describe('Blueprint Pyramid Low-Level: Atomic & Primitive Nodes E2E Testing
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const testerEntity = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await testerEntity.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'Solid_Tester_ID' });

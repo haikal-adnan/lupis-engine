@@ -22,7 +22,7 @@ test.use({
 
 test.describe('@contract PopupHelper.selectContextMenu', () => {
   test('single-level menu: item is selected, menu closes, next prompt can be submitted', async ({ popup, hierarchy }) => {
-    const layer = hierarchy.nodeByName('World Layer');
+    const layer = hierarchy.nodeByName('worldLayer');
     await expect(layer).toBeVisible();
     const nodeId = await layer.getAttribute('data-node-id');
 
@@ -34,7 +34,7 @@ test.describe('@contract PopupHelper.selectContextMenu', () => {
   });
 
   test('nested menu: submenu opens, leaf item is selected, all levels close', async ({ popup, hierarchy }) => {
-    const layer = hierarchy.nodeByName('World Layer');
+    const layer = hierarchy.nodeByName('worldLayer');
 
     // addEntity locks the new node by data-node-id; the menu postcondition is checked afterwards
     const created = await hierarchy.addEntity(popup, layer, ['Add Entity', 'Empty Entity']);
@@ -43,7 +43,7 @@ test.describe('@contract PopupHelper.selectContextMenu', () => {
   });
 
   test('two consecutive calls on the same node do not interfere with each other', async ({ popup, hierarchy }) => {
-    const layer = hierarchy.nodeByName('World Layer');
+    const layer = hierarchy.nodeByName('worldLayer');
 
     const first = await hierarchy.addEntity(popup, layer, ['Add Entity', 'Empty Entity']);
     const second = await hierarchy.addEntity(popup, layer, ['Add Entity', 'Sprite']);
@@ -55,7 +55,7 @@ test.describe('@contract PopupHelper.selectContextMenu', () => {
   });
 
   test('empty path opens the menu and leaves it open', async ({ popup, hierarchy }) => {
-    const layer = hierarchy.nodeByName('World Layer');
+    const layer = hierarchy.nodeByName('worldLayer');
 
     await popup.selectContextMenu(layer, []);
 
@@ -66,12 +66,12 @@ test.describe('@contract PopupHelper.selectContextMenu', () => {
 
 test.describe('@contract PopupHelper prompt & confirm', () => {
   test('fillPromptAndCancel closes the dialog without side effects', async ({ popup, hierarchy }) => {
-    const layer = hierarchy.nodeByName('World Layer');
+    const layer = hierarchy.nodeByName('worldLayer');
 
     await popup.selectContextMenu(layer, 'Rename Layer');
     await popup.fillPromptAndCancel('Rename Layer');
 
-    await expect(hierarchy.nodeByName('World Layer')).toBeVisible();
+    await expect(hierarchy.nodeByName('worldLayer')).toBeVisible();
   });
 
   test('confirmAction: cancel keeps the state, confirm applies the action', async ({ popup, hierarchy, controls }) => {
@@ -102,7 +102,7 @@ test.describe('@contract BaseControlHelper.clickSelectAction', () => {
     // which makes this the most representative scenario for the old bug above.
     await expect(hierarchy.sceneSelect).toBeVisible();
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     await expect(worldLayer).toBeVisible();
 
     // 'Nonexistent Trigger Label' intentionally matches nothing inside the worldLayer

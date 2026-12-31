@@ -18,7 +18,7 @@ export class VariablePage {
     this.localScopeBtn = page.getByTestId('variable-modal-scope-local-btn');
     this.searchInput = page.getByTestId('variable-modal-search-input').locator('input');
     this.addBtn = page.getByTestId('variable-modal-add-btn');
-    this.closeBtn = page.getByTestId('variable-modal-close-btn');
+    this.closeBtn = page.getByRole('tab', { name: /^Variables/ }).getByTestId('close-tab-button');
 
     this.rawEditorBtn = page.getByTestId('variable-modal-raw-editor-btn');
     this.rawJsonTextarea = page.getByTestId('variable-modal-raw-json-textarea');

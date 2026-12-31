@@ -34,8 +34,8 @@ describe('Scene Actions Integration', () => {
     const mockProject = await createMockEmptyProject({ projectName })
     
     projectStore.project = {
-      scenes: [],
-      ...mockProject
+      ...mockProject,
+      scenes: []
     }
 
     return projectStore

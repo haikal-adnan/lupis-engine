@@ -275,7 +275,7 @@ describe('Script Store Integration Test', () => {
 
       scriptStore.addNodeToActive({
         id: 'static-node',
-        type: 'custom_static',
+        type: 'static_node',
         dynamicMode: 'none',
         inputs: [],
         outputs: []

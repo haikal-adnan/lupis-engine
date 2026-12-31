@@ -32,7 +32,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     });
 
     test('[Bad Path] prevents deleting the sole remaining layer in section', async ({ hierarchy, popup }) => {
-      const soleWorldLayer = hierarchy.nodeByName('World Layer');
+      const soleWorldLayer = hierarchy.nodeByName('worldLayer');
       await expect(soleWorldLayer).toBeVisible();
 
       // Ambil snapshot awal hierarchy
@@ -52,7 +52,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
   // =========================================================================
   test.describe('2. Indexing, Reparenting, Z-Index & Hierarchy Rules', () => {
     test('handles entity-to-entity reparenting and child extraction back to root layer level via drag and drop', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
 
       // Target parent
       const targetParent = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Shape']);
@@ -76,7 +76,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     });
 
     test('[Bad Path] prevents moving an entity into its own descendant child', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const parentNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
       const childNode = await hierarchy.addEntity(popup, parentNode, ['Add Child', 'Sprite']);
 
@@ -87,7 +87,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     });
 
     test('[Bad Path] prevents moving World entity into UI Layer section', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const worldEntity = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
 
       await hierarchy.addLayerToSection(popup, 'User Interface', 'UI Canvas Layer');
@@ -105,7 +105,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
   // =========================================================================
   test.describe('3. Selection Dynamics & Keyboard Shortcuts', () => {
     test('selects parent entity along with all descendant children using Ctrl/Cmd click', async ({ page, hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const parentNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
       const childNode = await hierarchy.addEntity(popup, parentNode, ['Add Child', 'Sprite']);
 
@@ -119,7 +119,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     });
 
     test('executes copy, cut, paste, duplicate, and delete via global Keyboard Shortcuts', async ({ page, hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const textNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Text']);
       await textNode.click();
 
@@ -164,7 +164,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     ];
 
     test('creates World and UI Entity types via Context Menu', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       for (const item of worldEntityTypes) {
         const created = await hierarchy.addEntity(popup, worldLayer, item.path);
         await expect(hierarchy.section('World').getByTestId('hierarchy-node').and(created)).toBeVisible();
@@ -179,7 +179,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     });
 
     test('tests duplicate, copy, cut, paste, rename, change z-index, and delete operations via Context Menu', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
 
       // 1. Add a Sprite
       const spriteNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);
@@ -218,7 +218,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
     });
 
     test('creates Prefab and restricts "Use as Prefab" menu on prefab descendants', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const parentNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
       const childNode = await hierarchy.addEntity(popup, parentNode, ['Add Child', 'Sprite']);
 
@@ -243,7 +243,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
   // =========================================================================
   test.describe('5. Visibility & Lock Controls', () => {
     test('toggles lock and visibility status on layers and entities reactively', async ({ hierarchy, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       await worldLayer.hover();
 
       // Toggle Layer Lock
@@ -337,7 +337,7 @@ test.describe('Hierarchy & Scene Comprehensive E2E Management', () => {
   // =========================================================================
   test.describe('8. Hierarchy Search Engine & Empty States', () => {
     test('filters hierarchy tree reactively by Name/ScriptID and shows empty state placeholder when no matches exist', async ({ page, hierarchy, controls, popup }) => {
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const spriteNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);
 
       // Open expandable search bar and search for a name that does not exist

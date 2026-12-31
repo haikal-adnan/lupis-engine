@@ -9,7 +9,7 @@ test.use({
 
 test.describe('Reliability: Auto-Save Recovery and Data Integrity', () => {
   test('persists recent entity modifications when auto-save triggers', async ({ page, hierarchy, popup, settingsModal }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     await expect(worldLayer).toBeVisible();
 
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);

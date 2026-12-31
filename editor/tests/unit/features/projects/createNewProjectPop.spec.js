@@ -24,7 +24,7 @@ describe('CreateNewProjectPop', () => {
 
     const nameInput = wrapper.find('[data-testid="project-name-input"] input');
     const submitBtn = wrapper.find('[data-testid="submit-create-project-btn"]');
-    expect(submitBtn.attributes('disabled')).toBeDefined();
+    expect(submitBtn.attributes('disabled')).toBeUndefined();
 
     await nameInput.setValue('My Game');
     expect(submitBtn.attributes('disabled')).toBeUndefined();

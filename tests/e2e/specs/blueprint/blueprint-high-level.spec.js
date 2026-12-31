@@ -92,7 +92,7 @@ test.describe('Blueprint Pyramid High-Level: UI Widgets & Universal Gameplay Nod
         { source: 'varMap', sourceHandle: 'value', target: 'saveNode', targetHandle: 'map' },
         { source: 'varKey', sourceHandle: 'value', target: 'saveNode', targetHandle: 'key' },
         { source: 'varVal', sourceHandle: 'value', target: 'saveNode', targetHandle: 'value' },
-        { source: 'saveNode', sourceHandle: 'result', target: 'loadNode', targetHandle: 'map' },
+        { source: 'saveNode', sourceHandle: 'mapOut', target: 'loadNode', targetHandle: 'map' },
         { source: 'varKey', sourceHandle: 'value', target: 'loadNode', targetHandle: 'key' },
         { source: 'saveNode', sourceHandle: 'execOut', target: 'notif', targetHandle: 'execIn' },
         { source: 'loadNode', sourceHandle: 'value', target: 'notif', targetHandle: 'message' },
@@ -107,7 +107,7 @@ test.describe('Blueprint Pyramid High-Level: UI Widgets & Universal Gameplay Nod
     inspectorCrud,
     hierarchy,
   }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const targetEntity = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await targetEntity.click();
     await inspectorCrud.configureObjectMetaData({ scriptId: 'NearbyTarget', tag: 'enemy' });

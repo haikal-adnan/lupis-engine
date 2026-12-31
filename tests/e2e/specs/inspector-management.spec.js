@@ -85,7 +85,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
     const sceneBgColorPicker = page.getByTestId('scene-bg-color-picker');
     await expect(sceneBgColorPicker).toBeVisible();
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     await expect(worldLayer).toBeVisible();
     await worldLayer.click();
 
@@ -106,7 +106,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
   // 2. OBJECT & TRANSFORM SYNC
   // =========================================================================
   test('modifies Object & Transform properties and captures engine sync payload via bus', async ({ page, hierarchy, popup, inspector }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -137,7 +137,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
   // MULTI-TAG ENTITY MANAGEMENT
   // =========================================================================
   test('assigns multiple tags to entity, renders tag chips, and removes tag via inspector', async ({ page, hierarchy, popup, inspector }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -166,7 +166,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
   // 3. UI TRANSFORM
   // =========================================================================
   test('modifies UI Transform properties on a UI entity', async ({ hierarchy, popup, inspector }) => {
-    const uiLayer = hierarchy.nodeByName('UI Layer');
+    const uiLayer = hierarchy.nodeByName('uiLayer');
     await expect(uiLayer).toBeVisible();
     await uiLayer.click();
 
@@ -190,7 +190,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
   // 4. COLLIDER & PHYSICS COMPONENT INSPECTION
   // =========================================================================
   test('configures collider and physics simulation properties on an entity', async ({ hierarchy, popup, inspector }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -220,7 +220,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
   test('attaches components, creates prefab via context menu, and verifies override status and actions menu', async ({ page, hierarchy, popup, inspector, inspectorCrud }) => {
     const prefabName = 'EnemyMasterPrefab';
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -276,7 +276,7 @@ test.describe('Property Inspector: Basic Components & Prefab E2E', () => {
   // 9. [Bad Path] DUPLICATE SCRIPT ID REJECTION
   // =========================================================================
   test('[Bad Path] rejects assigning duplicate Script ID and triggers warning alert', async ({ popup, hierarchy, inspector }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const firstEntity = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(firstEntity).toBeVisible();
     await firstEntity.click();
@@ -303,7 +303,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
   test('tests all properties and interactive features in Audio Editor component', async ({ page, hierarchy, popup, inspector, assetCrud }) => {
     const audioFileName = 'sample_audio.ogg';
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -360,7 +360,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
     const entityName = 'PlayerCharacter';
     const scriptName = 'PlayerControllerScript';
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -392,7 +392,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
   test('tests all properties, rect controls, SDF, filter modes, and conflicts in Sprite Renderer', async ({ page, hierarchy, popup, inspector, assetCrud }) => {
     const textureFileName = 'sample_image.png';
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
     await expect(entityNode).toBeVisible();
     await entityNode.click();
@@ -439,7 +439,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
 
     const fontFileName = 'sample_font.ttf';
 
-    const uiLayer = hierarchy.nodeByName('UI Layer');
+    const uiLayer = hierarchy.nodeByName('uiLayer');
     const uiEntityNode = await hierarchy.addEntity(popup, uiLayer, ['Add UI Element', 'Empty UI']);
     await expect(uiEntityNode).toBeVisible();
     await uiEntityNode.click();
@@ -491,7 +491,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
   // 10. SHAPE & TILEMAP RENDERER COMPONENTS & TAB NAVIGATION
   // =========================================================================
   test('tests specialized renderers (Shape & Tilemap) and opens respective workspace tabs', async ({ page, hierarchy, popup, inspector, assetCrud }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
 
     // 1. Shape Renderer
     const shapeEntityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Shape']);
@@ -513,7 +513,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
     await expect(page.getByTestId('right-panel-title')).toHaveText('Custom Shape Inspector');
 
     // Switch back to Main Scene tab so the hierarchy and inspector are active
-    await page.getByRole('tab', { name: /Main[ _]Scene/ }).click();
+    await page.getByRole('tab', { name: /mainScene|Main[ _]Scene/ }).click();
     await expect(worldLayer).toBeVisible();
 
     // 2. Tilemap Renderer
@@ -537,7 +537,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
 
     await inspector.openTilemapEditor();
     await expect(activeWorkspaceTab(page, tilemapId)).toBeVisible();
-    await expect(page.getByTestId('right-panel-title')).toHaveText('Tile Palette');
+    await expect(page.getByTestId('bottom-tab-palette')).toBeVisible();
   });
 
   // =========================================================================
@@ -546,7 +546,7 @@ test.describe('Property Inspector: Assets, Scripts & Tab Navigation Components E
   test('attaches sample image, tests animator toggles, overlay status, and open animator tab', async ({ page, hierarchy, popup, inspector, assetCrud }) => {
     const sampleImageName = 'sample_image.png';
 
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const spriteEntityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);
     await expect(spriteEntityNode).toBeVisible();
     await spriteEntityNode.click();

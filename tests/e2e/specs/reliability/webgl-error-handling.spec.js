@@ -9,7 +9,7 @@ test.use({
 
 test.describe('Reliability: WebGL Context Resilience and Error Handling', () => {
   test('handles WebGL context loss and restoration without crashing editor interface', async ({ page, hierarchy }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     await expect(worldLayer).toBeVisible();
 
     const handledContextLoss = await page.evaluate(async () => {

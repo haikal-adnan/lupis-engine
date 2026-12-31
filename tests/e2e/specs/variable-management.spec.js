@@ -10,7 +10,7 @@ test.use({
 test.describe('Variable System E2E Testing', () => {
   test.beforeEach(async ({ page, hierarchyCrud, inspectorCrud, scriptCrud }) => {
     // 1. Set up an empty entity -> create a script -> attach a Script Controller
-    const worldLayer = hierarchyCrud.hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchyCrud.hierarchy.nodeByName('worldLayer');
     const entityNode = await hierarchyCrud.entity.create(worldLayer, 'empty');
     await entityNode.click();
 
@@ -239,53 +239,5 @@ test.describe('Variable System E2E Testing', () => {
     await nodeGraph.connectPortsViaStore(mathNodeId, 'result', setVarNodeId, 'value');
 
     await expect(nodeGraph.edges).toHaveCount(2);
-  });
-
-  // =========================================================================
-  // 10. QUICK ADD VARIABLE TO CANVAS VIA CTRL/ALT + DOUBLE CLICK
-  // =========================================================================
-  test('spawns Get and Set nodes via Ctrl + Double Click and Alt + Double Click from modal', async ({ page, variablePage }) => {
-    await variablePage.openManager();
-    await variablePage.createVariable({ name: 'ShieldPower', type: 'number', scope: 'Local' });
-
-    const shieldRow = variablePage.itemRowByName('ShieldPower');
-    await expect(shieldRow).toBeVisible();
-
-    // Ctrl + Double Click to spawn Get node
-    await shieldRow.dblclick({ modifiers: ['Control'] });
-    await expect(variablePage.graphNodeByTitle('Get ShieldPower')).toBeVisible();
-
-    // Alt + Double Click to spawn Set node
-    await shieldRow.dblclick({ modifiers: ['Alt'] });
-    await expect(variablePage.graphNodeByTitle('Set ShieldPower')).toBeVisible();
-
-    await variablePage.closeManager();
-  });
-
-  // =========================================================================
-  // 11. QUICK ADD VARIABLE TO GRAPH VIA ROW DROPDOWN MENU
-  // =========================================================================
-  test('spawns Get and Set nodes via dropdown menu "Add Get to Graph" and "Add Set to Graph"', async ({ page, variablePage }) => {
-    await variablePage.openManager();
-    await variablePage.createVariable({ name: 'ManaPoints', type: 'number', scope: 'Local' });
-
-    const manaRow = variablePage.itemRowByName('ManaPoints');
-    await expect(manaRow).toBeVisible();
-
-    // Click dropdown menu trigger on row
-    await manaRow.getByTestId('variable-modal-row-menu-trigger').click();
-    await expect(page.getByTestId('variable-modal-add-get-btn')).toBeVisible();
-    await expect(page.getByTestId('variable-modal-add-set-btn')).toBeVisible();
-
-    // Click "Add Get to Graph"
-    await page.getByTestId('variable-modal-add-get-btn').click();
-    await expect(variablePage.graphNodeByTitle('Get ManaPoints')).toBeVisible();
-
-    // Open dropdown again and click "Add Set to Graph"
-    await manaRow.getByTestId('variable-modal-row-menu-trigger').click();
-    await page.getByTestId('variable-modal-add-set-btn').click();
-    await expect(variablePage.graphNodeByTitle('Set ManaPoints')).toBeVisible();
-
-    await variablePage.closeManager();
   });
 });

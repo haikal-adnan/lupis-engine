@@ -190,14 +190,12 @@ test.describe('Custom Node & Code Panel E2E Testing Suite', () => {
     // 3. Save as Blueprint to Project Library
     await nodeInspector.saveAsBlueprint('Custom Health Bar Preset');
 
-    // 4. Verify the blueprint appears in the Node Library modal under Custom category
+    // 4. Verify the blueprint appears in the Nodes bottom panel under Custom category
     await nodeLibrary.openModal();
     await expect(nodeLibrary.modal).toBeVisible();
 
     await nodeLibrary.openCategory('Custom');
     const customItem = nodeLibrary.modal.locator('[data-node-type]').filter({ hasText: 'Custom Health Bar Preset' });
     await expect(customItem).toBeVisible();
-
-    await nodeLibrary.closeModal();
   });
 });

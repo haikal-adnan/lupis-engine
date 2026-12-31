@@ -52,6 +52,7 @@ describe('Phase 2 Runtime & Template Fixes', () => {
       _topologyCache: new WeakMap(),
       _transformPoint: ShapeRenderer.prototype._transformPoint,
       _fillConvexPolygon: (verts) => pushed.push(verts),
+      _pushSDFQuad: (cx, cy, hx, hy) => pushed.push([{ x: cx - hx, y: cy - hy }, { x: cx + hx, y: cy - hy }, { x: cx + hx, y: cy + hy }, { x: cx - hx, y: cy + hy }]),
       _strokePolyline: () => {},
       _pushSDFEllipse: () => {}
     };

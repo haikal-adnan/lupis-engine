@@ -156,7 +156,7 @@ test.describe('Script Panel E2E Management', () => {
       await popup.fillPromptAndSubmit('Create New Component', 'BossSpecialAttack', 'Create');
       await popup.expectPopAlert('Script Created');
 
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
       await entityNode.click();
       await inspector.setEntityName('EnemyBoss');
@@ -222,7 +222,7 @@ test.describe('Script Panel E2E Management', () => {
       await popup.fillPromptAndSubmit('Create New Component', 'OldHeroScript', 'Create');
       await popup.expectPopAlert('Script Created');
 
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
       const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);
       await entityNode.click();
       await inspector.setEntityName('HeroCharacter');
@@ -263,7 +263,7 @@ test.describe('Script Panel E2E Management', () => {
       await popup.expectPopAlert('Script Created');
 
       const scriptItem = scripts.itemByName(sharedScriptName);
-      const worldLayer = hierarchy.nodeByName('World Layer');
+      const worldLayer = hierarchy.nodeByName('worldLayer');
 
       // 1. Sprite Entity
       const spriteRaw = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Sprite']);

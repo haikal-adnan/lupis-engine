@@ -9,7 +9,7 @@ test.use({
 
 test.describe('Security: XSS Sanitization in UI and Inspector', () => {
   test('renders malicious script tag in entity name as plain text without executing', async ({ page, hierarchy, popup }) => {
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     await expect(worldLayer).toBeVisible();
 
     const entityNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Empty Entity']);

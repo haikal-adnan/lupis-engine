@@ -86,7 +86,7 @@ test.describe('v0.2.0 Core Features E2E', () => {
     settingsModal,
   }) => {
     // 1. Lock to Transform Shape disables Open Shape Editor
-    const worldLayer = hierarchy.nodeByName('World Layer');
+    const worldLayer = hierarchy.nodeByName('worldLayer');
     const shapeNode = await hierarchy.addEntity(popup, worldLayer, ['Add Entity', 'Shape']);
     await shapeNode.click();
     const lockToggle = page.getByTestId('shape-renderer-lock-to-transform');
@@ -107,14 +107,16 @@ test.describe('v0.2.0 Core Features E2E', () => {
     await expect(page.getByTestId('variable-modal-persist-badge')).toBeVisible();
     await variablePage.closeManager();
 
-    // 3. Settings > Resources tab shows Editor, Preview, and Runtime profiles
+    // 3. Settings > Resources tab shows Editor and Preview; Publish & Export shows Runtime profile
     await settingsModal.openFromMenu();
     await settingsModal.switchTab('resources');
     await expect(page.getByTestId('resources-section-editor')).toBeVisible();
     await expect(page.getByTestId('resources-section-preview')).toBeVisible();
-    await expect(page.getByTestId('resources-section-runtime')).toBeVisible();
     const editorSection = page.getByTestId('resources-section-editor');
     await controls.selectOption('resource-editor-preset', 'Low Quality', editorSection);
     await expect(page.getByTestId('resource-editor-preset')).toContainText('Low Quality');
+
+    await settingsModal.switchTab('publish');
+    await expect(page.getByTestId('resources-section-runtime')).toBeVisible();
   });
 });

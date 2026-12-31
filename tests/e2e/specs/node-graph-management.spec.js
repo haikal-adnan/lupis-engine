@@ -23,32 +23,21 @@ test.describe('Node Library & Graph Editor Unified E2E Testing', () => {
   // =========================================================================
   // 1. DRAG AND DROP FROM THE NODE LIBRARY
   // =========================================================================
-  test('drags a node from the sidebar search results onto the graph canvas', async ({ nodeLibrary, nodeGraph }) => {
+  test('drags a node from the nodes panel search results onto the graph canvas', async ({ nodeLibrary, nodeGraph }) => {
     await nodeLibrary.searchInSidebar('get transform');
     const searchItem = nodeLibrary.sidebarSearchItemByType('getTransform');
     await expect(searchItem).toBeVisible();
     await expect(nodeGraph.nodesByType('getTransform')).toHaveCount(0);
 
-    await nodeGraph.dropFromSidebarToCanvas(searchItem, { x: 450, y: 250 });
+    await nodeGraph.dropFromSidebarToCanvas(searchItem, { x: 450, y: 180 });
 
     await expect(nodeGraph.nodesByType('getTransform')).toHaveCount(1);
   });
 
   // =========================================================================
-  // 2. SISTEM SEARCH (MODAL DAN SIDEBAR PANEL)
+  // 2. SISTEM SEARCH (NODES BOTTOM PANEL)
   // =========================================================================
-  test('filters nodes reactively in the library modal and the sidebar panel', async ({ nodeLibrary }) => {
-    await nodeLibrary.searchInSidebar('Input & Controls');
-    await expect(nodeLibrary.sidebarSearchItems).not.toHaveCount(0);
-
-    await nodeLibrary.searchInSidebar('zzz-node-not-found');
-    await expect(nodeLibrary.sidebarNoResults).toBeVisible();
-    await expect(nodeLibrary.sidebarSearchItems).toHaveCount(0);
-
-    await nodeLibrary.clearSidebarSearch();
-    await expect(nodeLibrary.sidebarNoResults).toHaveCount(0);
-
-    await nodeLibrary.openModal();
+  test('filters nodes reactively in the nodes panel', async ({ nodeLibrary }) => {
     await nodeLibrary.openCategory('Math & Random');
     const label = await nodeLibrary.firstModalItemLabel();
 
@@ -57,36 +46,32 @@ test.describe('Node Library & Graph Editor Unified E2E Testing', () => {
 
     await nodeLibrary.searchInModal('zzz-node-not-found');
     await expect(nodeLibrary.modalNoResults).toBeVisible();
+    await expect(nodeLibrary.modalItems).toHaveCount(0);
 
     await nodeLibrary.clearModalSearch();
     await expect(nodeLibrary.modalNoResults).toHaveCount(0);
-    await nodeLibrary.closeModal();
   });
 
   // =========================================================================
-  // 3. SISTEM RECENT (MODAL DAN SIDEBAR PANEL)
+  // 3. SISTEM RECENT (NODES BOTTOM PANEL)
   // =========================================================================
   test('records recently added nodes and lists them in Recent', async ({ nodeLibrary, nodeGraph }) => {
     const type = await nodeLibrary.addFromSidebarGroup('Scene & Lifecycle');
     await expect(nodeGraph.nodesByType(type)).toHaveCount(1);
 
-    await nodeLibrary.clearSidebarSearch();
-    await expect(nodeLibrary.sidebarRecentItemByType(type)).toBeVisible();
-
-    await nodeLibrary.openModal();
+    await nodeLibrary.recentCategoryBtn.click();
     await expect(nodeLibrary.modalRecentItemByType(type)).toBeVisible();
-    await nodeLibrary.closeModal();
   });
 
   // =========================================================================
   // 4. DOUBLE-CLICK TO ADD A NODE
   // =========================================================================
-  test('adds a node to the graph canvas on double-click from both the modal and the sidebar', async ({ nodeLibrary, nodeGraph }) => {
-    const modalType = await nodeLibrary.addFirstFromModalCategory('Math & Random');
-    await expect(nodeGraph.nodesByType(modalType)).toHaveCount(1);
+  test('adds a node to the graph canvas on double-click from the nodes panel', async ({ nodeLibrary, nodeGraph }) => {
+    const mathType = await nodeLibrary.addFirstFromModalCategory('Math & Random');
+    await expect(nodeGraph.nodesByType(mathType)).toHaveCount(1);
 
-    const sidebarType = await nodeLibrary.addFromSidebarGroup('Input & Controls');
-    await expect(nodeGraph.nodesByType(sidebarType)).toHaveCount(1);
+    const inputType = await nodeLibrary.addFromSidebarGroup('Input & Controls');
+    await expect(nodeGraph.nodesByType(inputType)).toHaveCount(1);
   });
 
   // =========================================================================
@@ -100,16 +85,18 @@ test.describe('Node Library & Graph Editor Unified E2E Testing', () => {
     let expectedTotal = 0;
 
     for (const category of REPRESENTATIVE_CATEGORIES) {
-      await nodeLibrary.addFirstFromModalCategory(category);
-      expectedTotal += 1;
-
       const types = await nodeLibrary.sidebarGroupTypes(category);
       for (const type of types) {
         await nodeLibrary.sidebarSearchItemByType(type).dblclick();
         expectedTotal += 1;
       }
 
-      await expect(nodeGraph.nodes, `Node count after category "${category}"`).toHaveCount(expectedTotal);
+      await expect
+        .poll(
+          () => nodeGraph._evaluateStore((s) => s.activeScript?.nodes?.length ?? 0),
+          `Node count after category "${category}"`
+        )
+        .toBe(expectedTotal);
     }
 
     expect(pageErrors).toEqual([]);

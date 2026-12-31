@@ -20,7 +20,7 @@ export class NodeGraphCrudObject {
     let entityNode = this.hierarchy.nodeByName(entityName);
 
     if ((await entityNode.count()) === 0) {
-      const worldLayer = this.hierarchy.nodeByName('World Layer');
+      const worldLayer = this.hierarchy.nodeByName('worldLayer');
       entityNode = await this.hierarchyCrud.entity.create(worldLayer, 'empty');
       await entityNode.click();
       await this.inspector.setEntityName(entityName);
