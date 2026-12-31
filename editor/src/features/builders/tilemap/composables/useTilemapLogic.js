@@ -7,7 +7,11 @@ import { engineBridge } from '@engines/engines.js';
 import { useTilemapNavigation } from '@builders/builders.js';
 import { useTilemapHistory } from '@historys/historys.js';
 
-export function useTilemapLogic() {
+const isPaletteHovering = ref(false);
+const isPaletteSpacePressed = ref(false);
+let isCtrlPressedForMarquee = false;
+
+export function useTilemapLogic({ bindGlobalListeners = false } = {}) {
   const sceneStore = useSceneStore();
   const { updateComponentProp } = useEntityActions();
   const assetStore = useAssetStore();
@@ -109,12 +113,25 @@ export function useTilemapLogic() {
 
   const activePaletteMode = ref('select');
   const showPaletteGrid = ref(true);
-  const isSpacePressed = ref(false);
-  const isHovering = ref(false);
   const isSelecting = ref(false);
   const selectionStart = ref({ x: 0, y: 0 });
   const selectionEnd = ref({ x: 0, y: 0 });
   const hasSelection = ref(false);
+  const hasTileSelection = computed(() => Boolean(workspaceStore.tileSelection));
+
+  watch(
+    () => workspaceStore.tileSelection,
+    (rect) => {
+      if (rect && rect.w > 0 && rect.h > 0) {
+        selectionStart.value = { x: rect.x, y: rect.y };
+        selectionEnd.value = { x: rect.x + rect.w - 1, y: rect.y + rect.h - 1 };
+        hasSelection.value = true;
+      } else {
+        hasSelection.value = false;
+      }
+    },
+    { immediate: true }
+  );
 
   function togglePaletteGrid() {
     showPaletteGrid.value = !showPaletteGrid.value;
@@ -123,7 +140,7 @@ export function useTilemapLogic() {
   let resizeObserver = null;
   const lastSize = { w: 0, h: 0 };
 
-  const effectiveMode = computed(() => isSpacePressed.value ? 'pan' : activePaletteMode.value);
+  const effectiveMode = computed(() => isPaletteSpacePressed.value ? 'pan' : activePaletteMode.value);
 
   const cursorClass = computed(() => {
     if (navigation.isPanning.value) return 'cursor-grabbing';
@@ -202,10 +219,12 @@ export function useTilemapLogic() {
     };
   };
 
-  function applyTileDataMutation(newTileData) {
+  function applyTileDataMutation(newTileData, description = 'Update Tilemap') {
     if (!selectedEntity.value) return;
     const entityId = selectedEntity.value.id;
+    const oldData = selectedEntity.value.components?.Tilemap?.data || {};
 
+    tilemapHistory.recordTilemapDataChange(entityId, oldData, newTileData, description);
     updateComponentProp(entityId, 'Tilemap', 'data', newTileData);
   }
 
@@ -308,7 +327,6 @@ export function useTilemapLogic() {
   }
 
   const shortcutMap = {
-    ' ': 'hand',
     'v': 'select',
     'b': 'brush',
     'e': 'eraser',
@@ -317,44 +335,83 @@ export function useTilemapLogic() {
   };
 
   function handleKeydown(event) {
-    const tagName = event.target.tagName;
-    if (tagName === 'INPUT' || tagName === 'TEXTAREA' || event.target.isContentEditable) return;
+    const tagName = event.target?.tagName;
+    if (tagName === 'INPUT' || tagName === 'TEXTAREA' || event.target?.isContentEditable) return;
 
-    if (isHovering.value && event.code === 'Space') {
-      event.preventDefault();
-      isSpacePressed.value = true;
+    if (event.key === 'Control' || event.key === 'Meta') {
+      if (workspaceStore.activeTab?.type === 'tilemap' && !event.repeat) {
+        isCtrlPressedForMarquee = true;
+        if (!workspaceStore.tilemapContext.marqueeMode) {
+          workspaceStore.setMarqueeMode(true, { keepTool: true });
+        }
+      }
+      return;
     }
 
+    if (event.code === 'Space') {
+      if (isPaletteHovering.value) {
+        event.preventDefault();
+        isPaletteSpacePressed.value = true;
+      }
+      return;
+    }
+
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (workspaceStore.activeTab?.type !== 'tilemap') return;
 
     const key = event.key.toLowerCase();
     if (shortcutMap[key]) {
-      if (key === ' ') event.preventDefault();
       workspaceStore.setTool(shortcutMap[key]);
     }
   }
 
   function handleKeyup(event) {
-    if (event.code === 'Space') isSpacePressed.value = false;
+    if (event.code === 'Space') {
+      isPaletteSpacePressed.value = false;
+      return;
+    }
+
+    if (event.key === 'Control' || event.key === 'Meta') {
+      const wasTracked = isCtrlPressedForMarquee;
+      isCtrlPressedForMarquee = false;
+      if ((wasTracked || workspaceStore.activeTab?.type === 'tilemap') && workspaceStore.tilemapContext.marqueeMode) {
+        workspaceStore.setMarqueeMode(false);
+      }
+    }
+  }
+
+  function handleWindowBlur() {
+    if (isCtrlPressedForMarquee) {
+      isCtrlPressedForMarquee = false;
+      if (workspaceStore.tilemapContext.marqueeMode) {
+        workspaceStore.setMarqueeMode(false);
+      }
+    }
   }
 
   onMounted(() => {
-    window.addEventListener('keydown', handleKeydown, { passive: false });
-    window.addEventListener('keyup', handleKeyup);
+    if (bindGlobalListeners) {
+      window.addEventListener('keydown', handleKeydown, { passive: false });
+      window.addEventListener('keyup', handleKeyup);
+      window.addEventListener('blur', handleWindowBlur);
+      engineBridge.onToolPickup(handleToolPickupFromEngine);
+    }
 
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(handleResize);
       if (navigation.viewportRef.value) resizeObserver.observe(navigation.viewportRef.value);
     }
-
-    engineBridge.onToolPickup(handleToolPickupFromEngine);
   });
 
   onUnmounted(() => {
-    window.removeEventListener('keydown', handleKeydown);
-    window.removeEventListener('keyup', handleKeyup);
+    if (bindGlobalListeners) {
+      window.removeEventListener('keydown', handleKeydown);
+      window.removeEventListener('keyup', handleKeyup);
+      window.removeEventListener('blur', handleWindowBlur);
+      isCtrlPressedForMarquee = false;
+      engineBridge.onToolPickup(null);
+    }
     resizeObserver?.disconnect();
-    engineBridge.onToolPickup(null);
   });
 
   return {
@@ -386,13 +443,14 @@ export function useTilemapLogic() {
     effectiveMode,
     cursorClass,
     hasSelection,
+    hasTileSelection,
     isSelecting,
     selectionRect,
     selectionStyle,
     gridOverlayStyle,
     showPaletteGrid,
     togglePaletteGrid,
-    isHovering,
+    isHovering: isPaletteHovering,
     setPaletteMode,
     onPointerDown,
     onPointerMove,

@@ -17,7 +17,7 @@ import { bus } from "../Util/EventBus.js";
 
 export default class EditorLoader extends RuntimeLoader {
     async initializeGame(game, canvas, baseURL, mode = "editor", payload = {}) {
-        this._setupEditorState(game, payload.editorConfig);
+        this._setupEditorState(game, payload.workspaceConfig || payload.editorConfig);
 
         await super.initializeGame(game, canvas, baseURL, mode, payload);
     }
@@ -34,11 +34,13 @@ export default class EditorLoader extends RuntimeLoader {
         game.world._editors = {
             activeTool: config.activeTool || "select",
             activeTabId: config.activeTabId || "scene",
-            tabs: config.tabs || [],
+            tabs: Array.isArray(config.tabs) ? config.tabs : [],
+            tileSelection: config.tileSelection || null,
             tilemapContext: {
                 showOthers: config.tilemapContext?.showOthers ?? true,
                 opacity: config.tilemapContext?.opacity ?? 0.5,
-                showGrid: config.tilemapContext?.showGrid ?? true
+                showGrid: config.tilemapContext?.showGrid ?? true,
+                marqueeMode: Boolean(config.tilemapContext?.marqueeMode)
             },
         };
     }

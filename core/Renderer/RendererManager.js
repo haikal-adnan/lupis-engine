@@ -99,7 +99,7 @@ export default class RendererManager {
             const pWorld = this._updateWorldProjection(camera);
             
             const { activeTabId, tabs } = world._editors || {};
-            const activeTab = tabs?.find(t => t.id === activeTabId);
+            const activeTab = tabs?.find(t => String(t.id) === String(activeTabId));
             
             const isEditor = Config.ENGINE_MODE === "editor";
             const isUIMode = isEditor && activeTab?.type === 'ui';
@@ -223,7 +223,13 @@ export default class RendererManager {
             game.transform.active = true;
             game.selection.filter = (entity, layer) => !isUILayer(layer) && isLayerInteractable(layer);
         } else {
-            game.selection.filter = null;
+            if (game.selection) {
+                game.selection.active = false;
+                game.selection.filter = null;
+            }
+            if (game.transform) {
+                game.transform.active = false;
+            }
         }
     }
 

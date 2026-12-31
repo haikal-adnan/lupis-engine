@@ -7,6 +7,8 @@ export class TilemapSelection {
         this.isSelecting = false;
         this.isDragging = false;
         this.dragHasMoved = false;
+        this.isErasingMarquee = false;
+        this.selectStartedEmpty = false;
         this.lastGridPos = null;
     }
 
@@ -22,6 +24,8 @@ export class TilemapSelection {
         this.isSelecting = false;
         this.isDragging = false;
         this.dragHasMoved = false;
+        this.isErasingMarquee = false;
+        this.selectStartedEmpty = false;
         this.lastGridPos = null;
         if (editors) {
             editors.dragState = null;
@@ -40,17 +44,22 @@ export class TilemapSelection {
 
         if (!isMouseDown) {
             this.operations.endStroke?.(entity, tm);
-            if (editors.marqueeSelection && this.mouseDownPos) {
+            if (this.isErasingMarquee && editors.marqueeSelection && this.mouseDownPos) {
                 const ms = editors.marqueeSelection;
                 this.operations.deleteArea(entity, tm, ms.x, ms.y, ms.w, ms.h);
                 editors.marqueeSelection = null;
             }
+            this.isErasingMarquee = false;
             this.mouseDownPos = null;
             return;
         }
 
         if (gridPos) {
-            if (isCtrl || editors.marqueeSelection) {
+            if (isCtrl || this.isErasingMarquee) {
+                if (this.operations?.activeStroke) {
+                    this.operations.endStroke?.(entity, tm);
+                }
+                this.isErasingMarquee = true;
                 if (!this.mouseDownPos) {
                     this.mouseDownPos = { ...gridPos };
                 }
@@ -62,6 +71,9 @@ export class TilemapSelection {
 
                 editors.marqueeSelection = { x, y, w, h };
             } else {
+                if (editors.marqueeSelection) {
+                    editors.marqueeSelection = null;
+                }
                 this.operations.startStroke?.(entity, tm, 'Erase');
                 this.operations.paint(
                     entity.world, 
@@ -78,7 +90,7 @@ export class TilemapSelection {
         }
     }
 
-    handleSelectionAndMove(input, entity, tm, gridPos, editors, isCtrlDown = false) {
+    handleSelectionAndMove(input, entity, tm, gridPos, editors, isCtrlDown = false, isMarqueeToggle = false) {
         if (!input || !editors) return;
 
         if (gridPos) {
@@ -130,16 +142,20 @@ export class TilemapSelection {
         if (this.isSelecting) {
             if (isMouseDown) {
                 if (this.mouseDownPos) {
-                    const x = Math.min(this.mouseDownPos.x, currentPos.x);
-                    const y = Math.min(this.mouseDownPos.y, currentPos.y);
-                    const w = Math.abs(currentPos.x - this.mouseDownPos.x) + 1;
-                    const h = Math.abs(currentPos.y - this.mouseDownPos.y) + 1;
-                    editors.marqueeSelection = { x, y, w, h };
+                    const hasMovedCell = currentPos.x !== this.mouseDownPos.x || currentPos.y !== this.mouseDownPos.y;
+                    if (!this.selectStartedEmpty || hasMovedCell || editors.marqueeSelection) {
+                        const x = Math.min(this.mouseDownPos.x, currentPos.x);
+                        const y = Math.min(this.mouseDownPos.y, currentPos.y);
+                        const w = Math.abs(currentPos.x - this.mouseDownPos.x) + 1;
+                        const h = Math.abs(currentPos.y - this.mouseDownPos.y) + 1;
+                        editors.marqueeSelection = { x, y, w, h };
+                    }
                 }
                 return;
             } else {
                 // Mouse released -> finalize marquee selection
                 this.isSelecting = false;
+                this.selectStartedEmpty = false;
                 this.mouseDownPos = null;
 
                 const ms = editors.marqueeSelection;
@@ -184,6 +200,7 @@ export class TilemapSelection {
         // This allows starting a marquee even over filled tiles without accidentally moving them
         if (isCtrl) {
             this.isSelecting = true;
+            this.selectStartedEmpty = false;
             this.mouseDownPos = { ...currentPos };
             editors.marqueeSelection = {
                 x: currentPos.x,
@@ -230,6 +247,19 @@ export class TilemapSelection {
             }
         }
 
+        if (isMarqueeToggle) {
+            this.isSelecting = true;
+            this.selectStartedEmpty = false;
+            this.mouseDownPos = { ...currentPos };
+            editors.marqueeSelection = {
+                x: currentPos.x,
+                y: currentPos.y,
+                w: 1,
+                h: 1
+            };
+            return;
+        }
+
         // CASE 3: Single tile move / select (Ctrl is released, clicked on a tile directly)
         const currentTileId = TilemapMath.getTileFast(tm, currentPos.x, currentPos.y);
 
@@ -250,8 +280,11 @@ export class TilemapSelection {
             return;
         }
 
-        // CASE 4: Clicked on empty space without Ctrl -> deselect any active marquee
+        // CASE 4: Clicked on empty space without Ctrl -> deselect any active marquee and arm empty-space drag
         editors.marqueeSelection = null;
+        this.isSelecting = true;
+        this.selectStartedEmpty = true;
+        this.mouseDownPos = { ...currentPos };
     }
 
     commitMove(entity, tm, dragState, targetX, targetY) {

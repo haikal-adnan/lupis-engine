@@ -38,8 +38,10 @@ export default class WorldRenderer {
         }
 
         const { activeTabId, tabs, tilemapContext } = world?._editors || {};
-        const activeTab = tabs?.find(t => t.id === activeTabId);
-        const isIsolationMode = activeTab?.type === "tilemap";
+        const activeTab = tabs?.find(t => String(t.id) === String(activeTabId));
+        const isIsolationMode = activeTab
+            ? activeTab.type === "tilemap"
+            : (Boolean(activeTabId) && String(activeTabId) !== "scene" && Boolean(RenderUtils.findEntityById(world, activeTabId)?.components?.Tilemap));
 
         if (world?._editors) {
             world._editors.isIsolationMode = isIsolationMode;
@@ -98,7 +100,7 @@ export default class WorldRenderer {
 
                 let entityVisualOpacity = layerOpacity; 
 
-                if (isIsolationMode && e.id !== activeTabId) {
+                if (isIsolationMode && String(e.id) !== String(activeTabId)) {
                     if (tilemapContext && !tilemapContext.showOthers) continue;
                     if (tilemapContext) entityVisualOpacity *= tilemapContext.opacity; 
                 }

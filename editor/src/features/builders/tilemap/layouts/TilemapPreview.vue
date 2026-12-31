@@ -116,7 +116,7 @@ const handleResetTilemap = async () => {
   });
 
   if (isConfirmed) {
-    applyTileDataMutation({});
+    applyTileDataMutation({}, 'Clear Tilemap');
   }
 };
 </script>

@@ -4,10 +4,18 @@ import { defineStore } from 'pinia';
 import { markRaw } from 'vue'; 
 import { useSceneStore } from '@scenes/scenes.js'; 
 
-const TAB_SPECIFIC_BOTTOM_TABS = {
-  animator: ['timeline'],
-  diagram: ['nodes']
-}
+const DEFAULT_BOTTOM_TABS = ['assets', 'scripts', 'console', 'prefabs'];
+const TILEMAP_TOOLS = new Set(['hand', 'select', 'brush', 'eraser', 'bucket', 'eyedropper']);
+const SHAPE_TOOLS = new Set(['hand', 'select', 'move', 'point', 'line', 'segment', 'polygon', 'circle', 'delete', 'eraser']);
+
+const ALLOWED_BOTTOM_TABS_BY_TYPE = {
+  animator: ['timeline', 'assets'],
+  diagram: ['nodes', 'console']
+};
+
+export const getAllowedBottomTabs = (tabType) => {
+  return ALLOWED_BOTTOM_TABS_BY_TYPE[tabType] || DEFAULT_BOTTOM_TABS;
+};
 
 export const useWorkspaceStore = defineStore('workspace', {
   state: () => ({
@@ -115,6 +123,9 @@ export const useWorkspaceStore = defineStore('workspace', {
         return;
       }
       this.activeTool = toolName;
+      if (this.tilemapContext.marqueeMode && toolName !== 'select' && toolName !== 'eraser') {
+        this.setMarqueeMode(false);
+      }
     },
     
     setZoom(value) {
@@ -149,10 +160,16 @@ export const useWorkspaceStore = defineStore('workspace', {
 
     toggleMarqueeMode() {
       this.tilemapContext.marqueeMode = !this.tilemapContext.marqueeMode;
+      if (this.tilemapContext.marqueeMode && this.activeTool !== 'select' && this.activeTool !== 'eraser') {
+        this.setTool('select');
+      }
     },
 
-    setMarqueeMode(val) {
+    setMarqueeMode(val, options = {}) {
       this.tilemapContext.marqueeMode = !!val;
+      if (!options.keepTool && this.tilemapContext.marqueeMode && this.activeTool !== 'select' && this.activeTool !== 'eraser') {
+        this.setTool('select');
+      }
     },
 
     setContextOpacity(val) {
@@ -201,19 +218,23 @@ export const useWorkspaceStore = defineStore('workspace', {
       }
 
       if (currentTab && currentTab.type !== nextTab.type) {
-        const specificTabs = TAB_SPECIFIC_BOTTOM_TABS[currentTab.type] || [];
+        const allowedTabs = getAllowedBottomTabs(nextTab.type);
 
-        if (specificTabs.includes(this.activeBottomTabId)) {
+        if (!allowedTabs.includes(this.activeBottomTabId)) {
           this.isBottomBarOpen = false;
-          this.activeBottomTabId = 'assets';
-        }
-        if (nextTab.type === 'diagram' && !['nodes', 'console'].includes(this.activeBottomTabId)) {
-          this.isBottomBarOpen = false;
-          this.activeBottomTabId = 'nodes';
+          this.activeBottomTabId = allowedTabs[0];
         }
       }
 
       this.activeTabId = id;
+
+      if (currentTab && currentTab.type !== nextTab.type) {
+        if (nextTab.type === 'tilemap' && !TILEMAP_TOOLS.has(this.activeTool)) {
+          this.setTool('select');
+        } else if (nextTab.type === 'shape_editor' && !SHAPE_TOOLS.has(this.activeTool)) {
+          this.setTool('select');
+        }
+      }
     },
   
     closeTab(id) {
@@ -245,7 +266,12 @@ export const useWorkspaceStore = defineStore('workspace', {
     // Updates tile selection rect and switches tool to brush
     setTileSelection(rect) {
       this.tileSelection = rect;
-      if (rect) this.activeTool = 'brush';
+      if (rect) {
+        if (this.tilemapContext.marqueeMode) {
+          this.setMarqueeMode(false);
+        }
+        this.activeTool = 'brush';
+      }
     },
     
     clearTileSelection() {

@@ -56,6 +56,10 @@ describe('ProjectSettingsPanel Integration', () => {
     expect(aboutContent.exists()).toBe(true);
     expect(aboutContent.text()).toContain('Lupis Engine');
     expect(aboutContent.text()).toContain('0.2.0');
+
+    window.dispatchEvent(new CustomEvent('lupis:settings-focus', { detail: { tab: 'project', section: 'tags' } }));
+    await nextTick();
+    expect(wrapper.find('h1').text()).toBe('General');
   });
 
   it('unmounts silently when only live editor settings change', async () => {

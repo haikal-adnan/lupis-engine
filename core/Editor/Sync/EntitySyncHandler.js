@@ -25,8 +25,14 @@ export class EntitySyncHandler {
         if (layer) {
             layer.entities.push(entity);
             layer._orderDirty = true;
+            if (Array.isArray(this.ctx.world?.entities) && !this.ctx.world.entities.some(e => e && String(e.id) === String(entity.id))) {
+                this.ctx.world.entities.push(entity);
+            }
             if (this.ctx.world?.entityMap && entity.id !== undefined && entity.id !== null) {
                 this.ctx.world.entityMap.set(String(entity.id), entity);
+            }
+            if (this.ctx.world?.scriptIdMap && entity.scriptId) {
+                this.ctx.world.scriptIdMap.set(entity.scriptId, entity);
             }
             this.ctx._sortContainer(layer.entities);
         }
@@ -124,6 +130,10 @@ export class EntitySyncHandler {
         target[keys[keys.length - 1]] = value;
         if (componentName === "Tilemap" && (path === "data" || path === "width" || path === "height")) {
             TilemapMath.invalidateBounds(c);
+            if (path === "data" && String(this.ctx.world?._editors?.activeTabId) === String(entityId)) {
+                this.ctx.world._editors.dragState = null;
+                this.ctx.world._editors.marqueeSelection = null;
+            }
         }
         e.isDirty = true;
 

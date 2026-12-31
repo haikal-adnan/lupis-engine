@@ -329,6 +329,14 @@ export default class TransformTool {
 
     update() {
         if (!this.active) return;
+        const { activeTabId, tabs } = this.world?._editors || {};
+        const activeTab = tabs?.find(t => String(t.id) === String(activeTabId));
+        if (activeTab && (activeTab.type === 'tilemap' || activeTab.type === 'shape_editor')) {
+            if (this.draggingMove || this.draggingResize || this.draggingRotate) {
+                this.resetDrag();
+            }
+            return;
+        }
         if (this.game?.cameraController?.panToolActive || (typeof this.input?.isPinching === 'function' && this.input.isPinching())) {
             this.resetDrag();
             return;
@@ -336,8 +344,6 @@ export default class TransformTool {
         const list = this.selection?.selectedList || [];
         if (!list.length) return;
 
-        const { activeTabId, tabs } = this.world?._editors || {};
-        const activeTab = tabs?.find(t => t.id === activeTabId);
         const isUIMode = activeTab?.type === 'ui';
 
         const p = this.input.getPointer();

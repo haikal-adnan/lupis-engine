@@ -69,6 +69,21 @@ export default class World {
                 this.entityMap.set(String(e.id), e);
             }
         }
+        const allLayers = [...(this.layersWorld || []), ...(this.layersUI || [])];
+        for (let i = 0; i < allLayers.length; i++) {
+            const ents = allLayers[i]?.entities;
+            if (!Array.isArray(ents)) continue;
+            for (let j = 0; j < ents.length; j++) {
+                const e = ents[j];
+                if (e && e.id !== undefined && e.id !== null) {
+                    const key = String(e.id);
+                    if (!this.entityMap.has(key)) {
+                        this.entityMap.set(key, e);
+                        this.entities.push(e);
+                    }
+                }
+            }
+        }
     }
 
     syncUILayerIds() {

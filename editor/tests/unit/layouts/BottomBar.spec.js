@@ -4,6 +4,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import BottomBar from '@/layouts/parts/BottomBar.vue';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useFolderStore } from '@folders/folders.js';
+import { createMockEntity, setupMockSceneEnvironment } from '@tests/tests.js';
 
 describe('BottomBar Layout Component', () => {
   let workspaceStore;
@@ -67,5 +68,51 @@ describe('BottomBar Layout Component', () => {
     workspaceStore.setActiveTab('scene');
     expect(workspaceStore.isBottomBarOpen).toBe(false);
     expect(workspaceStore.activeBottomTabId).toBe('assets');
+  });
+
+  it('auto-closes bottom bar when active bottom tab is not allowed in the target tab', () => {
+    const animatorEntity = createMockEntity({
+      name: 'Hero',
+      entityType: 'sprite',
+      attachComponents: { SpriteAnimator: { active: true, clips: [] } }
+    });
+    setupMockSceneEnvironment({ entities: [animatorEntity], selectedEntityIds: [animatorEntity.id] });
+
+    // Scene console open -> Animator (only timeline & assets) should auto-close
+    workspaceStore.setActiveBottomTab('console');
+    expect(workspaceStore.isBottomBarOpen).toBe(true);
+    workspaceStore.openTab({ id: animatorEntity.id, name: 'Hero', type: 'animator', fixed: false });
+    expect(workspaceStore.isBottomBarOpen).toBe(false);
+    expect(workspaceStore.activeBottomTabId).toBe('timeline');
+
+    // Animator timeline open -> Scene should auto-close
+    workspaceStore.setActiveBottomTab('timeline');
+    expect(workspaceStore.isBottomBarOpen).toBe(true);
+    workspaceStore.setActiveTab('scene');
+    expect(workspaceStore.isBottomBarOpen).toBe(false);
+    expect(workspaceStore.activeBottomTabId).toBe('assets');
+
+    // Scene assets open -> Animator keeps assets open
+    workspaceStore.setActiveBottomTab('assets');
+    workspaceStore.setActiveTab(animatorEntity.id);
+    expect(workspaceStore.isBottomBarOpen).toBe(true);
+    expect(workspaceStore.activeBottomTabId).toBe('assets');
+
+    // Animator assets open -> Diagram (only nodes & console) should auto-close
+    workspaceStore.openTab({ id: 'script_2', name: 'Logic', type: 'diagram' });
+    expect(workspaceStore.isBottomBarOpen).toBe(false);
+    expect(workspaceStore.activeBottomTabId).toBe('nodes');
+
+    // Diagram console open -> Scene keeps console open
+    workspaceStore.setActiveBottomTab('console');
+    workspaceStore.setActiveTab('scene');
+    expect(workspaceStore.isBottomBarOpen).toBe(true);
+    expect(workspaceStore.activeBottomTabId).toBe('console');
+
+    // Scene console open -> Settings (no bottom bar) -> Animator auto-closes
+    workspaceStore.openProjectSettingsTab();
+    workspaceStore.setActiveTab(animatorEntity.id);
+    expect(workspaceStore.isBottomBarOpen).toBe(false);
+    expect(workspaceStore.activeBottomTabId).toBe('timeline');
   });
 });

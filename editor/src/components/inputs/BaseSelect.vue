@@ -62,14 +62,14 @@
             <ul class="overflow-y-auto py-1 custom-scrollbar">
               
               <li 
-                v-if="editable"
+                v-if="editable || showAction"
                 role="option"
                 data-testid="select-action-item"
                 @click="triggerAction"
                 class="relative flex items-center w-full px-3 py-2 text-sm cursor-pointer select-none outline-none transition-colors
                        text-primary font-medium hover:bg-primary/10 border-b border-border mb-1"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2">
+                <svg v-if="editable" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2">
                   <path d="M5 12h14"/><path d="M12 5v14"/>
                 </svg>
                 {{ actionLabel }}
@@ -158,6 +158,7 @@ const props = defineProps({
   height: { type: String, default: '2rem' }, 
   radius: { type: String, default: '0.375rem' },
   editable: { type: Boolean, default: false },
+  showAction: { type: Boolean, default: false },
   actionLabel: { type: String, default: 'Add New...' },
   align: { 
     type: String, 

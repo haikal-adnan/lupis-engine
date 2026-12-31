@@ -15,6 +15,8 @@ import {
   ScrollArea
 } from '@components/components.js';
 
-import { TilemapToolbar, TilemapPreview, TilemapPalette } from '@builders/builders.js'
+import { TilemapToolbar, TilemapPreview, TilemapPalette, useTilemapLogic } from '@builders/builders.js'
+
+useTilemapLogic({ bindGlobalListeners: true });
 
 </script>

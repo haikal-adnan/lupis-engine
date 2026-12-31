@@ -1,2 +1,2 @@
-export { useWorkspaceStore } from '@workspaces/useWorkspaceStore.js'
+export { useWorkspaceStore, getAllowedBottomTabs } from '@workspaces/useWorkspaceStore.js'
 export { useWorkspaceActions } from '@workspaces/useWorkspaceActions.js'

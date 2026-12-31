@@ -94,6 +94,9 @@ export class SettingsSyncHandler {
             this.ctx.world._editors = { activeTool: null, activeTabId: null, tilemapContext: {} };
         }
 
+        const prevTabId = this.ctx.world._editors.activeTabId;
+        const prevTool = this.ctx.world._editors.activeTool;
+
         const { tilemapContext, tileSelection, gridContext, showUIBorder, ...others } = payload;
         Object.assign(this.ctx.world._editors, others);
 
@@ -104,6 +107,14 @@ export class SettingsSyncHandler {
 
         if (tileSelection !== undefined) {
             this.ctx.world._editors.tileSelection = tileSelection;
+        }
+
+        const tabChanged = 'activeTabId' in others && String(others.activeTabId) !== String(prevTabId);
+        const toolChanged = 'activeTool' in others && others.activeTool !== prevTool;
+        if (tabChanged) {
+            this.ctx.game?.tilemapTool?.onTabChanged?.(this.ctx.world._editors, prevTabId);
+        } else if (toolChanged) {
+            this.ctx.game?.tilemapTool?.onToolChanged?.(this.ctx.world._editors);
         }
     }
 

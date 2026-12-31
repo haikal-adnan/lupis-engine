@@ -34,7 +34,7 @@
 <script setup>
 import { markRaw, watch, computed } from 'vue'
 import { FolderOpen, Terminal, Library, ScrollText, Film, Component } from 'lucide-vue-next'
-import { useWorkspaceStore } from '@workspaces/workspaces.js';
+import { useWorkspaceStore, getAllowedBottomTabs } from '@workspaces/workspaces.js';
 import { useFolderStore } from '@folders/folders.js';
 
 import { AssetPanel } from '@assets/assets.js'
@@ -58,26 +58,8 @@ const allTabDefinitions = {
 }
 
 const visibleTabs = computed(() => {
-  if (workspaceStore.activeTab?.type === 'animator') {
-    return [
-      allTabDefinitions.timeline,
-      allTabDefinitions.assets
-    ]
-  }
-
-  if (workspaceStore.activeTab?.type === 'diagram') {
-    return [
-      allTabDefinitions.nodes,
-      allTabDefinitions.console
-    ]
-  }
-
-  return [
-    allTabDefinitions.assets,
-    allTabDefinitions.scripts,
-    allTabDefinitions.console,
-    allTabDefinitions.prefabs
-  ]
+  const ids = getAllowedBottomTabs(workspaceStore.activeTab?.type)
+  return ids.map(id => allTabDefinitions[id]).filter(Boolean)
 })
 
 const active = (id) => workspaceStore.activeBottomTabId === id

@@ -6,16 +6,18 @@
         <button
           v-for="tool in tools"
           :key="tool.id"
+          :disabled="isToolDisabled(tool.id)"
           @click="setTool(tool.id)"
           class="
             flex items-center justify-center h-8 rounded-md transition-all
             border focus:outline-none focus:ring-1 focus:ring-primary/40
+            disabled:opacity-40 disabled:cursor-not-allowed
           "
           :class="activeTool === tool.id 
             ? 'bg-primary text-primary-foreground border-primary shadow-sm' 
             : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground border-border'
           "
-          :title="tool.label"
+          :title="isToolDisabled(tool.id) ? `${tool.label} (Select a tile first)` : tool.label"
         >
           <component :is="tool.icon" class="w-4 h-4" />
         </button>
@@ -85,10 +87,12 @@ import { Hand, MousePointer2, Brush, Eraser, PaintBucket, Pipette, Eye, EyeOff, 
 import { useTilemapLogic } from '@builders/builders.js';
 import { PropertySection, PropertyRow, BaseButton, BaseNumber } from '@components/components.js';
 
-const { activeTool, context, setTool, setContextOpacity, toggleContextVisibility, toggleGridVisibility, toggleMarqueeMode } = useTilemapLogic();
+const { activeTool, context, hasTileSelection, setTool, setContextOpacity, toggleContextVisibility, toggleGridVisibility, toggleMarqueeMode } = useTilemapLogic();
+
+const isToolDisabled = (toolId) => (toolId === 'brush' || toolId === 'bucket') && !hasTileSelection.value;
 
 const tools = [
-  { id: 'hand',       icon: Hand,          label: 'Pan Tool (Space)' },
+  { id: 'hand',       icon: Hand,          label: 'Pan Tool (Hold Space to pan)' },
   { id: 'select',     icon: MousePointer2,  label: 'Select / Move (V) (Hold Ctrl for Marquee)' },
   { id: 'brush',      icon: Brush,          label: 'Brush (B)' },
   { id: 'eraser',     icon: Eraser,         label: 'Eraser (E)' },

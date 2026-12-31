@@ -1,8 +1,15 @@
 <template>
-  <div class="w-full h-full flex flex-col md:flex-row bg-background font-sans select-none overflow-hidden border-t border-border" data-testid="animator-timeline-section">
+  <div
+    class="w-full h-full flex bg-background font-sans select-none overflow-hidden border-t border-border"
+    :class="isMobileLayout ? 'flex-col' : 'flex-row'"
+    data-testid="animator-timeline-section"
+  >
     
-    <!-- Controls Sidebar -->
-    <div class="w-full md:w-44 border-b md:border-b-0 md:border-r border-border bg-muted/5 flex flex-col p-3 md:p-4 gap-3 md:gap-4 shrink-0">
+    <!-- Controls Sidebar (Desktop) / Compact Toolbar (Mobile) -->
+    <div
+      v-if="!isMobileLayout"
+      class="w-44 border-r border-border bg-muted/5 flex flex-col p-4 gap-4 shrink-0 overflow-y-auto"
+    >
       <div class="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Playback</div>
       
       <div class="flex flex-col gap-2">
@@ -45,26 +52,86 @@
       </div>
     </div>
 
+    <div
+      v-else
+      class="w-full border-b border-border bg-muted/5 flex items-center gap-1.5 px-2 py-1.5 shrink-0 overflow-x-auto no-scrollbar"
+      data-testid="animator-timeline-mobile-toolbar"
+    >
+      <div class="flex items-center bg-background border border-border rounded-md p-0.5 shrink-0">
+        <button @click="stepBackward" class="w-8 h-8 flex items-center justify-center hover:bg-accent rounded transition-colors" aria-label="Previous frame" data-testid="animator-timeline-step-back-btn">
+          <SkipBack class="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+        <button @click="togglePlay" :aria-pressed="isPlaying" class="w-8 h-8 flex items-center justify-center rounded transition-colors" :class="isPlaying ? 'bg-amber-500 text-white' : 'bg-primary text-primary-foreground'" aria-label="Play or pause" data-testid="animator-timeline-play-toggle">
+          <Pause v-if="isPlaying" class="w-3.5 h-3.5" />
+          <Play v-else class="w-3.5 h-3.5" />
+        </button>
+        <button @click="stepForward" class="w-8 h-8 flex items-center justify-center hover:bg-accent rounded transition-colors" aria-label="Next frame" data-testid="animator-timeline-step-forward-btn">
+          <SkipForward class="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+      </div>
+
+      <span class="text-[11px] font-mono font-bold text-primary px-1 shrink-0" data-testid="animator-timeline-frame-counter">{{ frames.length > 0 ? currentFrameIndex + 1 : 0 }}/{{ frames.length }}</span>
+
+      <div class="w-px h-5 bg-border shrink-0"></div>
+
+      <button @click="addFrame" class="h-8 px-2.5 flex items-center justify-center gap-1 bg-primary/10 text-primary border border-primary rounded-md text-[11px] font-bold shrink-0 disabled:opacity-50" :disabled="!activeClipData" data-testid="animator-timeline-add-frame-btn">
+        <Plus class="w-3.5 h-3.5" /> Frame
+      </button>
+      <button @click="autoFill" class="h-8 px-2.5 flex items-center justify-center gap-1 bg-secondary/50 text-foreground border border-border rounded-md text-[11px] font-bold shrink-0 disabled:opacity-50" :disabled="!activeClipData" data-testid="animator-timeline-autofill-btn">
+        <Wand2 class="w-3 h-3" /> Auto
+      </button>
+      <button @click="clearTimeline" class="h-8 px-2 flex items-center justify-center bg-destructive/10 text-destructive border border-destructive rounded-md shrink-0 disabled:opacity-50" aria-label="Clear timeline" :disabled="!activeClipData || frames.length === 0" data-testid="animator-timeline-clear-btn">
+        <Trash2 class="w-3.5 h-3.5" />
+      </button>
+
+      <button
+        type="button"
+        @click="mobileView = mobileView === 'source' ? 'strip' : 'source'"
+        class="ml-auto h-8 px-2.5 flex items-center justify-center rounded-md border text-[11px] font-bold shrink-0"
+        :class="mobileView === 'source' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border'"
+        data-testid="animator-timeline-mobile-view-toggle"
+      >
+        {{ mobileView === 'source' ? 'Frames' : 'Source' }}
+      </button>
+    </div>
+
     <!-- Timeline Strip -->
-    <div class="flex-1 flex flex-col min-w-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]">
+    <div
+      v-show="!isMobileLayout || mobileView === 'strip'"
+      class="flex-1 flex flex-col min-w-0 min-h-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"
+    >
       <ScrollArea orientation="horizontal" class="flex-1 w-full h-full">
         <div class="flex items-stretch gap-1 p-2 h-full w-max min-w-full">
-          <div v-for="(sourceId, index) in frames" :key="index" @click="selectFrame(index)" class="relative w-28 h-full rounded-md border-2 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer group" :class="[ currentFrameIndex === index ? 'border-primary bg-primary/10 z-10 shadow-sm' : 'border-transparent bg-background/60 hover:bg-background hover:border-border' ]" data-testid="animator-timeline-frame-item" :data-frame-index="index">
-            <div class="absolute top-2 left-2 text-[10px] font-mono font-bold opacity-20">#{{ index }}</div>
+          <div
+            v-for="(sourceId, index) in frames"
+            :key="index"
+            @click="selectFrame(index)"
+            class="relative h-full rounded-md border-2 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer group"
+            :class="[
+              isMobileLayout ? 'w-24' : 'w-28',
+              currentFrameIndex === index ? 'border-primary bg-primary/10 z-10 shadow-sm' : 'border-transparent bg-background/60 hover:bg-background hover:border-border'
+            ]"
+            data-testid="animator-timeline-frame-item"
+            :data-frame-index="index"
+          >
+            <div class="absolute top-1.5 left-1.5 text-[10px] font-mono font-bold opacity-20">#{{ index }}</div>
             
-            <button @click.stop="removeFrame(index)" v-if="frames.length > 1" class="absolute top-1 right-1 p-1 rounded hover:bg-destructive/20 text-destructive/70 hover:text-destructive opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity" :class="{ 'md:opacity-100': currentFrameIndex === index }" data-testid="animator-timeline-remove-frame-btn">
+            <button @click.stop="removeFrame(index)" v-if="frames.length > 1" class="absolute top-1 right-1 p-1.5 md:p-1 rounded hover:bg-destructive/20 text-destructive/70 hover:text-destructive opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity" :class="{ 'md:opacity-100': currentFrameIndex === index }" aria-label="Remove frame" data-testid="animator-timeline-remove-frame-btn">
               <Trash2 class="w-3.5 h-3.5" />
             </button>
 
-            <div class="flex-1 w-full flex items-center justify-center px-2 py-4">
-              <div class="w-16 h-16 rounded bg-muted/20 flex items-center justify-center border border-dashed border-border group-hover:border-primary/30 transition-colors relative overflow-hidden">
+            <div class="flex-1 min-h-0 w-full flex items-center justify-center px-2" :class="isMobileLayout ? 'py-1 pt-5' : 'py-4'">
+              <div
+                class="rounded bg-muted/20 flex items-center justify-center border border-dashed border-border group-hover:border-primary/30 transition-colors relative overflow-hidden"
+                :class="isMobileLayout ? 'w-12 h-12' : 'w-16 h-16'"
+              >
                 <div class="absolute inset-0 bg-[url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAABZJREFUeNpi2rVrv+Pv37//gZgAAgwAU2gOA70Q1P4AAAAASUVORD5CYII=')] opacity-10"></div>
                 <div v-if="frameStyleMap[sourceId]" :style="frameStyleMap[sourceId]" class="relative z-10"></div>
                 <span v-else class="relative text-[10px] font-bold text-muted-foreground/40">{{ sourceId }}</span>
               </div>
             </div>
             
-            <div class="w-full py-2 px-2 bg-muted/30 border-t border-border text-center truncate">
+            <div class="w-full py-1.5 md:py-2 px-2 bg-muted/30 border-t border-border text-center truncate shrink-0">
               <span class="text-[10px] font-mono font-bold" :class="currentFrameIndex === index ? 'text-primary' : 'text-muted-foreground'">SRC: {{ sourceId }}</span>
             </div>
           </div>
@@ -73,7 +140,12 @@
     </div>
 
     <!-- Source Inspector -->
-    <div class="w-full md:w-[300px] bg-background flex flex-col shrink-0 border-t md:border-t-0 md:border-l border-border overflow-hidden" data-testid="animator-timeline-source-inspector">
+    <div
+      v-show="!isMobileLayout || mobileView === 'source'"
+      class="bg-background flex flex-col overflow-y-auto"
+      :class="isMobileLayout ? 'flex-1 min-h-0 w-full' : 'w-[300px] shrink-0 border-l border-border'"
+      data-testid="animator-timeline-source-inspector"
+    >
       <div v-if="frames.length > 0" class="p-3 mt-1 space-y-1">
         <PropertyRow label="Source ID">
           <div class="flex gap-1.5 w-full items-center">
@@ -147,7 +219,11 @@ import { ref, computed } from 'vue';
 import { Play, Pause, SkipBack, SkipForward, Plus, Maximize, Trash2, MoreVertical, Wand2 } from 'lucide-vue-next';
 import { useAnimatorLogic } from '@animators/animators.js';
 import { useAssetStore } from '@assets/assets.js';
+import { useMobileEditor } from '@composables/useMobileEditor.js';
 import { PropertyRow, BaseNumber, BaseSelect, BaseDropdown, BaseCropThumbnail, ScrollArea } from '@components/components.js';
+
+const { isMobileLayout } = useMobileEditor();
+const mobileView = ref('strip');
 
 const { 
   activeClipData, selectedEntity, syncAnimatorData, currentFrameIndex, resolvedAssetUrl, frames, sources, isPlaying,
@@ -222,6 +298,7 @@ const frameStyleMap = computed(() => {
   if (!clip || !url || !clip.sources) return map;
 
   const isFlipped = clip.flipX ? -1 : 1;
+  const thumbMax = isMobileLayout.value ? 44 : 60;
   const keys = Object.keys(clip.sources);
   for (let i = 0; i < keys.length; i++) {
     const sourceId = keys[i];
@@ -230,7 +307,7 @@ const frameStyleMap = computed(() => {
       map[sourceId] = null;
       continue;
     }
-    const scale = Math.min(60 / rect.w, 60 / rect.h, 1.5);
+    const scale = Math.min(thumbMax / rect.w, thumbMax / rect.h, 1.5);
     map[sourceId] = {
       width: `${rect.w}px`,
       height: `${rect.h}px`,

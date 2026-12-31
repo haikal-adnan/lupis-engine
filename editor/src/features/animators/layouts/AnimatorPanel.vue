@@ -2,7 +2,7 @@
   <div 
     ref="panelRef" 
     class="relative w-full h-full bg-[#111] overflow-hidden select-none touch-none" 
-    :class="[ isSpacePressed ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default' ]"
+    :class="[ isPanning ? 'cursor-grabbing' : 'cursor-grab' ]"
     @pointerdown="handlePointerDown" 
     @wheel.prevent="handleWheel" 
     data-testid="animator-panel-viewport"
@@ -40,9 +40,16 @@
       </div>
     </div>
 
-    <div class="absolute bottom-4 left-4 right-4 flex justify-between items-center text-[10px] text-muted-foreground uppercase font-bold tracking-widest pointer-events-none">
-      <span data-testid="animator-panel-zoom-text">Zoom: {{ Math.round(camera.scale * 100) }}%</span>
-      <span data-testid="animator-panel-entity-text">Entity ID: {{ activeEntityId || 'None' }}</span>
+    <div class="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 flex justify-between items-center gap-3 text-[10px] text-muted-foreground uppercase font-bold tracking-widest pointer-events-none">
+      <button
+        type="button"
+        class="pointer-events-auto shrink-0 cursor-pointer bg-transparent border-0 p-0 text-inherit uppercase font-bold tracking-widest hover:text-foreground transition-colors"
+        title="Reset view"
+        data-testid="animator-panel-zoom-text"
+        @pointerdown.stop
+        @click.stop="centerCamera"
+      >Zoom: {{ Math.round(camera.scale * 100) }}%</button>
+      <span class="truncate min-w-0 text-right" data-testid="animator-panel-entity-text">Entity ID: {{ activeEntityId || 'None' }}</span>
     </div>
   </div>
 </template>
@@ -57,11 +64,12 @@ const { activeClipData, activeEntityId, currentFrameIndex, resolvedAssetUrl, sho
 
 const camera = ref({ x: 0, y: 0, scale: 1 });
 const isPanning = ref(false);
-const isSpacePressed = ref(false);
 const startMouse = { x: 0, y: 0 };
 const startCam = { x: 0, y: 0 };
 let cachedRect = null;
 let resizeObserver = null;
+let hasCenteredInitially = false;
+let activePanPointerId = null;
 const activePointers = new Map();
 let pinchState = null;
 
@@ -82,24 +90,27 @@ const getPinchMetrics = () => {
   };
 };
 
-const handleKeyDown = (e) => {
-  if (e.code === 'Space' && !e.repeat && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
-    isSpacePressed.value = true;
-  }
-};
-
-const handleKeyUp = (e) => {
-  if (e.code === 'Space') {
-    isSpacePressed.value = false;
-    isPanning.value = false;
-  }
+const beginPan = (pointerId, clientX, clientY) => {
+  isPanning.value = true;
+  activePanPointerId = pointerId ?? null;
+  startMouse.x = clientX;
+  startMouse.y = clientY;
+  startCam.x = camera.value.x;
+  startCam.y = camera.value.y;
 };
 
 const handlePointerDown = (e) => {
+  try {
+    e.currentTarget?.setPointerCapture?.(e.pointerId);
+  } catch {
+    // Ignore unsupported pointer capture environments
+  }
+
   if (e.pointerType === 'touch') {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (activePointers.size === 2) {
       isPanning.value = false;
+      activePanPointerId = null;
       const m = getPinchMetrics();
       pinchState = {
         startDist: m.dist,
@@ -110,21 +121,14 @@ const handlePointerDown = (e) => {
       return;
     }
     if (activePointers.size === 1) {
-      isPanning.value = true;
-      startMouse.x = e.clientX;
-      startMouse.y = e.clientY;
-      startCam.x = camera.value.x;
-      startCam.y = camera.value.y;
+      beginPan(e.pointerId, e.clientX, e.clientY);
     }
     return;
   }
 
-  if ((e.button === 0 && isSpacePressed.value) || e.button === 1) {
-    isPanning.value = true;
-    startMouse.x = e.clientX;
-    startMouse.y = e.clientY;
-    startCam.x = camera.value.x;
-    startCam.y = camera.value.y;
+  if (e.button === 0 || e.button === 1) {
+    if (e.button === 1) e.preventDefault();
+    beginPan(e.pointerId, e.clientX, e.clientY);
   }
 };
 
@@ -154,7 +158,7 @@ const handleGlobalPointerMove = (e) => {
     return;
   }
 
-  if (isPanning.value) {
+  if (isPanning.value && (activePanPointerId === null || e.pointerId === activePanPointerId)) {
     camera.value.x = startCam.x + (e.clientX - startMouse.x);
     camera.value.y = startCam.y + (e.clientY - startMouse.y);
   }
@@ -166,12 +170,21 @@ const handleGlobalPointerUp = (e) => {
     if (activePointers.size < 2) {
       pinchState = null;
     }
+    if (activePointers.size === 1) {
+      const [[remainingId, pt]] = activePointers.entries();
+      beginPan(remainingId, pt.x, pt.y);
+      return;
+    }
     if (activePointers.size === 0) {
       isPanning.value = false;
+      activePanPointerId = null;
     }
     return;
   }
-  isPanning.value = false;
+  if (activePanPointerId === null || e.pointerId === activePanPointerId) {
+    isPanning.value = false;
+    activePanPointerId = null;
+  }
 };
 
 const handleWheel = (e) => {
@@ -198,10 +211,11 @@ const handleWheel = (e) => {
 const centerCamera = () => {
   if (panelRef.value) {
     refreshRect();
-    if (cachedRect) {
+    if (cachedRect && cachedRect.width > 0 && cachedRect.height > 0) {
       camera.value.x = cachedRect.width / 2;
       camera.value.y = cachedRect.height / 2;
       camera.value.scale = 1;
+      hasCenteredInitially = true;
     }
   }
 };
@@ -211,15 +225,16 @@ onMounted(() => {
   if (panelRef.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
       refreshRect();
+      if (!hasCenteredInitially && cachedRect && cachedRect.width > 0 && cachedRect.height > 0) {
+        centerCamera();
+      }
     });
     resizeObserver.observe(panelRef.value);
   }
-  window.addEventListener('keydown', handleKeyDown);
-  window.addEventListener('keyup', handleKeyUp);
   window.addEventListener('pointermove', handleGlobalPointerMove);
   window.addEventListener('pointerup', handleGlobalPointerUp);
   window.addEventListener('pointercancel', handleGlobalPointerUp);
-  window.addEventListener('resize', centerCamera);
+  window.addEventListener('resize', refreshRect);
 });
 
 onBeforeUnmount(() => {
@@ -229,12 +244,11 @@ onBeforeUnmount(() => {
   }
   activePointers.clear();
   pinchState = null;
-  window.removeEventListener('keydown', handleKeyDown);
-  window.removeEventListener('keyup', handleKeyUp);
+  activePanPointerId = null;
   window.removeEventListener('pointermove', handleGlobalPointerMove);
   window.removeEventListener('pointerup', handleGlobalPointerUp);
   window.removeEventListener('pointercancel', handleGlobalPointerUp);
-  window.removeEventListener('resize', centerCamera);
+  window.removeEventListener('resize', refreshRect);
 });
 
 const currentFrameData = computed(() => {

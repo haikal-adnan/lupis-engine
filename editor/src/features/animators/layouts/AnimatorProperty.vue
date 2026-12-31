@@ -76,7 +76,7 @@
     </PropertyRow>
 
     <div class="flex gap-3 items-start px-1">
-      <div class="flex-grow pt-[1px]">
+      <div class="flex-grow min-w-0 pt-[1px]">
         <PropertyRow label="Base Size">
           <div class="grid grid-cols-2 gap-2 flex-grow">
             <BaseNumber v-model="baseWidth" prefix="W" :min="1" :step="1" class="font-mono" :disabled="!activeClipData" data-testid="animator-property-base-w" />

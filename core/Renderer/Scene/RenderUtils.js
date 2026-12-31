@@ -245,7 +245,8 @@ export default class RenderUtils {
         const targetId = String(id);
         if (world._frameCacheActive) {
             if (world._usePermanentEntityMap && world.entityMap) {
-                return world.entityMap.get(targetId) || null;
+                const mapped = world.entityMap.get(targetId);
+                if (mapped) return mapped;
             }
             if (world._frameEntityMap) {
                 return world._frameEntityMap.get(targetId) || null;

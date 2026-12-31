@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, defineComponent } from 'vue'
+import { mount } from '@vue/test-utils'
 import { useTilemapLogic } from '@builders/builders.js'
 import { useSceneStore } from '@scenes/scenes.js'
 import { useWorkspaceStore } from '@workspaces/workspaces.js'
@@ -323,6 +324,142 @@ describe('useTilemapLogic Integration', () => {
       // Assert
       expect(logic.selectedEntity.value).toBeNull()
       expect(engineBridge.updateComponentProp).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Phase 4 & 5 Bugfix Verification (TM-05, TM-07, TM-09, TM-12)', () => {
+    it('TM-07: registers engineBridge.onToolPickup only once on host component and ignores child unmounts', () => {
+      const Child = defineComponent({
+        setup() {
+          useTilemapLogic()
+          return () => null
+        }
+      })
+      const Host = defineComponent({
+        components: { Child },
+        setup() {
+          useTilemapLogic({ bindGlobalListeners: true })
+          return {}
+        },
+        template: '<div><Child v-if="showChild" /><Child /></div>',
+        data: () => ({ showChild: true })
+      })
+
+      const wrapper = mount(Host)
+      expect(engineBridge.onToolPickup).toHaveBeenCalledTimes(1)
+      expect(typeof engineBridge.onToolPickup.mock.calls[0][0]).toBe('function')
+
+      // Unmounting one child must NOT clear pickup listener
+      wrapper.setData({ showChild: false })
+      return nextTick().then(() => {
+        expect(engineBridge.onToolPickup).toHaveBeenCalledTimes(1)
+
+        // Unmounting host clears pickup listener once
+        wrapper.unmount()
+        expect(engineBridge.onToolPickup).toHaveBeenCalledTimes(2)
+        expect(engineBridge.onToolPickup).toHaveBeenLastCalledWith(null)
+      })
+    })
+
+    it('TM-05: Space does not permanently switch activeTool to hand and only pans palette while hovering', () => {
+      let hostLogic = null
+      const Host = defineComponent({
+        setup() {
+          hostLogic = useTilemapLogic({ bindGlobalListeners: true })
+          return () => null
+        }
+      })
+
+      const wrapper = mount(Host)
+      workspaceStore.setTool('select')
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }))
+      expect(workspaceStore.activeTool).toBe('select')
+
+      hostLogic.isHovering.value = true
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }))
+      expect(hostLogic.effectiveMode.value).toBe('pan')
+      expect(workspaceStore.activeTool).toBe('select')
+
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space' }))
+      expect(hostLogic.effectiveMode.value).toBe('select')
+      hostLogic.isHovering.value = false
+
+      wrapper.unmount()
+    })
+
+    it('TM-12: Clear Tilemap via applyTileDataMutation is recorded in history and undoable', () => {
+      const logic = useTilemapLogic()
+      const entityId = mockTilemapData.entity.id
+      const entityInStore = sceneStore.activeScene.entities.find(e => e.id === entityId)
+      entityInStore.components.Tilemap.data = { '1,1': 4 }
+
+      logic.applyTileDataMutation({}, 'Clear Tilemap')
+      expect(entityInStore.components.Tilemap.data).toEqual({})
+
+      logic.undo()
+      expect(entityInStore.components.Tilemap.data).toEqual({ '1,1': 4 })
+    })
+
+    it('TM-09: resets invalid activeTool to select when switching from shape_editor to tilemap tab', () => {
+      workspaceStore.openTab({ id: 'shape_1', name: 'Shape', type: 'shape_editor' })
+      workspaceStore.setTool('polygon')
+      expect(workspaceStore.activeTool).toBe('polygon')
+
+      workspaceStore.setActiveTab(mockTilemapData.entity.id)
+      expect(workspaceStore.activeTool).toBe('select')
+    })
+
+    it('syncs marqueeMode button with Ctrl hold/release (Ctrl has priority and preserves activeTool on temporary hold)', () => {
+      const Host = defineComponent({
+        setup() {
+          useTilemapLogic({ bindGlobalListeners: true })
+          return () => null
+        }
+      })
+
+      const wrapper = mount(Host)
+
+      // 1. Marquee OFF + hold Ctrl while on brush -> turns ON (keeps brush tool), release -> turns OFF
+      workspaceStore.setTileSelection({ x: 0, y: 0, w: 1, h: 1 })
+      expect(workspaceStore.activeTool).toBe('brush')
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(false)
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(true)
+      expect(workspaceStore.activeTool).toBe('brush')
+
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(false)
+      expect(workspaceStore.activeTool).toBe('brush')
+
+      // 2. Marquee ON via button + hold Ctrl -> stays ON (no-op), release Ctrl -> turns OFF
+      workspaceStore.setMarqueeMode(true)
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(true)
+      expect(workspaceStore.activeTool).toBe('select')
+
+      const spy = vi.spyOn(workspaceStore, 'setMarqueeMode')
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(true)
+      expect(spy).not.toHaveBeenCalled()
+
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(false)
+      expect(spy).toHaveBeenCalledWith(false)
+      spy.mockRestore()
+
+      // 3. Blur resets stuck Ctrl marquee, but does NOT reset button-only marquee
+      workspaceStore.setMarqueeMode(true)
+      window.dispatchEvent(new Event('blur'))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(true)
+
+      workspaceStore.setMarqueeMode(false)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(true)
+      window.dispatchEvent(new Event('blur'))
+      expect(workspaceStore.tilemapContext.marqueeMode).toBe(false)
+
+      wrapper.unmount()
     })
   })
 })

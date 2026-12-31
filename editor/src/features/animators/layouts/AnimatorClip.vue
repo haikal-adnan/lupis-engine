@@ -61,7 +61,7 @@
               <div v-show="dragState.targetId === node.id && dragState.position === 'top'" class="absolute -top-[1px] left-1 right-1 h-[2px] bg-primary z-10 pointer-events-none rounded-full"></div>
 
               <div class="group flex items-center w-full py-2 px-2 cursor-pointer transition-all duration-200 relative my-0.5"
-                draggable="true"
+                :draggable="!isTouchDevice"
                 @dragstart.stop="onDragStart($event, node)"
                 @dragover.prevent.stop="onDragOver($event, node)"
                 @dragleave.prevent.stop="onDragLeave"
@@ -91,6 +91,17 @@
                   {{ node._uiChildren?.length || 0 }}
                 </span>
                 <PlayCircle v-else-if="activeClipId === node.id" class="w-4 h-4 text-primary shrink-0 ml-1" />
+                <button
+                  type="button"
+                  class="shrink-0 ml-0.5 p-1 rounded hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer border-0 bg-transparent flex items-center justify-center"
+                  :class="isTouchDevice || activeClipId === node.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+                  aria-label="Node actions"
+                  title="Actions"
+                  data-testid="animator-tree-node-actions-btn"
+                  @click.stop="openNodeActionMenu($event, node)"
+                >
+                  <MoreVertical class="w-3.5 h-3.5" />
+                </button>
               </div>
 
               <div v-show="dragState.targetId === node.id && dragState.position === 'bottom'" class="absolute -bottom-[1px] left-1 right-1 h-[2px] bg-primary z-10 pointer-events-none rounded-full"></div>
@@ -105,7 +116,7 @@
                 <div v-show="dragState.targetId === child.id && dragState.position === 'top'" class="absolute -top-[1px] left-0 right-0 h-[2px] bg-primary z-10 pointer-events-none rounded-full"></div>
 
                 <div class="group flex items-center w-full my-0.5 px-2.5 py-2 rounded-lg cursor-pointer transition-all duration-200 border"
-                  draggable="true"
+                  :draggable="!isTouchDevice"
                   @dragstart.stop="onDragStart($event, child)"
                   @dragover.prevent.stop="onDragOver($event, child)"
                   @dragleave.prevent.stop="onDragLeave"
@@ -124,6 +135,17 @@
                   <Film class="w-4 h-4 mr-2 shrink-0" :class="activeClipId === child.id ? 'text-primary' : 'opacity-60'" />
                   <span class="text-sm font-medium flex-grow truncate">{{ child.scriptId }}</span>
                   <PlayCircle v-if="activeClipId === child.id" class="w-4 h-4 text-primary opacity-80 shrink-0 ml-1" />
+                  <button
+                    type="button"
+                    class="shrink-0 ml-0.5 p-1 rounded hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer border-0 bg-transparent flex items-center justify-center"
+                    :class="isTouchDevice || activeClipId === child.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+                    aria-label="Node actions"
+                    title="Actions"
+                    data-testid="animator-tree-node-actions-btn"
+                    @click.stop="openNodeActionMenu($event, child)"
+                  >
+                    <MoreVertical class="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
                 <div v-show="dragState.targetId === child.id && dragState.position === 'bottom'" class="absolute -bottom-[1px] left-0 right-0 h-[2px] bg-primary z-10 pointer-events-none rounded-full"></div>
@@ -172,6 +194,7 @@ const handlers = {
 
 const { contextMenu, openMenu, closeMenu } = useAnimatorMenu(handlers);
 const searchQuery = ref('');
+const isTouchDevice = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
 
 const filteredTreeData = computed(() => {
   if (!searchQuery.value) return treeVisualData.value;
@@ -255,6 +278,16 @@ const selectedInside = (parent) => parent._uiChildren?.some(c => c.id === active
 const handleContextMenu = (event, node) => {
   if (node && node.type === 'clip' && activeClipId.value !== node.id) selectClip(node.id);
   openMenu(event, node);
+};
+
+const openNodeActionMenu = (event, node) => {
+  const rect = event.currentTarget.getBoundingClientRect();
+  handleContextMenu({
+    clientX: rect.left,
+    clientY: rect.bottom,
+    preventDefault() {},
+    stopPropagation() {}
+  }, node);
 };
 
 const handleKeyDown = (e) => {

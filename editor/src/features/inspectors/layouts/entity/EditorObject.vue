@@ -150,7 +150,10 @@
         v-model="selectDropdownValue" 
         :options="tagOptions" 
         :editable="false" 
+        :show-action="true"
+        action-label="Manage Tag"
         placeholder="Select tag..." 
+        @action="handleOpenManageTags"
         @select="handleSelectTagFromDropdown"
         data-testid="object-tag-select"
       />
@@ -393,6 +396,18 @@ const applyTagsToEntity = (newTags) => {
   }
 
   markAsOverridden()
+}
+
+const handleOpenManageTags = () => {
+  selectDropdownValue.value = ''
+  workspaceStore.openProjectSettingsTab()
+  if (typeof window !== 'undefined') {
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('lupis:settings-focus', {
+        detail: { tab: 'project', section: 'tags' }
+      }))
+    }, 0)
+  }
 }
 
 const handleSelectTagFromDropdown = (chosenTag) => {

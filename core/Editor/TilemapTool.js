@@ -14,6 +14,7 @@ export default class TilemapTool {
 
         this._isPanning = false;
         this._lastPanPos = { x: 0, y: 0 };
+        this._waitForPointerRelease = false;
     }
 
     update() {
@@ -22,7 +23,19 @@ export default class TilemapTool {
 
         const activeTool = editors.activeTool || 'select';
         const activeId = editors.activeTabId;
+        const activeTab = Array.isArray(editors.tabs)
+            ? editors.tabs.find(t => String(t.id) === String(activeId))
+            : null;
         const entity = TilemapMath.findEntity(this.world, activeId);
+        const isTilemapTab = activeTab
+            ? activeTab.type === 'tilemap'
+            : (Boolean(activeId) && String(activeId) !== 'scene' && Boolean(entity?.components?.Tilemap));
+
+        if (!isTilemapTab || !entity?.components?.Tilemap) {
+            this._isPanning = false;
+            return;
+        }
+
         const touch = this.input?.touch;
 
         // Abort active stroke if user switches to 2-finger pinch/pan gesture
@@ -44,13 +57,27 @@ export default class TilemapTool {
             return;
         }
 
-        // Mode Hand / Spacebar Panning
-        if (activeTool === 'hand' || this.input?.keyboard?.isDown('Space')) {
+        const camCtrl = this.game?.cameraController;
+        const isCameraControllerPanning = Boolean(
+            camCtrl?.panToolActive ||
+            camCtrl?.spaceKeyHeld ||
+            camCtrl?.isDragging ||
+            this.input?.keyboard?.isDown?.('Space')
+        );
+
+        if (isCameraControllerPanning) {
+            this._isPanning = false;
+            if (this.operations?.activeStroke) {
+                this.operations.endStroke(entity, entity.components.Tilemap);
+            }
+            return;
+        }
+
+        if (activeTool === 'hand') {
             this._handlePan();
             return;
         }
 
-        if (!entity?.components?.Tilemap) return;
         const tm = entity.components.Tilemap;
         const gridPos = TilemapMath.getMouseGridPosition(this.game, entity, tm);
 
@@ -75,11 +102,12 @@ export default class TilemapTool {
             this.input?.keyboard?.isDown?.('Meta') || 
             this.input?.keyboard?.ctrl
         );
-        const isMarqueeMode = Boolean(isCtrlDown || editors.tilemapContext?.marqueeMode);
+        const isMarqueeToggle = Boolean(editors.tilemapContext?.marqueeMode);
+        const isMarqueeMode = isCtrlDown || isMarqueeToggle;
 
         // --- IF CARRYING DRAG STATE OR SELECT TOOL / MARQUEE MODE ---
         if (editors.dragState || activeTool === 'select' || (isMarqueeMode && activeTool !== 'eraser')) {
-            this.selection.handleSelectionAndMove(this.input, entity, tm, gridPos, editors, isMarqueeMode);
+            this.selection.handleSelectionAndMove(this.input, entity, tm, gridPos, editors, isCtrlDown, isMarqueeToggle);
             return;
         }
 
@@ -100,6 +128,13 @@ export default class TilemapTool {
             (touch?.isPressed && touch.touches?.length === 1)
         );
 
+        if (this._waitForPointerRelease) {
+            if (!isPrimaryDown) {
+                this._waitForPointerRelease = false;
+            }
+            return;
+        }
+
         // Clear marquee when painting normally without Ctrl / marqueeMode
         if (isPrimaryPressed && !isMarqueeMode) {
             editors.marqueeSelection = null;
@@ -116,12 +151,15 @@ export default class TilemapTool {
                         }
                         break;
                     case 'bucket':
-                        if (editors.tileSelection) {
+                        if (isPrimaryPressed && editors.tileSelection) {
                             this.operations.handleBucket(this.world, entity, tm, gridPos.x, gridPos.y, editors.tileSelection);
                         }
                         break;
                     case 'eyedropper':
-                        this.operations.handleEyedropper(this.world, tm, gridPos.x, gridPos.y);
+                        if (isPrimaryPressed) {
+                            this.operations.handleEyedropper(this.world, tm, gridPos.x, gridPos.y);
+                            this._waitForPointerRelease = true;
+                        }
                         break;
                 }
             }
@@ -130,8 +168,41 @@ export default class TilemapTool {
         }
     }
 
+    onToolChanged(editors) {
+        const entity = TilemapMath.findEntity(this.world, editors?.activeTabId);
+        if (this.operations?.activeStroke && entity?.components?.Tilemap) {
+            this.operations.endStroke(entity, entity.components.Tilemap);
+        }
+        this._isPanning = false;
+        this._waitForPointerRelease = false;
+        if (this.selection) {
+            this.selection.mouseDownPos = null;
+            this.selection.isSelecting = false;
+            this.selection.isDragging = false;
+            this.selection.dragHasMoved = false;
+            this.selection.isErasingMarquee = false;
+        }
+        if (editors) {
+            editors.dragState = null;
+            if (editors.activeTool !== 'select') {
+                editors.marqueeSelection = null;
+            }
+        }
+    }
+
+    onTabChanged(editors, prevTabId) {
+        if (this.operations?.activeStroke) {
+            const prevEntity = TilemapMath.findEntity(this.world, prevTabId);
+            if (prevEntity?.components?.Tilemap) {
+                this.operations.endStroke(prevEntity, prevEntity.components.Tilemap);
+            }
+        }
+        this._resetState(editors);
+    }
+
     _resetState(editors) {
         this._isPanning = false;
+        this._waitForPointerRelease = false;
         if (this.operations) {
             this.operations.activeStroke = null;
         }

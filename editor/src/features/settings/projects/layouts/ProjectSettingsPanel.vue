@@ -17,7 +17,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import { Activity, FolderSync, Database, Box, SlidersHorizontal, Info } from 'lucide-vue-next';
 
 import { SettingsSidebar, SettingsContent } from '@settings/settings.js';
@@ -84,8 +84,26 @@ const checkRestartPrompt = async () => {
   }
 };
 
-onMounted(captureSnapshot);
+const handleSettingsFocus = async (event) => {
+  const { tab, section } = event?.detail || {};
+  if (tab && (tab === ABOUT_TAB.id || TABS.some(t => t.id === tab))) {
+    activeTab.value = tab;
+  }
+  if (section) {
+    await nextTick();
+    const target = document.querySelector(`[data-testid="settings-section-${section}"]`);
+    target?.scrollIntoView?.({ block: 'start' });
+  }
+};
+
+onMounted(() => {
+  captureSnapshot();
+  window.addEventListener('lupis:settings-focus', handleSettingsFocus);
+});
 onActivated(captureSnapshot);
 onDeactivated(checkRestartPrompt);
-onBeforeUnmount(checkRestartPrompt);
+onBeforeUnmount(() => {
+  window.removeEventListener('lupis:settings-focus', handleSettingsFocus);
+  checkRestartPrompt();
+});
 </script>
