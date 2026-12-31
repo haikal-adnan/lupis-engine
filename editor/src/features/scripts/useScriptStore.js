@@ -578,8 +578,9 @@ export const useScriptStore = defineStore('script', {
         ? node.dynamicMode
         : (blueprintItem?.dynamicMode || 'none');
 
-      const isDynamicInput = effectiveMode === 'sequential' || effectiveMode === 'inputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || Boolean(node.isCustomScript) || node.type === 'customScript';
-      const isDynamicOutput = effectiveMode === 'outputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || Boolean(node.isCustomScript) || node.type === 'customScript';
+      const isCustom = Boolean(node.isCustomScript) || node.type === 'customScript' || (typeof node.type === 'string' && node.type.startsWith('custom_'));
+      const isDynamicInput = effectiveMode === 'sequential' || effectiveMode === 'inputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || isCustom;
+      const isDynamicOutput = effectiveMode === 'outputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || isCustom;
 
       if (type === 'input' && !isDynamicInput) return;
       if (type === 'output' && !isDynamicOutput) return;
@@ -594,7 +595,7 @@ export const useScriptStore = defineStore('script', {
         if (node.inputs.some(p => p.id === newPort.id)) return;
         node.inputs.push(newPort);
 
-        if (effectiveMode === 'sequential') {
+        if (effectiveMode === 'sequential' && !isCustom) {
           const { syncDynamicInputsAndCode } = useNodeBlueprint();
           if (typeof syncDynamicInputsAndCode === 'function') {
             syncDynamicInputsAndCode(node);
@@ -625,8 +626,9 @@ export const useScriptStore = defineStore('script', {
         ? node.dynamicMode
         : (blueprintItem?.dynamicMode || 'none');
 
-      const isDynamicInput = effectiveMode === 'sequential' || effectiveMode === 'inputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || Boolean(node.isCustomScript) || node.type === 'customScript';
-      const isDynamicOutput = effectiveMode === 'outputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || Boolean(node.isCustomScript) || node.type === 'customScript';
+      const isCustom = Boolean(node.isCustomScript) || node.type === 'customScript' || (typeof node.type === 'string' && node.type.startsWith('custom_'));
+      const isDynamicInput = effectiveMode === 'sequential' || effectiveMode === 'inputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || isCustom;
+      const isDynamicOutput = effectiveMode === 'outputProperty' || effectiveMode === 'switch' || effectiveMode === 'keyboard' || node.type === 'logicSwitch' || node.type === 'eventOnKey' || node.type === 'eventAdvancedKey' || isCustom;
 
       if (type === 'input' && !isDynamicInput) return;
       if (type === 'output' && !isDynamicOutput) return;
@@ -637,7 +639,7 @@ export const useScriptStore = defineStore('script', {
           !(e.target === nodeId && e.targetHandle === portId)
         );
 
-        if (effectiveMode === 'sequential') {
+        if (effectiveMode === 'sequential' && !isCustom) {
           const { syncDynamicInputsAndCode } = useNodeBlueprint();
           if (typeof syncDynamicInputsAndCode === 'function') {
             syncDynamicInputsAndCode(node);

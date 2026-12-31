@@ -476,7 +476,10 @@ export function useDynamicPortManager() {
   function removeDynamicPort(node, portId, type = 'input') {
     if (!node) return;
 
-    if (PROTECTED_PORTS.includes(portId)) {
+    const activeNode = scriptStore.activeScript?.nodes?.find(n => n.id === node.id) || node;
+    const isCustom = isUserCustomNode(activeNode);
+
+    if (!isCustom && PROTECTED_PORTS.includes(portId)) {
       showPop({
         title: 'Protected Port',
         message: `Port "${portId}" is a core node port and cannot be removed.`,
@@ -486,7 +489,7 @@ export function useDynamicPortManager() {
       return;
     }
 
-    if (node.type === 'logicSwitch') {
+    if (!isCustom && activeNode.type === 'logicSwitch') {
       if (portId === 'value' || portId === 'onDefault' || portId === 'execIn') {
         showPop({
           title: 'Protected Port',
@@ -498,7 +501,7 @@ export function useDynamicPortManager() {
       }
     }
 
-    if (node.type === 'eventOnKey' || node.type === 'eventAdvancedKey') {
+    if (!isCustom && (activeNode.type === 'eventOnKey' || activeNode.type === 'eventAdvancedKey')) {
       if (portId === 'action') {
         showPop({
           title: 'Protected Port',
@@ -510,7 +513,6 @@ export function useDynamicPortManager() {
       }
     }
 
-    const activeNode = scriptStore.activeScript?.nodes?.find(n => n.id === node.id) || node;
     const portList = type === 'input' ? activeNode.inputs : activeNode.outputs;
     const target = portList.find(p => p.id === portId);
     const targetId = target ? target.id : portId;
@@ -520,9 +522,9 @@ export function useDynamicPortManager() {
       (type === 'output' && e.source === activeNode.id && e.sourceHandle === targetId)
     );
 
-    // Identify paired port to remove in dual-port nodes
+    // Identify paired port to remove in dual-port system nodes
     let pairedPort = null;
-    if (activeNode.type === 'logicSwitch') {
+    if (!isCustom && activeNode.type === 'logicSwitch') {
       if (type === 'input' && String(targetId).startsWith('case')) {
         const caseIdx = String(targetId).replace('case', '');
         pairedPort = { type: 'output', id: `onCase${caseIdx}` };
@@ -530,7 +532,7 @@ export function useDynamicPortManager() {
         const caseIdx = String(targetId).replace('onCase', '');
         pairedPort = { type: 'input', id: `case${caseIdx}` };
       }
-    } else if (activeNode.type === 'eventOnKey' || activeNode.type === 'eventAdvancedKey') {
+    } else if (!isCustom && (activeNode.type === 'eventOnKey' || activeNode.type === 'eventAdvancedKey')) {
       if (type === 'input' && String(targetId).startsWith('key')) {
         const keyIdx = String(targetId).replace('key', '');
         pairedPort = { type: 'output', id: `onKey${keyIdx}` };
@@ -547,18 +549,23 @@ export function useDynamicPortManager() {
       scriptStore.removeNodePort(activeNode.id, pairedPort.type, pairedPort.id);
     }
 
-    // Clean up cached values and switch cases
+    // Clean up cached input data and switch cases
     const freshNode = scriptStore.activeScript?.nodes?.find(n => n.id === node.id) || activeNode;
-    if (freshNode.data?.values) {
-      if (type === 'input') {
-        delete freshNode.data.values[targetId];
-      }
-      if (pairedPort && pairedPort.type === 'input') {
-        delete freshNode.data.values[pairedPort.id];
-      }
+    const cleanInputPortData = (data, id) => {
+      if (!data) return;
+      if (data.values) delete data.values[id];
+      if (data.valueModes) delete data.valueModes[id];
+      if (data.variableBindings) delete data.variableBindings[id];
+      if (data.variableModifiers) delete data.variableModifiers[id];
+    };
+    if (type === 'input') {
+      cleanInputPortData(freshNode.data, targetId);
+    }
+    if (pairedPort && pairedPort.type === 'input') {
+      cleanInputPortData(freshNode.data, pairedPort.id);
     }
 
-    if (freshNode.type === 'logicSwitch') {
+    if (!isCustom && freshNode.type === 'logicSwitch') {
       syncSwitchCases(freshNode);
     }
 

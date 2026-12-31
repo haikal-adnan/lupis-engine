@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
+import { mount } from '@vue/test-utils';
 import { 
   getCustomInspectorForNode, 
   isNodeManagedByCustomInspector,
@@ -11,7 +12,9 @@ import {
   StringFormatInspector,
   MathChainInspector,
   CustomScriptInspector,
-  useNodeLogic
+  NodeData,
+  useNodeLogic,
+  useDynamicPortManager
 } from '@nodes/nodes.js';
 import { useScriptStore } from '@scripts/scripts.js';
 import { useProjectStore } from '@projects/projects.js';
@@ -611,6 +614,131 @@ describe('Custom Inspectors & Custom Script Management', () => {
       expect(contextMenu.value.visible).toBe(true);
       const saveItem = contextMenu.value.items.find(i => i.label === 'Save as Blueprint');
       expect(saveItem).toBeDefined();
+    });
+  });
+
+  describe('Custom Node Parameters & Port Deletion Sync', () => {
+    it('hides + Add Value and other dynamic add buttons in NodeData for custom nodes', () => {
+      const scriptStore = useScriptStore();
+      const customSeqNode = {
+        id: 'custom_from_math_add',
+        type: 'mathAdd',
+        isCustomScript: true,
+        originalType: 'mathAdd',
+        dynamicMode: 'sequential',
+        inputs: [
+          { id: 'hp', label: 'hp', dataType: 'number', color: '#64B5F6' },
+          { id: 'bonus', label: 'bonus', dataType: 'number', color: '#64B5F6' }
+        ],
+        outputs: [{ id: 'result', label: 'result', dataType: 'number', color: '#64B5F6' }],
+        data: { values: { hp: 10, bonus: 5 }, code: 'outputs.result = inputs.hp + inputs.bonus;\nreturn;' }
+      };
+
+      scriptStore.activeScript = {
+        id: 'script_custom_nodedata',
+        nodes: [customSeqNode],
+        edges: []
+      };
+      scriptStore.selectedNodeId = customSeqNode.id;
+
+      const wrapper = mount(NodeData, {
+        props: { node: customSeqNode }
+      });
+
+      expect(wrapper.text()).not.toContain('+ Add Value');
+      expect(wrapper.text()).not.toContain('+ Add Case');
+      expect(wrapper.text()).not.toContain('+ Add Key');
+      expect(wrapper.findAll('[data-testid="node-inspector-port-row"]')).toHaveLength(2);
+    });
+
+    it('syncs port deletion for custom nodes: removes from NodeData, cleans input metadata, keeps custom code & labels, and allows deleting core port IDs', async () => {
+      const scriptStore = useScriptStore();
+      const customCode = 'outputs.result = inputs.bonus * 2;\nreturn;';
+      const customNode = {
+        id: 'custom_del_sync',
+        type: 'mathAdd',
+        isCustomScript: true,
+        originalType: 'mathAdd',
+        dynamicMode: 'sequential',
+        inputs: [
+          { id: 'execIn', dataType: 'execution', color: '#FFFFFF' },
+          { id: 'hp', label: 'hp', dataType: 'number', color: '#64B5F6' },
+          { id: 'bonus', label: 'bonus', dataType: 'number', color: '#64B5F6' }
+        ],
+        outputs: [{ id: 'result', label: 'result', dataType: 'number', color: '#64B5F6' }],
+        data: {
+          values: { hp: 100, bonus: 25 },
+          valueModes: { hp: 'variable', bonus: 'input' },
+          variableBindings: { hp: 'var_hp' },
+          variableModifiers: { hp: { type: 'add', value: 5 } },
+          code: customCode
+        }
+      };
+
+      scriptStore.activeScript = {
+        id: 'script_del_sync',
+        nodes: [customNode],
+        edges: [
+          { id: 'e_hp', source: 'n0', sourceHandle: 'out', target: 'custom_del_sync', targetHandle: 'hp' }
+        ]
+      };
+      scriptStore.selectedNodeId = customNode.id;
+
+      const wrapper = mount(NodeData, {
+        props: { node: customNode }
+      });
+
+      const manager = useDynamicPortManager();
+      manager.removeDynamicPort(customNode, 'hp', 'input');
+      await wrapper.vm.$nextTick();
+
+      const updated = scriptStore.activeScript.nodes[0];
+      expect(updated.inputs.map(p => p.id)).toEqual(['execIn', 'bonus']);
+      expect(updated.inputs[1].label).toBe('bonus');
+      expect(updated.data.code).toBe(customCode);
+      expect(updated.data.values.hp).toBeUndefined();
+      expect(updated.data.valueModes.hp).toBeUndefined();
+      expect(updated.data.variableBindings.hp).toBeUndefined();
+      expect(updated.data.variableModifiers.hp).toBeUndefined();
+      expect(updated.data.values.bonus).toBe(25);
+      expect(scriptStore.activeScript.edges).toHaveLength(0);
+      expect(wrapper.findAll('[data-testid="node-inspector-port-row"]')).toHaveLength(1);
+      expect(wrapper.find('[data-port-id="hp"]').exists()).toBe(false);
+
+      // Custom node can delete execIn without being blocked as a protected system port
+      manager.removeDynamicPort(updated, 'execIn', 'input');
+      expect(scriptStore.activeScript.nodes[0].inputs.map(p => p.id)).toEqual(['bonus']);
+    });
+
+    it('does not trigger paired port deletion on custom nodes converted from logicSwitch', () => {
+      const scriptStore = useScriptStore();
+      const customSwitch = {
+        id: 'custom_switch',
+        type: 'logicSwitch',
+        isCustomScript: true,
+        originalType: 'logicSwitch',
+        dynamicMode: 'switch',
+        inputs: [
+          { id: 'case0', label: 'case0', dataType: 'string' }
+        ],
+        outputs: [
+          { id: 'onCase0', label: 'onCase0', dataType: 'execution' }
+        ],
+        data: { values: { case0: 'a' }, code: 'return;' }
+      };
+
+      scriptStore.activeScript = {
+        id: 'script_custom_switch',
+        nodes: [customSwitch],
+        edges: []
+      };
+
+      const manager = useDynamicPortManager();
+      manager.removeDynamicPort(customSwitch, 'case0', 'input');
+
+      const updated = scriptStore.activeScript.nodes[0];
+      expect(updated.inputs).toEqual([]);
+      expect(updated.outputs.map(p => p.id)).toEqual(['onCase0']);
     });
   });
 });

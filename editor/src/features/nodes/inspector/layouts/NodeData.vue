@@ -271,7 +271,7 @@
         </PropertyRow>
       </template>
 
-      <template v-if="effectiveDynamicMode === 'outputProperty'">
+      <template v-if="!isCustomNode && effectiveDynamicMode === 'outputProperty'">
         <template v-for="port in nonExecutionOutputs" :key="'out-port-'+port.id">
           <PropertyRow :label="port.label || formatLabel(port.id)">
             <template #actions>
@@ -351,7 +351,7 @@
 <script setup>
 import { computed } from 'vue';
 import { Sliders, Variable, Edit3, Plus } from 'lucide-vue-next';
-import { VariableInputGroup, VariableSelect, useNodeInspector, useVariableConfig, useNodeBlueprint } from '@nodes/nodes.js';
+import { VariableInputGroup, VariableSelect, useNodeInspector, useVariableConfig, useNodeBlueprint, isUserCustomNode } from '@nodes/nodes.js';
 import { PropertySection, PropertyRow, BaseInput, BaseNumber, BaseSelect, IconButton } from '@components/components.js';
 import { useScriptStore } from '@scripts/scripts.js';
 import { useProjectStore } from '@projects/projects.js';
@@ -433,26 +433,32 @@ const getVariableSetInputPort = (index) => {
   return node.value.inputs.find(p => p.id === expectedId) || null;
 };
 
+const isCustomNode = computed(() => {
+  return isUserCustomNode(node.value);
+});
+
 const isSwitchNode = computed(() => {
-  return node.value?.type === 'logicSwitch';
+  return !isCustomNode.value && node.value?.type === 'logicSwitch';
 });
 
 const isKeyNode = computed(() => {
-  return node.value?.type === 'eventOnKey' || node.value?.type === 'eventAdvancedKey';
+  return !isCustomNode.value && (node.value?.type === 'eventOnKey' || node.value?.type === 'eventAdvancedKey');
 });
 
 const isDynamicNode = computed(() => {
+  if (isCustomNode.value) return false;
   const mode = effectiveDynamicMode.value;
   return mode === 'inputProperty' || mode === 'outputProperty' || mode === 'sequential' || mode === 'switch' || mode === 'keyboard' || isSwitchNode.value || isKeyNode.value;
 });
 
 const isPropertyNode = computed(() => {
+  if (isCustomNode.value) return false;
   const mode = effectiveDynamicMode.value;
   return mode === 'inputProperty' || mode === 'outputProperty';
 });
 
 const isSequentialNode = computed(() => {
-  return effectiveDynamicMode.value === 'sequential';
+  return !isCustomNode.value && effectiveDynamicMode.value === 'sequential';
 });
 
 const nextSequentialNumber = computed(() => {

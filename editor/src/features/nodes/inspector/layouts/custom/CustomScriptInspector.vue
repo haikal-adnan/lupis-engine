@@ -1,5 +1,5 @@
 <template>
-  <NodeData />
+  <NodeData :node="node" />
 </template>
 
 <script setup>
