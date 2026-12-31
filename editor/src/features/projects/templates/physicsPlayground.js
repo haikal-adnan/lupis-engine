@@ -34,20 +34,25 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
   });
 
   const probeTransform = createNodeFromBlueprint('getTransform', {
-    position: { x: 48, y: 312 },
+    position: { x: 48, y: 648 },
+    addOutputs: ['x', 'y'],
+    values: { targetEntity: 'self' }
+  });
+  const overlapTransform = createNodeFromBlueprint('getTransform', {
+    position: { x: 48, y: 840 },
     addOutputs: ['x', 'y'],
     values: { targetEntity: 'self' }
   });
   const radiusQuery = createNodeFromBlueprint('findEntitiesInRadius', {
-    position: { x: 336, y: 312 },
+    position: { x: 336, y: 648 },
     values: { originX: 0, originY: 0, radius: 220, tag: 'Target' }
   });
   const overlapQuery = createNodeFromBlueprint('overlapArea', {
-    position: { x: 336, y: 432 },
+    position: { x: 336, y: 840 },
     values: { originX: 0, originY: 0, shape: 'circle', width: 64, height: 64, radius: 160, tag: 'Target', excludeEntity: 'self' }
   });
   const raycast = createNodeFromBlueprint('raycast2D', {
-    position: { x: 624, y: 312 },
+    position: { x: 336, y: 312 },
     rootData: { execInMode: 'onTick' },
     values: {
       sourceEntity: 'self',
@@ -62,7 +67,7 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
     }
   });
   const setSensorVars = createNodeFromBlueprint('variableSet', {
-    position: { x: 912, y: 312 },
+    position: { x: 624, y: 312 },
     rootData: {
       scope: 'Local',
       variableId: 'rayHit',
@@ -73,18 +78,18 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
     }
   });
   const hudSensorSet = createNodeFromBlueprint('setText', {
-    position: { x: 1200, y: 312 },
+    position: { x: 912, y: 312 },
     addInputs: ['value'],
-    values: { targetEntity: 'hudSensor', value: 'Ray: {local(rayHit)} | Nearby: {local(nearbyCount)}' }
+    values: { targetEntity: 'hudSensor', value: 'Ray: {local(rayHit)} | Nearby: {local(nearbyCount)} | Delivered: {global(deliveredCount)}/2' }
   });
-  const branchOverlap = createNodeFromBlueprint('logicBranch', { position: { x: 624, y: 480 }, rootData: { execInMode: 'onTick' } });
+  const branchOverlap = createNodeFromBlueprint('logicBranch', { position: { x: 624, y: 840 }, rootData: { execInMode: 'onTick' } });
   const probeColorHit = createNodeFromBlueprint('setShape', {
-    position: { x: 912, y: 480 },
+    position: { x: 912, y: 744 },
     addInputs: ['color'],
     values: { targetEntity: 'probe', color: GREYBOX_COLORS.goal }
   });
   const probeColorIdle = createNodeFromBlueprint('setShape', {
-    position: { x: 912, y: 576 },
+    position: { x: 912, y: 912 },
     addInputs: ['color'],
     values: { targetEntity: 'probe', color: GREYBOX_COLORS.player }
   });
@@ -114,15 +119,174 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
     values: { targetEntity: 'probe', intensity: 4, duration: 0.1 }
   });
 
-  const keyGate = createNodeFromBlueprint('getKeyState', { position: { x: 48, y: 960 }, values: { key: 'g', mode: 'justPressed' } });
-  const branchGate = createNodeFromBlueprint('logicBranch', { position: { x: 336, y: 960 }, rootData: { execInMode: 'onTick' } });
-  const toggleGate = createNodeFromBlueprint('manageCollider', {
-    position: { x: 624, y: 960 },
+  // Carry Target on touch, Follow player, Drop with E
+  const targetPickupTrigger = createNodeFromBlueprint('triggerZone', {
+    position: { x: 48, y: 960 },
+    rootData: { execInMode: 'onTick' },
+    values: { targetEntity: 'self', tag: 'Target' }
+  });
+  const setCandidate = createNodeFromBlueprint('variableSet', {
+    position: { x: 336, y: 960 },
+    rootData: {
+      scope: 'Local',
+      variableId: 'touchedTarget',
+      items: [{ variableId: 'touchedTarget', value: '', dataType: 'string' }]
+    }
+  });
+  const cmpHandsEmpty = createNodeFromBlueprint('logicCompare', {
+    position: { x: 336, y: 1104 },
+    rootData: {
+      valueModes: { a: 'variable' },
+      variableBindings: { a: 'carriedTarget' }
+    },
+    values: { a: '', b: '', compare: 'equal' }
+  });
+  const branchPickup = createNodeFromBlueprint('logicBranch', { position: { x: 624, y: 960 } });
+  const setCarried = createNodeFromBlueprint('variableSet', {
+    position: { x: 912, y: 960 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'carriedTarget',
+      items: [{ variableId: 'carriedTarget', value: '', dataType: 'string' }],
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'touchedTarget' }
+    }
+  });
+
+  const cmpCarrying = createNodeFromBlueprint('logicCompare', {
+    position: { x: 48, y: 1272 },
+    rootData: {
+      valueModes: { a: 'variable' },
+      variableBindings: { a: 'carriedTarget' }
+    },
+    values: { a: '', b: '', compare: 'not_equal' }
+  });
+  const branchFollow = createNodeFromBlueprint('logicBranch', {
+    position: { x: 336, y: 1272 },
+    rootData: { execInMode: 'onTick' }
+  });
+  const carrySelfPos = createNodeFromBlueprint('getTransform', {
+    position: { x: 336, y: 1416 },
+    addOutputs: ['x', 'y'],
+    values: { targetEntity: 'self' }
+  });
+  const setCarriedPos = createNodeFromBlueprint('setTransform', {
+    position: { x: 624, y: 1272 },
+    rootData: {
+      valueModes: { targetEntity: 'variable' },
+      variableBindings: { targetEntity: 'carriedTarget' }
+    },
+    addInputs: ['x', 'y'],
+    values: { targetEntity: '' }
+  });
+
+  const keyDrop = createNodeFromBlueprint('getKeyState', { position: { x: 48, y: 1560 }, values: { key: 'e', mode: 'justPressed' } });
+  const branchDrop = createNodeFromBlueprint('logicBranch', { position: { x: 336, y: 1560 }, rootData: { execInMode: 'onTick' } });
+  const clearCarried = createNodeFromBlueprint('variableSet', {
+    position: { x: 624, y: 1560 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'carriedTarget',
+      items: [{ variableId: 'carriedTarget', value: '', dataType: 'string' }]
+    },
+    values: { value: '' }
+  });
+
+  const moveScript = createScriptTemplate({
+    id: moveScriptId,
+    projectId,
+    scriptId: 'probeMovementScript',
+    type: 'component',
+    localVariables: [
+      { id: 'touchedTarget', name: 'touchedTarget', type: 'string', isExposed: true, defaultValue: '' }
+    ],
+    nodes: [
+      axis, moveNode, keyJump, branchImpulse, impulse,
+      targetPickupTrigger, setCandidate, cmpHandsEmpty, branchPickup, setCarried,
+      cmpCarrying, branchFollow, carrySelfPos, setCarriedPos,
+      keyDrop, branchDrop, clearCarried
+    ],
+    edges: [
+      createEdge(axis.id, 'execOut', moveNode.id, 'execIn'),
+      createEdge(axis.id, 'axisX', moveNode.id, 'velocityX', { type: 'multiply', value: 280 }),
+      createEdge(keyJump.id, 'isDown', branchImpulse.id, 'condition'),
+      createEdge(branchImpulse.id, 'onTrue', impulse.id, 'execIn'),
+
+      createEdge(targetPickupTrigger.id, 'onEnter', setCandidate.id, 'execIn'),
+      createEdge(targetPickupTrigger.id, 'otherEntity', setCandidate.id, 'value'),
+      createEdge(setCandidate.id, 'execOut', branchPickup.id, 'execIn'),
+      createEdge(cmpHandsEmpty.id, 'result', branchPickup.id, 'condition'),
+      createEdge(branchPickup.id, 'onTrue', setCarried.id, 'execIn'),
+
+      createEdge(cmpCarrying.id, 'result', branchFollow.id, 'condition'),
+      createEdge(branchFollow.id, 'onTrue', setCarriedPos.id, 'execIn'),
+      createEdge(carrySelfPos.id, 'x', setCarriedPos.id, 'x'),
+      createEdge(carrySelfPos.id, 'y', setCarriedPos.id, 'y', { type: 'subtract', value: 44 }),
+
+      createEdge(keyDrop.id, 'isDown', branchDrop.id, 'condition'),
+      createEdge(branchDrop.id, 'onTrue', clearCarried.id, 'execIn')
+    ],
+    groups: [
+      createVisualGroup({ title: 'Movement & Impulse', nodeIds: [axis.id, moveNode.id, keyJump.id, branchImpulse.id, impulse.id], collapsed: true }),
+      createVisualGroup({
+        title: 'Carry & Drop Target',
+        nodeIds: [
+          targetPickupTrigger.id, setCandidate.id, cmpHandsEmpty.id, branchPickup.id, setCarried.id,
+          cmpCarrying.id, branchFollow.id, carrySelfPos.id, setCarriedPos.id,
+          keyDrop.id, branchDrop.id, clearCarried.id
+        ],
+        collapsed: true
+      })
+    ]
+  });
+
+  // Sensor zone counts delivered targets; when all 2 are inside (and dropped), open gate
+  const sensorBoxQuery = createNodeFromBlueprint('overlapArea', {
+    position: { x: 48, y: 960 },
+    values: { originX: 500, originY: 800, shape: 'box', width: 200, height: 160, radius: 100, tag: 'Target', excludeEntity: 'self' }
+  });
+  const setDelivered = createNodeFromBlueprint('variableSet', {
+    position: { x: 336, y: 960 },
+    rootData: {
+      execInMode: 'onTick',
+      scope: 'Global',
+      variableId: 'deliveredCount',
+      items: [{ variableId: 'deliveredCount', value: 0, dataType: 'number' }]
+    }
+  });
+  const cmpAllDelivered = createNodeFromBlueprint('logicCompare', {
+    position: { x: 336, y: 1104 },
+    rootData: {
+      valueModes: { a: 'variable' },
+      variableBindings: { a: 'deliveredCount' }
+    },
+    values: { a: 0, b: 2, compare: 'greater_equal' }
+  });
+  const notGateOpen = createNodeFromBlueprint('logicNot', {
+    position: { x: 336, y: 1272 },
+    rootData: {
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'gateOpen' }
+    }
+  });
+  const cmpDropDone = createNodeFromBlueprint('logicCompare', {
+    position: { x: 336, y: 1392 },
+    rootData: {
+      valueModes: { a: 'variable' },
+      variableBindings: { a: 'carriedTarget' }
+    },
+    values: { a: '', b: '', compare: 'equal' }
+  });
+  const canOpenAnd1 = createNodeFromBlueprint('logicAnd', { position: { x: 624, y: 1152 } });
+  const canOpenAnd2 = createNodeFromBlueprint('logicAnd', { position: { x: 912, y: 1248 } });
+  const branchOpenGate = createNodeFromBlueprint('logicBranch', { position: { x: 1200, y: 960 } });
+  const openGateCollider = createNodeFromBlueprint('manageCollider', {
+    position: { x: 1488, y: 960 },
     values: {
       targetEntity: 'toggleGate',
-      operation: 'toggle',
+      operation: 'modify',
       shapeId: 'default',
-      shapeType: 'box',
+      shapeType: 'solid',
       offsetX: 0,
       offsetY: 0,
       width: 40,
@@ -131,30 +295,23 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
       enabled: false
     }
   });
-
-  const moveScript = createScriptTemplate({
-    id: moveScriptId,
-    projectId,
-    scriptId: 'probeMovementScript',
-    type: 'component',
-    localVariables: [],
-    nodes: [
-      axis, moveNode, keyJump, branchImpulse, impulse,
-      keyGate, branchGate, toggleGate
-    ],
-    edges: [
-      createEdge(axis.id, 'execOut', moveNode.id, 'execIn'),
-      createEdge(axis.id, 'axisX', moveNode.id, 'velocityX', { type: 'multiply', value: 280 }),
-      createEdge(keyJump.id, 'isDown', branchImpulse.id, 'condition'),
-      createEdge(branchImpulse.id, 'onTrue', impulse.id, 'execIn'),
-
-      createEdge(keyGate.id, 'isDown', branchGate.id, 'condition'),
-      createEdge(branchGate.id, 'onTrue', toggleGate.id, 'execIn')
-    ],
-    groups: [
-      createVisualGroup({ title: 'Movement & Impulse', nodeIds: [axis.id, moveNode.id, keyJump.id, branchImpulse.id, impulse.id], collapsed: true }),
-      createVisualGroup({ title: 'Runtime Collider Toggle', nodeIds: [keyGate.id, branchGate.id, toggleGate.id], collapsed: true })
-    ]
+  const setGateOpen = createNodeFromBlueprint('variableSet', {
+    position: { x: 1776, y: 960 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'gateOpen',
+      items: [{ variableId: 'gateOpen', value: true, dataType: 'boolean' }]
+    },
+    values: { value: true }
+  });
+  const gateVisualOpen = createNodeFromBlueprint('setShape', {
+    position: { x: 2064, y: 960 },
+    addInputs: ['opacity'],
+    values: { targetEntity: 'toggleGate', opacity: 0.25 }
+  });
+  const notifyGateOpen = createNodeFromBlueprint('uiNotification', {
+    position: { x: 2352, y: 960 },
+    values: { source: 'Physics Playground', message: 'All targets delivered! Gate opened' }
   });
 
   const sensorScript = createScriptTemplate({
@@ -167,15 +324,17 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
       { id: 'nearbyCount', name: 'nearbyCount', type: 'number', isExposed: true, defaultValue: 0 }
     ],
     nodes: [
-      probeTransform, radiusQuery, overlapQuery, raycast, setSensorVars, hudSensorSet,
+      probeTransform, overlapTransform, radiusQuery, overlapQuery, raycast, setSensorVars, hudSensorSet,
       branchOverlap, probeColorHit, probeColorIdle,
-      zoneTrigger, zoneEnterShape, zoneExitShape, solidHit, hitShake
+      zoneTrigger, zoneEnterShape, zoneExitShape, solidHit, hitShake,
+      sensorBoxQuery, setDelivered, cmpAllDelivered, notGateOpen, cmpDropDone, canOpenAnd1, canOpenAnd2, branchOpenGate,
+      openGateCollider, setGateOpen, gateVisualOpen, notifyGateOpen
     ],
     edges: [
       createEdge(probeTransform.id, 'x', radiusQuery.id, 'originX'),
       createEdge(probeTransform.id, 'y', radiusQuery.id, 'originY'),
-      createEdge(probeTransform.id, 'x', overlapQuery.id, 'originX'),
-      createEdge(probeTransform.id, 'y', overlapQuery.id, 'originY'),
+      createEdge(overlapTransform.id, 'x', overlapQuery.id, 'originX'),
+      createEdge(overlapTransform.id, 'y', overlapQuery.id, 'originY'),
       createEdge(raycast.id, 'hasHit', setSensorVars.id, 'value'),
       createEdge(radiusQuery.id, 'count', setSensorVars.id, 'value1'),
       createEdge(raycast.id, 'execOut', setSensorVars.id, 'execIn'),
@@ -186,19 +345,40 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
 
       createEdge(zoneTrigger.id, 'onEnter', zoneEnterShape.id, 'execIn'),
       createEdge(zoneTrigger.id, 'onExit', zoneExitShape.id, 'execIn'),
-      createEdge(solidHit.id, 'onHit', hitShake.id, 'execIn')
+      createEdge(solidHit.id, 'onHit', hitShake.id, 'execIn'),
+
+      createEdge(sensorBoxQuery.id, 'count', setDelivered.id, 'value'),
+      createEdge(setDelivered.id, 'execOut', branchOpenGate.id, 'execIn'),
+      createEdge(cmpAllDelivered.id, 'result', canOpenAnd1.id, 'v0'),
+      createEdge(notGateOpen.id, 'result', canOpenAnd1.id, 'v1'),
+      createEdge(canOpenAnd1.id, 'result', canOpenAnd2.id, 'v0'),
+      createEdge(cmpDropDone.id, 'result', canOpenAnd2.id, 'v1'),
+      createEdge(canOpenAnd2.id, 'result', branchOpenGate.id, 'condition'),
+      createEdge(branchOpenGate.id, 'onTrue', openGateCollider.id, 'execIn'),
+      createEdge(openGateCollider.id, 'execOut', setGateOpen.id, 'execIn'),
+      createEdge(setGateOpen.id, 'execOut', gateVisualOpen.id, 'execIn'),
+      createEdge(gateVisualOpen.id, 'execOut', notifyGateOpen.id, 'execIn')
     ],
     groups: [
       createVisualGroup({
         title: 'Raycast & Spatial Sensors',
         nodeIds: [
-          probeTransform.id, radiusQuery.id, overlapQuery.id,
+          probeTransform.id, overlapTransform.id, radiusQuery.id, overlapQuery.id,
           raycast.id, setSensorVars.id, hudSensorSet.id,
           branchOverlap.id, probeColorHit.id, probeColorIdle.id
         ],
         collapsed: true
       }),
-      createVisualGroup({ title: 'Solid & Trigger Zones', nodeIds: [zoneTrigger.id, zoneEnterShape.id, zoneExitShape.id, solidHit.id, hitShake.id], collapsed: true })
+      createVisualGroup({ title: 'Solid & Trigger Zones', nodeIds: [zoneTrigger.id, zoneEnterShape.id, zoneExitShape.id, solidHit.id, hitShake.id], collapsed: true }),
+      createVisualGroup({
+        title: 'Delivery Sensor & Auto Gate',
+        nodeIds: [
+          sensorBoxQuery.id, setDelivered.id, cmpAllDelivered.id, notGateOpen.id, cmpDropDone.id,
+          canOpenAnd1.id, canOpenAnd2.id, branchOpenGate.id,
+          openGateCollider.id, setGateOpen.id, gateVisualOpen.id, notifyGateOpen.id
+        ],
+        collapsed: true
+      })
     ]
   });
 
@@ -323,8 +503,8 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
       opacity: 0,
       fillOpacity: 0
     }),
-    makeTarget('entTarget1', 'target1', 'entTargetsGroup', 960, 640),
-    makeTarget('entTarget2', 'target2', 'entTargetsGroup', 1220, 820),
+    makeTarget('entTarget1', 'target1', 'entTargetsGroup', 960, 680),
+    makeTarget('entTarget2', 'target2', 'entTargetsGroup', 1220, 840),
     createShapeEntity({
       id: 'entHudGroup',
       scriptId: 'hudGroup',
@@ -345,9 +525,9 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
       parentId: 'entHudGroup',
       x: 0,
       y: -492,
-      width: 820,
+      width: 960,
       height: 32,
-      value: 'Physics & Sensor Playground | A/D: Move | Space: Impulse | G: Toggle Gate',
+      value: 'A/D: Move | Space: Jump | E: Drop Target | Deliver 2 targets to green zone',
       fontSize: 18,
       color: GREYBOX_COLORS.text,
       align: 'center'
@@ -358,11 +538,11 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
       type: 'ui',
       layerId: 'layer_ui_hud',
       parentId: 'entHudGroup',
-      x: -740,
+      x: -650,
       y: -444,
-      width: 340,
+      width: 520,
       height: 32,
-      value: 'Ray: false | Nearby: 0',
+      value: 'Ray: false | Nearby: 0 | Delivered: 0/2',
       fontSize: 18,
       color: GREYBOX_COLORS.text,
       align: 'left'
@@ -393,6 +573,11 @@ export function buildPhysicsPlaygroundTemplate({ projectId, projectName, descrip
     projectName,
     description,
     settings: { initialSceneId: sceneId },
+    globalVariables: [
+      { id: 'carriedTarget', name: 'carriedTarget', type: 'string', defaultValue: '' },
+      { id: 'deliveredCount', name: 'deliveredCount', type: 'number', defaultValue: 0 },
+      { id: 'gateOpen', name: 'gateOpen', type: 'boolean', defaultValue: false }
+    ],
     tags: ['Untagged', 'Player', 'Solid', 'SensorZone', 'Target', 'Gate'],
     scenes: [mainScene],
     prefabs: [],

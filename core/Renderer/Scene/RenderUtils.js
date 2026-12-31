@@ -765,7 +765,7 @@ export default class RenderUtils {
             }
             const newH = measurement.boundsHeight > 0 ? Math.ceil(measurement.boundsHeight) : Math.ceil(fontSize);
             const hasCustomVAlign = alignLine === 'mid' || alignLine === 'bottom' || alignLine === 'center' || alignLine === 'middle';
-            if (!hasCustomVAlign && autoLine && !wrapReferenceText) {
+            if ((Config.ENGINE_MODE === 'editor' || !(rawT.height > 0)) && !hasCustomVAlign && autoLine && !wrapReferenceText) {
                 if (rawT.height !== newH) {
                     rawT.height = newH;
                     trans.height = rawT.height;

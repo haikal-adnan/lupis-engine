@@ -96,7 +96,7 @@ export default class RendererManager {
 
         RenderUtils.beginFrameCache(world);
         try {
-            const pWorld = this._updateWorldProjection(camera);
+            const pWorld = this._updateWorldProjection(camera, alpha);
             
             const { activeTabId, tabs } = world._editors || {};
             const activeTab = tabs?.find(t => String(t.id) === String(activeTabId));
@@ -295,15 +295,23 @@ export default class RendererManager {
         this._resizeDirty = false;
     }
 
-    _updateWorldProjection(camera) {
+    _updateWorldProjection(camera, alpha = 1.0) {
         const viewW = this.canvas.width / camera.scale;
         const viewH = this.canvas.height / camera.scale;
         const hw = viewW * 0.5;
         const hh = viewH * 0.5;
 
+        let camX = camera.x;
+        let camY = camera.y;
+        if (Config.ENGINE_MODE === "runtime" && alpha < 1 && typeof camera._prevX === "number" && typeof camera._prevY === "number") {
+            const t = Math.max(0, Math.min(1, alpha));
+            camX = camera._prevX + (camera.x - camera._prevX) * t;
+            camY = camera._prevY + (camera.y - camera._prevY) * t;
+        }
+
         Mat4.identity(this.projWorld);
 
-        Mat4.ortho(this.projWorld, camera.x - hw, camera.x + hw, camera.y + hh, camera.y - hh, -1, 1);
+        Mat4.ortho(this.projWorld, camX - hw, camX + hw, camY + hh, camY - hh, -1, 1);
         
         this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         

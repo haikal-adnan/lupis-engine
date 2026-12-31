@@ -21,11 +21,11 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
   const camFollow = createNodeFromBlueprint('actionCameraFollow', {
     position: { x: 48, y: 48 },
     rootData: { execInMode: 'onSceneStart' },
-    values: { targetEntity: 'player', smoothSpeed: 8, offsetX: 0, offsetY: 0 }
+    values: { targetEntity: 'player', smoothSpeed: 0.12, offsetX: 0, offsetY: 0 }
   });
 
   const guardMove = createNodeFromBlueprint('stateMachineGuard', {
-    position: { x: 336, y: 240 },
+    position: { x: 48, y: 48 },
     rootData: {
       execInMode: 'onTick',
       valueModes: { state: 'variable' },
@@ -34,47 +34,53 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     values: { state: 'playing', allowedStates: 'playing' }
   });
   const axis = createNodeFromBlueprint('calculateAxis2d', {
-    position: { x: 624, y: 240 },
+    position: { x: 336, y: 48 },
     values: { upKey: 'w', downKey: 's', rightKey: 'd', leftKey: 'a' }
   });
   const moveNode = createNodeFromBlueprint('moveAndSlide', {
-    position: { x: 912, y: 240 },
+    position: { x: 624, y: 48 },
     values: { targetEntity: 'self', velocityX: 0, velocityY: 0, oneWayTag: 'OneWay' }
   });
 
-  const keyJump = createNodeFromBlueprint('getKeyState', { position: { x: 48, y: 480 }, values: { key: 'space', mode: 'justPressed' } });
-  const physInfo = createNodeFromBlueprint('getPhysics', { position: { x: 48, y: 576 }, addOutputs: ['isGrounded'], values: { targetEntity: 'self' } });
-  const canJump = createNodeFromBlueprint('logicAnd', { position: { x: 336, y: 528 } });
-  const branchJump = createNodeFromBlueprint('logicBranch', { position: { x: 624, y: 480 }, rootData: { execInMode: 'onTick' } });
+  const keyJump = createNodeFromBlueprint('getKeyState', { position: { x: 48, y: 312 }, values: { key: 'space', mode: 'justPressed' } });
+  const physInfo = createNodeFromBlueprint('getPhysics', { position: { x: 48, y: 456 }, addOutputs: ['isGrounded'], values: { targetEntity: 'self' } });
+  const canJump = createNodeFromBlueprint('logicAnd', { position: { x: 336, y: 360 } });
+  const branchJump = createNodeFromBlueprint('logicBranch', { position: { x: 624, y: 312 }, rootData: { execInMode: 'onTick' } });
   const setJumpVel = createNodeFromBlueprint('setPhysics', {
-    position: { x: 912, y: 480 },
+    position: { x: 912, y: 312 },
     addInputs: ['velocityY'],
     values: { targetEntity: 'self', velocityY: -620 }
   });
 
+  const keyDrop = createNodeFromBlueprint('getKeyState', { position: { x: 48, y: 600 }, values: { key: 's', mode: 'justPressed' } });
+  const physOneWay = createNodeFromBlueprint('getPhysics', { position: { x: 48, y: 744 }, addOutputs: ['isGroundedOnOneWay'], values: { targetEntity: 'self' } });
+  const canDrop = createNodeFromBlueprint('logicAnd', { position: { x: 336, y: 648 } });
+  const branchDrop = createNodeFromBlueprint('logicBranch', { position: { x: 624, y: 600 }, rootData: { execInMode: 'onTick' } });
+  const setDrop = createNodeFromBlueprint('setPhysics', {
+    position: { x: 912, y: 600 },
+    addInputs: ['dropThrough'],
+    values: { targetEntity: 'self', dropThrough: true }
+  });
+
   const hazardTrigger = createNodeFromBlueprint('triggerZone', {
-    position: { x: 48, y: 744 },
+    position: { x: 48, y: 888 },
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'self', tag: 'Hazard' }
   });
-  const shakeHazard = createNodeFromBlueprint('actionShakeTransform', {
-    position: { x: 336, y: 744 },
-    values: { targetEntity: 'player', intensity: 12, duration: 0.2 }
-  });
-  const restartOnHazard = createNodeFromBlueprint('restartScene', { position: { x: 624, y: 744 } });
+  const restartOnHazard = createNodeFromBlueprint('restartScene', { position: { x: 336, y: 888 } });
   const goalTrigger = createNodeFromBlueprint('triggerZone', {
-    position: { x: 48, y: 864 },
+    position: { x: 48, y: 1128 },
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'self', tag: 'Goal' }
   });
   const hudWin = createNodeFromBlueprint('setText', {
-    position: { x: 336, y: 864 },
+    position: { x: 336, y: 1128 },
     addInputs: ['value'],
     values: { targetEntity: 'hudStatus', value: 'Goal Reached! Press R to Restart' }
   });
-  const keyRestart = createNodeFromBlueprint('getKeyState', { position: { x: 624, y: 864 }, values: { key: 'r', mode: 'justPressed' } });
-  const branchRestart = createNodeFromBlueprint('logicBranch', { position: { x: 912, y: 864 }, rootData: { execInMode: 'onTick' } });
-  const restartOnKey = createNodeFromBlueprint('restartScene', { position: { x: 1200, y: 864 } });
+  const keyRestart = createNodeFromBlueprint('getKeyState', { position: { x: 624, y: 1128 }, values: { key: 'r', mode: 'justPressed' } });
+  const branchRestart = createNodeFromBlueprint('logicBranch', { position: { x: 912, y: 1128 }, rootData: { execInMode: 'onTick' } });
+  const restartOnKey = createNodeFromBlueprint('restartScene', { position: { x: 1200, y: 1128 } });
 
   const cameraScript = createScriptTemplate({
     id: cameraScriptId,
@@ -96,7 +102,8 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     nodes: [
       guardMove, axis, moveNode,
       keyJump, physInfo, canJump, branchJump, setJumpVel,
-      hazardTrigger, shakeHazard, restartOnHazard,
+      keyDrop, physOneWay, canDrop, branchDrop, setDrop,
+      hazardTrigger, restartOnHazard,
       goalTrigger, hudWin, keyRestart, branchRestart, restartOnKey
     ],
     edges: [
@@ -109,18 +116,29 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       createEdge(canJump.id, 'result', branchJump.id, 'condition'),
       createEdge(branchJump.id, 'onTrue', setJumpVel.id, 'execIn'),
 
-      createEdge(hazardTrigger.id, 'onEnter', shakeHazard.id, 'execIn'),
-      createEdge(shakeHazard.id, 'onComplete', restartOnHazard.id, 'execIn'),
+      createEdge(keyDrop.id, 'isDown', canDrop.id, 'v0'),
+      createEdge(physOneWay.id, 'isGroundedOnOneWay', canDrop.id, 'v1'),
+      createEdge(canDrop.id, 'result', branchDrop.id, 'condition'),
+      createEdge(branchDrop.id, 'onTrue', setDrop.id, 'execIn'),
+
+      createEdge(hazardTrigger.id, 'onEnter', restartOnHazard.id, 'execIn'),
       createEdge(goalTrigger.id, 'onEnter', hudWin.id, 'execIn'),
       createEdge(keyRestart.id, 'isDown', branchRestart.id, 'condition'),
       createEdge(branchRestart.id, 'onTrue', restartOnKey.id, 'execIn')
     ],
     groups: [
       createVisualGroup({ title: 'Horizontal Movement', nodeIds: [guardMove.id, axis.id, moveNode.id], collapsed: true }),
-      createVisualGroup({ title: 'Jump', nodeIds: [keyJump.id, physInfo.id, canJump.id, branchJump.id, setJumpVel.id], collapsed: true }),
+      createVisualGroup({
+        title: 'Jump & One-Way Drop',
+        nodeIds: [
+          keyJump.id, physInfo.id, canJump.id, branchJump.id, setJumpVel.id,
+          keyDrop.id, physOneWay.id, canDrop.id, branchDrop.id, setDrop.id
+        ],
+        collapsed: true
+      }),
       createVisualGroup({
         title: 'Hazard & Goal',
-        nodeIds: [hazardTrigger.id, shakeHazard.id, restartOnHazard.id, goalTrigger.id, hudWin.id, keyRestart.id, branchRestart.id, restartOnKey.id],
+        nodeIds: [hazardTrigger.id, restartOnHazard.id, goalTrigger.id, hudWin.id, keyRestart.id, branchRestart.id, restartOnKey.id],
         collapsed: true
       })
     ]
@@ -265,9 +283,10 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       fillOpacity: 0
     }),
     makeSolid('entGround', 'ground', 'entLevelGeometry', 960, 900, 1800, 48),
+    makeSolid('entOneWayPlatLow', 'oneWayPlatLow', 'entLevelGeometry', 420, 760, 180, 20, GREYBOX_COLORS.oneWay, ['OneWay']),
     makeSolid('entPlat1', 'plat1', 'entLevelGeometry', 640, 760, 220, 28),
-    makeSolid('entPlat2', 'plat2', 'entLevelGeometry', 1120, 620, 220, 28),
-    makeSolid('entOneWayPlat', 'oneWayPlat', 'entLevelGeometry', 880, 690, 180, 20, GREYBOX_COLORS.oneWay, ['OneWay']),
+    makeSolid('entPlat2', 'plat2', 'entLevelGeometry', 1160, 620, 220, 28),
+    makeSolid('entOneWayPlat', 'oneWayPlat', 'entLevelGeometry', 880, 690, 200, 20, GREYBOX_COLORS.oneWay, ['OneWay']),
     createShapeEntity({
       id: 'entCoinsGroup',
       scriptId: 'coinsGroup',
@@ -282,7 +301,7 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     }),
     makeCoin('entCoin1', 'coin1', 'entCoinsGroup', 640, 710),
     makeCoin('entCoin2', 'coin2', 'entCoinsGroup', 880, 640),
-    makeCoin('entCoin3', 'coin3', 'entCoinsGroup', 1120, 570),
+    makeCoin('entCoin3', 'coin3', 'entCoinsGroup', 1160, 570),
     createShapeEntity({
       id: 'entInteractiveGroup',
       scriptId: 'interactiveGroup',
@@ -301,7 +320,7 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       type: 'world',
       layerId: 'layer_world_items',
       parentId: 'entInteractiveGroup',
-      x: 920,
+      x: 1320,
       y: 860,
       width: 80,
       height: 32,
@@ -362,7 +381,7 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       y: -484,
       width: 640,
       height: 32,
-      value: 'A/D: Move | Space: Jump | R: Restart',
+      value: 'A/D: Move | Space: Jump | S: Drop | R: Restart',
       fontSize: 18,
       color: GREYBOX_COLORS.text,
       align: 'center'

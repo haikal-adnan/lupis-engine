@@ -57,12 +57,15 @@ export default class ScriptSystem {
         }
 
         for (let i = this.tickRunners.length - 1; i >= 0; i--) {
+            if (i >= this.tickRunners.length) continue;
             const runner = this.tickRunners[i];
             if (!runner || !runner.needsUpdate()) {
                 if (runner) runner._inTickList = false;
                 const last = this.tickRunners.length - 1;
-                if (i !== last) this.tickRunners[i] = this.tickRunners[last];
-                this.tickRunners.length = last;
+                if (last >= 0) {
+                    if (i !== last) this.tickRunners[i] = this.tickRunners[last];
+                    this.tickRunners.length = last;
+                }
                 continue;
             }
 
@@ -96,11 +99,14 @@ export default class ScriptSystem {
         });
 
         for (let i = this.tickRunners.length - 1; i >= 0; i--) {
+            if (i >= this.tickRunners.length) continue;
             const runner = this.tickRunners[i];
             if (!runner || runner.owner === entity || (entity.id && runner.owner?.id === entity.id)) {
                 const last = this.tickRunners.length - 1;
-                if (i !== last) this.tickRunners[i] = this.tickRunners[last];
-                this.tickRunners.length = last;
+                if (last >= 0) {
+                    if (i !== last) this.tickRunners[i] = this.tickRunners[last];
+                    this.tickRunners.length = last;
+                }
             }
         }
     }

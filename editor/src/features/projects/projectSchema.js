@@ -107,7 +107,9 @@ export const projectSchema = (data = {}) => {
           id: v.id || GenerateUUID(),
           name: v.name || "NewGlobalVar",
           type: v.type || "String",
-          defaultValue: v.defaultValue ?? null
+          defaultValue: v.defaultValue ?? null,
+          isExposed: Boolean(v.isExposed ?? false),
+          persist: Boolean(v.persist ?? false)
         }))
       : [],
 

@@ -18,7 +18,7 @@ describe('CreateNewProjectPop', () => {
 
     expect(wrapper.find('[data-testid="template-menu-all"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="template-menu-basic"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="template-menu-playground"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="template-menu-mechanic"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="template-menu-genre"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="template-card-empty"]').exists()).toBe(true);
 
@@ -47,16 +47,17 @@ describe('CreateNewProjectPop', () => {
   it('filters templates via level menu and search input', async () => {
     const wrapper = mountModal();
 
-    await wrapper.find('[data-testid="template-menu-playground"]').trigger('click');
+    await wrapper.find('[data-testid="template-menu-mechanic"]').trigger('click');
     expect(wrapper.find('[data-testid="template-card-empty"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="template-card-physics_playground"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="template-card-puzzle_grid"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="template-card-puzzle_grid"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="template-menu-genre"]').trigger('click');
     expect(wrapper.find('[data-testid="template-card-platformer"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="template-card-top_down"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="template-card-visual_novel"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="template-card-arcade_shooter"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="template-card-bullet_heaven"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="template-card-puzzle_grid"]').exists()).toBe(true);
 
     await wrapper.find('[data-testid="template-search-input"]').setValue('zzzz_no_match');
     expect(wrapper.text()).toContain('No templates match your search.');

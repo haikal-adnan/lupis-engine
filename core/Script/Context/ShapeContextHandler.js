@@ -53,16 +53,24 @@ export function createShapeBuilder(entity) {
       return builder;
     },
 
-    circle(cx, cy, radius, style = {}, segments = 16) {
+    circle(cx, cy, radius, style = {}) {
       const r = Number(radius) || 0;
       if (r <= 0) return builder;
-      const segs = Math.max(6, Math.floor(Number(segments) || 16));
-      const ids = [];
-      for (let i = 0; i < segs; i++) {
-        const ang = (i / segs) * Math.PI * 2;
-        ids.push(pushPoint(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r));
-      }
-      pushPolygon(ids, style);
+      const pCenter = pushPoint(cx, cy);
+      const pEdge = pushPoint(cx + r, cy);
+      elements.push({
+        id: nextId('cir'),
+        type: 'circle',
+        pCenter,
+        pEdge,
+        isFilled: style.isFilled ?? true,
+        fillColor: style.fillColor,
+        fillOpacity: style.fillOpacity,
+        strokeColor: style.strokeColor,
+        strokeOpacity: style.strokeOpacity,
+        strokeWidth: style.strokeWidth ?? 0,
+        enabled: true
+      });
       return builder;
     },
 

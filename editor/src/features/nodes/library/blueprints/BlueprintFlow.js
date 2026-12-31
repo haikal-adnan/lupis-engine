@@ -318,8 +318,10 @@ for (let i = 0; i < list.length; i++) {
   outputs.item = list[i];
   outputs.index = i;
   outputs.loopBody = true;
+  if (typeof context.triggerFlow === 'function') context.triggerFlow('loopBody');
 }
 
+outputs.loopBody = false;
 outputs.completed = true;
 return;`
         }
@@ -650,9 +652,10 @@ if (isSkip && context.state.isTyping) {
   return;
 }
 
-if (!context.state.isTyping) {
+const incomingText = typeof rawInput === 'string' && rawInput.length > 0 ? rawInput : '';
+if (!context.state.isTyping || (incomingText && incomingText !== context.state.cachedTarget)) {
   context.state.isTyping = true;
-  context.state.cachedTarget = typeof rawInput === 'string' && rawInput.length > 0 ? rawInput : (comp && comp.value ? comp.value : '');
+  context.state.cachedTarget = incomingText || (comp && comp.value ? comp.value : '');
   context.state.typewriterIndex = 0;
   context.state.typewriterTimer = 0;
   if (comp) {
@@ -700,6 +703,7 @@ if (typeof context.onTick === 'function') {
       advanceStep(dMs);
     });
   }
+  outputs.execOut = true;
 } else {
   const dMs = Number(context.dt || context.deltaTime || 0.016) * 1000;
   advanceStep(dMs);

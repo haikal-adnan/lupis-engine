@@ -17,27 +17,19 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
   const progressScriptId = 'script_uiProgress_' + ts;
   const widgetsScriptId = 'script_uiWidgets_' + ts;
 
-  const loadStorage = createNodeFromBlueprint('storageGet', {
+  const initBarFill = createNodeFromBlueprint('uiBarSetFill', {
     position: { x: 48, y: 48 },
-    values: { key: 'ui_starter_progress', type: 'number', defaultValue: 0 }
-  });
-  const initProgressVar = createNodeFromBlueprint('variableSet', {
-    position: { x: 336, y: 48 },
     rootData: {
       execInMode: 'onSceneStart',
-      scope: 'Local',
-      variableId: 'progress',
-      items: [{ variableId: 'progress', value: null, dataType: 'number' }]
-    }
-  });
-  const initBarFill = createNodeFromBlueprint('uiBarSetFill', {
-    position: { x: 624, y: 48 },
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'progress' }
+    },
     values: { targetEntity: 'progressFill', value: 0, maxValue: 100, maxWidth: 400 }
   });
   const initCounterText = createNodeFromBlueprint('setText', {
-    position: { x: 912, y: 48 },
+    position: { x: 336, y: 48 },
     addInputs: ['value'],
-    values: { targetEntity: 'counterText', value: 'Progress: {local(progress)} / 100' }
+    values: { targetEntity: 'counterText', value: 'Progress: {global(progress)} / 100' }
   });
 
   const btnEffect = createNodeFromBlueprint('uiButtonScaleEffect', {
@@ -46,7 +38,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     values: { targetEntity: 'actionBtn', useRaycast: true, scaleNormal: 1, scaleHover: 1.05, scalePressed: 0.95, lerpSpeed: 0.25 }
   });
   const clampProgress = createNodeFromBlueprint('mathClamp', {
-    position: { x: 336, y: 384 },
+    position: { x: 48, y: 552 },
     rootData: {
       valueModes: { value: 'variable' },
       variableBindings: { value: 'progress' },
@@ -57,7 +49,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
   const setProgressVar = createNodeFromBlueprint('variableSet', {
     position: { x: 336, y: 288 },
     rootData: {
-      scope: 'Local',
+      scope: 'Global',
       variableId: 'progress',
       items: [{ variableId: 'progress', value: null, dataType: 'number' }]
     }
@@ -66,18 +58,18 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     position: { x: 624, y: 288 },
     values: { targetEntity: 'progressFill', value: 0, maxValue: 100, maxWidth: 400 }
   });
-  const saveProgress = createNodeFromBlueprint('storageSet', {
-    position: { x: 912, y: 288 },
-    values: { key: 'ui_starter_progress', value: 0 }
-  });
   const emitUpdated = createNodeFromBlueprint('actionEmitSignal', {
-    position: { x: 1200, y: 288 },
+    position: { x: 912, y: 288 },
+    rootData: {
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'progress' }
+    },
     values: { signalName: 'progressUpdated', value: 0 }
   });
   const updateCounterText = createNodeFromBlueprint('setText', {
-    position: { x: 1488, y: 288 },
+    position: { x: 1200, y: 288 },
     addInputs: ['value'],
-    values: { targetEntity: 'counterText', value: 'Progress: {local(progress)} / 100' }
+    values: { targetEntity: 'counterText', value: 'Progress: {global(progress)} / 100' }
   });
 
   const onProgressSignal = createNodeFromBlueprint('eventOnSignal', {
@@ -153,29 +145,21 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     projectId,
     scriptId: 'uiProgressScript',
     type: 'component',
-    localVariables: [
-      { id: 'progress', name: 'progress', type: 'number', isExposed: true, defaultValue: 0 }
-    ],
+    localVariables: [],
     nodes: [
-      loadStorage, initProgressVar, initBarFill, initCounterText,
+      initBarFill, initCounterText,
       btnEffect, clampProgress, setProgressVar, updateBarFill,
-      saveProgress, emitUpdated, updateCounterText,
+      emitUpdated, updateCounterText,
       onProgressSignal, notifyUpdated
     ],
     edges: [
-      createEdge(loadStorage.id, 'value', initProgressVar.id, 'value'),
-      createEdge(initProgressVar.id, 'execOut', initBarFill.id, 'execIn'),
-      createEdge(initProgressVar.id, 'valueOut', initBarFill.id, 'value'),
       createEdge(initBarFill.id, 'execOut', initCounterText.id, 'execIn'),
 
       createEdge(clampProgress.id, 'result', setProgressVar.id, 'value'),
       createEdge(btnEffect.id, 'onClick', setProgressVar.id, 'execIn'),
       createEdge(setProgressVar.id, 'execOut', updateBarFill.id, 'execIn'),
       createEdge(setProgressVar.id, 'valueOut', updateBarFill.id, 'value'),
-      createEdge(updateBarFill.id, 'execOut', saveProgress.id, 'execIn'),
-      createEdge(setProgressVar.id, 'valueOut', saveProgress.id, 'value'),
-      createEdge(saveProgress.id, 'execOut', emitUpdated.id, 'execIn'),
-      createEdge(setProgressVar.id, 'valueOut', emitUpdated.id, 'value'),
+      createEdge(updateBarFill.id, 'execOut', emitUpdated.id, 'execIn'),
       createEdge(emitUpdated.id, 'execOut', updateCounterText.id, 'execIn'),
 
       createEdge(onProgressSignal.id, 'execOut', notifyUpdated.id, 'execIn')
@@ -183,14 +167,14 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     groups: [
       createVisualGroup({
         title: 'Load Saved Progress',
-        nodeIds: [loadStorage.id, initProgressVar.id, initBarFill.id, initCounterText.id],
+        nodeIds: [initBarFill.id, initCounterText.id],
         collapsed: true
       }),
       createVisualGroup({
         title: 'Button Press & Progress',
         nodeIds: [
           btnEffect.id, clampProgress.id,
-          setProgressVar.id, updateBarFill.id, saveProgress.id,
+          setProgressVar.id, updateBarFill.id,
           emitUpdated.id, updateCounterText.id
         ],
         collapsed: true
@@ -306,11 +290,12 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       layerId: 'layer_ui_widgets',
       parentId: 'entPanelBg',
       x: 0,
-      y: 0,
-      width: 16,
-      height: 16,
-      opacity: 0,
-      fillOpacity: 0
+      y: -34,
+      width: 400,
+      height: 80,
+      opacity: 1,
+      fillOpacity: 0,
+      outlineWidth: 0
     }),
     createShapeEntity({
       id: 'entProgressBg',
@@ -319,7 +304,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       layerId: 'layer_ui_widgets',
       parentId: 'entProgressGroup',
       x: 0,
-      y: -50,
+      y: -16,
       width: 400,
       height: 24,
       zIndex: 1,
@@ -335,7 +320,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       y: 0,
       anchorX: 0,
       pivotX: 0,
-      width: 40,
+      width: 0,
       height: 24,
       zIndex: 2,
       color: GREYBOX_COLORS.goal
@@ -347,7 +332,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       layerId: 'layer_ui_widgets',
       parentId: 'entProgressGroup',
       x: 0,
-      y: -10,
+      y: 22,
       width: 360,
       height: 32,
       zIndex: 1,
@@ -499,6 +484,9 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     projectName,
     description,
     settings: { initialSceneId: sceneId },
+    globalVariables: [
+      { id: 'progress', name: 'progress', type: 'number', defaultValue: 0, persist: true }
+    ],
     tags: ['Untagged', 'UI'],
     scenes: [mainScene],
     prefabs: [],

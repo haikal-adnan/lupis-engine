@@ -251,12 +251,14 @@ return;`
             { value: 'velocityX', label: 'Velocity X', type: 'number', color: '#64B5F6' },
             { value: 'velocityY', label: 'Velocity Y', type: 'number', color: '#64B5F6' },
             { value: 'isGrounded', label: 'Is Grounded', type: 'boolean', color: '#E57373' },
+            { value: 'isGroundedOnOneWay', label: 'Grounded One-Way', type: 'boolean', color: '#E57373' },
             { value: 'movementState', label: 'Movement State', type: 'string', color: '#F48FB1' },
             { value: 'mass', label: 'Mass', type: 'number', color: '#64B5F6' },
             { value: 'gravityScale', label: 'Gravity Scale', type: 'number', color: '#64B5F6' },
             { value: 'drag', label: 'Drag', type: 'number', color: '#64B5F6' },
             { value: 'enabled', label: 'Enabled', type: 'boolean', color: '#E57373' },
-            { value: 'isFrozen', label: 'Is Frozen', type: 'boolean', color: '#E57373' }
+            { value: 'isFrozen', label: 'Is Frozen', type: 'boolean', color: '#E57373' },
+            { value: 'dropThrough', label: 'Drop Through One-Way', type: 'boolean', color: '#E57373' }
           ],
           code: 
 `const targetId = inputs.targetEntity;
@@ -266,6 +268,7 @@ const phys = context.assert.hasComponent(entity, 'Physics');
 outputs.velocityX = phys.velocityX;
 outputs.velocityY = phys.velocityY;
 outputs.isGrounded = phys.isGrounded;
+outputs.isGroundedOnOneWay = Boolean(phys.isGroundedOnOneWay);
 outputs.movementState = phys.movementState;
 outputs.mass = phys.mass;
 outputs.gravityScale = phys.gravityScale;
@@ -305,7 +308,8 @@ return;`
             { value: 'gravityScale', label: 'Gravity Scale', type: 'number', color: '#64B5F6' },
             { value: 'drag', label: 'Drag', type: 'number', color: '#64B5F6' },
             { value: 'enabled', label: 'Enabled', type: 'boolean', color: '#E57373' },
-            { value: 'isFrozen', label: 'Is Frozen', type: 'boolean', color: '#E57373' }
+            { value: 'isFrozen', label: 'Is Frozen', type: 'boolean', color: '#E57373' },
+            { value: 'dropThrough', label: 'Drop Through One-Way', type: 'boolean', color: '#E57373' }
           ],
           code: 
 `const targetId = inputs.targetEntity;
@@ -330,6 +334,15 @@ if ('enabled' in inputs && inputs.enabled !== '') {
 }
 if ('isFrozen' in inputs && inputs.isFrozen !== '') {
   phys.isFrozen = Boolean(inputs.isFrozen);
+}
+if (inputs.dropThrough && phys.isGroundedOnOneWay) {
+  entity._dropThroughTimer = 0.25;
+  phys._dropThroughTimer = 0.25;
+  entity._dropThroughEntity = phys.groundEntity || null;
+  phys._dropThroughEntity = phys.groundEntity || null;
+  phys.isGrounded = false;
+  phys.isGroundedOnOneWay = false;
+  if (phys.velocityY < 120) phys.velocityY = 120;
 }
 
 outputs.execOut = true;

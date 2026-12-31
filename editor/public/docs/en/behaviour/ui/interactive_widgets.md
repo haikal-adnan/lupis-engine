@@ -12,7 +12,7 @@ Interactive widgets let players click buttons, drag sliders, flip toggle switche
 - **Responsive Buttons**: Scale buttons smoothly on hover and press while firing click events for scene navigation or menu actions.
 - **Sliders & Toggle Switches**: Drag slider handles to adjust audio channels or flip animated toggle switches for settings menus.
 - **Virtual Analog Joystick**: Drive multi-touch **fixed** or **floating** thumbsticks (`virtualAnalog`) on UI layers with dead-zone rescaling and mouse fallback.
-- **Custom Typewriter Dialogue**: Stream dialogue lines using universal nodes (`logicTypewriter`, `stringFormat`, `stringSubstring`, `logicBranch`, and `storageGet`/`storageSet`).
+- **Custom Typewriter Dialogue**: Stream dialogue lines using universal nodes (`logicTypewriter`, `stringFormat`, `stringSubstring`, `logicBranch`, and persistent global variables).
 :::
 
 ## Requirements {#requirements}
@@ -52,7 +52,7 @@ Interactive widgets let players click buttons, drag sliders, flip toggle switche
 | --- | --- |
 | **Multi-Channel Audio Mixer** | Use [Volume Slider Manager](node_library/ui_widgets#node-volumeSliderManager) and pass a map of **master**, **voice**, **sfx**, and **background** bar, handler, and indicator entities. |
 | **Sprite-Based Toggle Switch** | Use [Switch Button Image](node_library/ui_widgets#node-switchButtonImage) to swap track and knob textures between on and off states. |
-| **Visual Novel Dialogue & Save Slots** | Store dialogue rows in a list/map variable, reveal text with [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) (using stable full-line wrapping), route choices with [Branch](node_library/flow_logic#node-logicBranch), and persist save slots via [Storage Set](node_library/system_utilities#node-storageSet) / [Storage Get](node_library/system_utilities#node-storageGet) plus [Get Audio Position](node_library/system_utilities#node-getAudioPosition) / [Seek Audio](node_library/system_utilities#node-seekAudio). |
+| **Visual Novel Dialogue & Save Slots** | Store dialogue rows in a list/map variable, reveal text with [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) (using stable full-line wrapping), route choices with [Branch](node_library/flow_logic#node-logicBranch), and persist save slots using a **Global Variable** (`map` type) with **Persist** enabled plus [Get Audio Position](node_library/system_utilities#node-getAudioPosition) / [Seek Audio](node_library/system_utilities#node-seekAudio). |
 | **Modal Popup Input Locking** | Call [Freeze Layer Input](node_library/input_controls#node-freezeLayerInput) when opening a pause or confirmation popup so clicks do not pass through. |
 
 ## Common issues {#common-issues}

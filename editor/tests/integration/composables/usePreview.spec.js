@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { usePreview } from '@composables/usePreview.js';
+import { useMobileEditor } from '@composables/useMobileEditor.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useProjectStore } from '@projects/projects.js';
 
@@ -244,6 +245,41 @@ describe('Integration Test: usePreview (1 Preview = 1 Project)', () => {
         data: { type: 'PREVIEW_CLOSED', projectId: 'project_test' }
       });
       expect(isPreviewing.value).toBe(false);
+    });
+
+    it('resets isPreviewing across instances and clears temp scene storage when in-page preview closes', async () => {
+      workspaceStore.activeProjectId = 'project_inpage';
+      sessionStorage.setItem('lupis_temp_scene_data_project_inpage', JSON.stringify({ payload: {} }));
+
+      const { mobilePrefs } = useMobileEditor();
+      mobilePrefs.inPagePreview = true;
+
+      const overlayPreview = usePreview();
+      const editorViewPreview = usePreview();
+
+      await overlayPreview.openOrUpdatePreview();
+      expect(overlayPreview.isInPagePreviewOpen.value).toBe(true);
+      expect(overlayPreview.isPreviewing.value).toBe(true);
+
+      editorViewPreview.closeInPagePreview();
+      expect(overlayPreview.isInPagePreviewOpen.value).toBe(false);
+      expect(overlayPreview.inPagePreviewUrl.value).toBe('');
+      expect(overlayPreview.isPreviewing.value).toBe(false);
+      expect(sessionStorage.getItem('lupis_temp_scene_data_project_inpage')).toBeNull();
+
+      // Reopening opens a fresh preview instead of sending SCENE_UPDATE
+      const channel = MockBroadcastChannel.instances.find(c => c.name === 'lupis_engine_preview_channel_project_inpage');
+      channel.postMessage.mockClear();
+
+      await overlayPreview.openOrUpdatePreview();
+      expect(overlayPreview.isInPagePreviewOpen.value).toBe(true);
+      expect(overlayPreview.isPreviewing.value).toBe(true);
+      expect(channel.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({
+        type: 'SCENE_UPDATE'
+      }));
+
+      editorViewPreview.closeInPagePreview();
+      mobilePrefs.inPagePreview = false;
     });
   });
 });

@@ -29,7 +29,7 @@ Trigger dan hitbox mendeteksi overlap tanpa menghalangi pergerakan untuk checkpo
 1. Buat entity checkpoint atau item collectable lalu pasang **Collider** ([Multi-Collider](components/multi_collider)) bertipe **Trigger (Zone)**.
 2. Beri tag `player` pada entity pemain di bagian **Object** pada [Property Inspector](interface/property_inspector).
 3. Pada graph trigger, jalankan [Trigger Zone](node_library/game_physics#node-triggerZone) setiap tick (`Target Tag`: `player`).
-4. Hubungkan **On Enter** ke logika hadiah ([Set Variable](node_library/system_utilities#node-variableSet), [Play Audio](node_library/system_utilities#node-playAudio), [Destroy Entity](node_library/game_entity#node-entityDestroy)) atau penyimpanan checkpoint ([Storage Set](node_library/system_utilities#node-storageSet)).
+4. Hubungkan **On Enter** ke logika hadiah ([Set Variable](node_library/system_utilities#node-variableSet), [Play Audio](node_library/system_utilities#node-playAudio), [Destroy Entity](node_library/game_entity#node-entityDestroy)) atau variabel global dengan flag **Persist** untuk checkpoint save.
 5. Untuk serangan jarak dekat, dengarkan [On Key](node_library/input_controls#node-eventOnKey) (misalnya `j`), putar animasi lewat [Play Animation](node_library/game_animation#node-playAnimation), lalu saat frame aktif ([On Animation Frame](node_library/game_animation#node-onAnimationFrame)) jalankan [Overlap Area](node_library/game_physics#node-overlapArea) (`filterTag`: `enemy`) atau aktifkan shape **Hitbox (Attack)** dengan [Manage Collider](node_library/game_physics#node-manageCollider).
 6. Untuk tiap target yang terkena, picu [Apply Impulse](node_library/game_physics#node-applyImpulse) untuk mendorong musuh dan perbarui variabel HP.
 :::

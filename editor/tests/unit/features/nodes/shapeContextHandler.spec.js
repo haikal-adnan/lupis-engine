@@ -34,20 +34,25 @@ describe('ShapeContextHandler (pixel-space dynamic custom shape builder)', () =>
     expect(polys[0].strokeWidth).toBe(2);
   });
 
-  it('builds a circular polygon scaled independently per axis so circles stay round on non-square entities', () => {
+  it('builds a native SDF circle element scaled in entity space', () => {
     const entity = makeEntity(400, 200);
     const elements = createShapeBuilder(entity)
-      .circle(0, 0, 50, { fillColor: '#FFFFFF' }, 8)
+      .circle(0, 0, 50, { fillColor: '#FFFFFF', strokeWidth: 3 })
       .commit();
 
     const pts = elements.filter((e) => e.type === 'point');
-    expect(pts.length).toBe(8);
-    // +x radius: 50 / 400 * 100 = 12.5
-    expect(pts[0].x).toBeCloseTo(12.5, 4);
+    const circles = elements.filter((e) => e.type === 'circle');
+    expect(pts.length).toBe(2);
+    expect(circles.length).toBe(1);
+    expect(pts[0].x).toBeCloseTo(0, 4);
     expect(pts[0].y).toBeCloseTo(0, 4);
-    // +y radius: 50 / 200 * 100 = 25
-    expect(pts[2].x).toBeCloseTo(0, 4);
-    expect(pts[2].y).toBeCloseTo(25, 4);
+    // +x radius: 50 / 400 * 100 = 12.5
+    expect(pts[1].x).toBeCloseTo(12.5, 4);
+    expect(pts[1].y).toBeCloseTo(0, 4);
+    expect(circles[0].pCenter).toBe(pts[0].id);
+    expect(circles[0].pEdge).toBe(pts[1].id);
+    expect(circles[0].fillColor).toBe('#FFFFFF');
+    expect(circles[0].strokeWidth).toBe(3);
   });
 
   it('renders 1D and 2D grids skipping empty cells and applying palette colors', () => {

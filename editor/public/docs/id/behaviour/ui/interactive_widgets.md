@@ -12,7 +12,7 @@ Widget interaktif memungkinkan pemain mengklik tombol, menyeret slider, mengakti
 - **Tombol Responsif**: Skalakan tombol secara halus saat hover dan tekan sambil memicu event klik untuk navigasi scene atau aksi menu.
 - **Slider & Toggle Switch**: Seret handle slider untuk mengatur volume audio atau balik toggle switch beranimasi untuk menu pengaturan.
 - **Joystick Virtual Analog**: Jalankan thumbstick multi-touch mode **fixed** atau **floating** (`virtualAnalog`) di layer UI dengan rescaling dead-zone dan fallback mouse.
-- **Dialog Typewriter Khusus**: Alirkan baris dialog memakai node universal (`logicTypewriter`, `stringFormat`, `stringSubstring`, `logicBranch`, dan `storageGet`/`storageSet`).
+- **Dialog Typewriter Khusus**: Alirkan baris dialog memakai node universal (`logicTypewriter`, `stringFormat`, `stringSubstring`, `logicBranch`, dan variabel global dengan flag `Persist`).
 :::
 
 ## Persyaratan {#requirements}
@@ -52,7 +52,7 @@ Widget interaktif memungkinkan pemain mengklik tombol, menyeret slider, mengakti
 | --- | --- |
 | **Audio Mixer Multi-Channel** | Gunakan [Volume Slider Manager](node_library/ui_widgets#node-volumeSliderManager) dengan map entity bar, handle, dan indikator untuk **master**, **voice**, **sfx**, dan **background**. |
 | **Toggle Switch Berbasis Sprite** | Gunakan [Switch Button Image](node_library/ui_widgets#node-switchButtonImage) untuk mengganti tekstur track dan handle saat aktif/nonaktif. |
-| **Dialog Visual Novel & Slot Save** | Simpan baris dialog di variabel list/map, tampilkan dengan [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) (line-wrapping stabil), arahkan pilihan dengan [Branch](node_library/flow_logic#node-logicBranch), dan simpan slot lewat [Storage Set](node_library/system_utilities#node-storageSet) / [Storage Get](node_library/system_utilities#node-storageGet) serta [Get Audio Position](node_library/system_utilities#node-getAudioPosition) / [Seek Audio](node_library/system_utilities#node-seekAudio). |
+| **Dialog Visual Novel & Slot Save** | Simpan baris dialog di variabel list/map, tampilkan dengan [Typewriter Effect](node_library/flow_logic#node-logicTypewriter) (line-wrapping stabil), arahkan pilihan dengan [Branch](node_library/flow_logic#node-logicBranch), dan simpan slot lewat **variabel Global** bertipe `map` dengan flag **Persist** serta [Get Audio Position](node_library/system_utilities#node-getAudioPosition) / [Seek Audio](node_library/system_utilities#node-seekAudio). |
 | **Penguncian Input Popup Modal** | Panggil [Freeze Layer Input](node_library/input_controls#node-freezeLayerInput) saat membuka popup jeda atau konfirmasi agar klik tidak menembus layer bawah. |
 
 ## Masalah umum {#common-issues}

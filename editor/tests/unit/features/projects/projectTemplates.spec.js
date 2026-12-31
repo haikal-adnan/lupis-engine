@@ -168,7 +168,7 @@ function getHexLuminance(hex) {
 
 describe('Project Templates Registry & Helpers', () => {
   it('defines template menus in expected level progression', () => {
-    expect(TEMPLATE_MENUS.map((m) => m.key)).toEqual(['all', 'basic', 'playground', 'genre']);
+    expect(TEMPLATE_MENUS.map((m) => m.key)).toEqual(['all', 'basic', 'mechanic', 'genre']);
   });
 
   it('falls back to empty template when templateId is unknown', () => {

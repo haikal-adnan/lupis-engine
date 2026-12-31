@@ -94,6 +94,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   cleanupListeners();
+  closeInPagePreview();
   window.removeEventListener('resize', syncLandscapePrompt);
   window.removeEventListener('orientationchange', syncLandscapePrompt);
 });

@@ -29,7 +29,7 @@ Triggers and hitboxes detect non-blocking overlaps for checkpoints, pickups, haz
 1. Create a checkpoint or pickup entity and attach **Collider** ([Multi-Collider](components/multi_collider)) with **Type** set to **Trigger (Zone)**.
 2. Tag your player entity `player` in the **Object** section of the [Property Inspector](interface/property_inspector).
 3. On the trigger's graph, run [Trigger Zone](node_library/game_physics#node-triggerZone) every tick (`Target Tag`: `player`).
-4. Connect **On Enter** to your pickup reward logic ([Set Variable](node_library/system_utilities#node-variableSet), [Play Audio](node_library/system_utilities#node-playAudio), [Destroy Entity](node_library/game_entity#node-entityDestroy)) or checkpoint save ([Storage Set](node_library/system_utilities#node-storageSet)).
+4. Connect **On Enter** to your pickup reward logic ([Set Variable](node_library/system_utilities#node-variableSet), [Play Audio](node_library/system_utilities#node-playAudio), [Destroy Entity](node_library/game_entity#node-entityDestroy)) or a persistent global variable for checkpoint saves.
 5. For melee attacks, listen to [On Key](node_library/input_controls#node-eventOnKey) (e.g. `j`), call [Play Animation](node_library/game_animation#node-playAnimation), and during the active attack frame ([On Animation Frame](node_library/game_animation#node-onAnimationFrame)) run [Overlap Area](node_library/game_physics#node-overlapArea) (`filterTag`: `enemy`) or enable a **Hitbox (Attack)** shape via [Manage Collider](node_library/game_physics#node-manageCollider).
 6. For each hit target, trigger [Apply Impulse](node_library/game_physics#node-applyImpulse) to knock the enemy back and update health variables.
 :::

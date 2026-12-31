@@ -4,8 +4,8 @@ import { mount } from '@vue/test-utils';
 import { StorageContextHandler } from '@core/Script/Context/StorageContextHandler.js';
 import VariableManager from '@core/Script/VariableManager.js';
 import ContextSystem from '@core/Script/ContextSystem.js';
-import ScriptRunner from '@core/Script/ScriptRunner.js';
 import { BlueprintSystem } from '@nodes/library/blueprints/BlueprintSystem.js';
+import { projectSchema } from '@projects/projectSchema.js';
 
 function createGameWithStorage(id = 'proj_a') {
   const game = {
@@ -102,59 +102,70 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
     expect(gameRestart.variables.getGlobal('score')).toBe(0);
   });
 
-  it('storageGet, storageSet, and storageRemove blueprint nodes work via ScriptRunner', () => {
-    const game = createGameWithStorage('nodes_proj');
-    const getDef = BlueprintSystem.items.find((i) => i.type === 'storageGet');
-    const setDef = BlueprintSystem.items.find((i) => i.type === 'storageSet');
-    const remDef = BlueprintSystem.items.find((i) => i.type === 'storageRemove');
-    expect(getDef).toBeDefined();
-    expect(setDef).toBeDefined();
-    expect(remDef).toBeDefined();
-
-    const scriptData = {
-      id: 'storageScript',
-      nodes: [
-        {
-          id: 'setNode',
-          type: 'storageSet',
-          inputs: setDef.defaultData.inputs,
-          outputs: setDef.defaultData.outputs,
-          data: { values: { key: 'highScore', value: 320 }, code: setDef.defaultData.data.code }
-        },
-        {
-          id: 'getNode',
-          type: 'storageGet',
-          role: 'pure',
-          inputs: getDef.defaultData.inputs,
-          outputs: getDef.defaultData.outputs,
-          data: { values: { key: 'highScore', type: 'number', defaultValue: -1 }, code: getDef.defaultData.data.code }
-        },
-        {
-          id: 'remNode',
-          type: 'storageRemove',
-          inputs: remDef.defaultData.inputs,
-          outputs: remDef.defaultData.outputs,
-          data: { values: { key: 'highScore' }, code: remDef.defaultData.data.code }
-        }
-      ],
-      edges: []
-    };
-
-    const runner = new ScriptRunner(game, scriptData, null);
-    const getNode = runner.nodeMap.get('getNode');
-    expect(runner._getNodeOutputValue(getNode, 'exists')).toBe(false);
-    expect(runner._getNodeOutputValue(getNode, 'value')).toBe(-1);
-
-    runner._executeNodeLogic(runner.nodeMap.get('setNode'), 'execIn');
-    expect(runner._getNodeOutputValue(getNode, 'exists')).toBe(true);
-    expect(runner._getNodeOutputValue(getNode, 'value')).toBe(320);
-
-    runner._executeNodeLogic(runner.nodeMap.get('remNode'), 'execIn');
-    expect(runner._getNodeOutputValue(getNode, 'exists')).toBe(false);
-    expect(runner._getNodeOutputValue(getNode, 'value')).toBe(-1);
+  it('removes storageGet, storageSet, and storageRemove blueprint nodes', () => {
+    expect(BlueprintSystem.items.find((i) => i.type === 'storageGet')).toBeUndefined();
+    expect(BlueprintSystem.items.find((i) => i.type === 'storageSet')).toBeUndefined();
+    expect(BlueprintSystem.items.find((i) => i.type === 'storageRemove')).toBeUndefined();
   });
 
-  it('VariableManagerPanel shows Persist option only for Global variables and omits Add Get/Set menu items', async () => {
+  it('projectSchema preserves persist and isExposed on globalVariables', () => {
+    const project = projectSchema({
+      id: 'schema_proj',
+      globalVariables: [
+        { id: 'v1', name: 'bestScore', type: 'number', defaultValue: 0, persist: true, isExposed: true },
+        { id: 'v2', name: 'tempScore', type: 'number', defaultValue: 0 }
+      ]
+    });
+    expect(project.globalVariables[0]).toMatchObject({
+      id: 'v1',
+      name: 'bestScore',
+      type: 'number',
+      defaultValue: 0,
+      persist: true,
+      isExposed: true
+    });
+    expect(project.globalVariables[1]).toMatchObject({
+      id: 'v2',
+      name: 'tempScore',
+      persist: false,
+      isExposed: false
+    });
+  });
+
+  it('VariableManager emits globalChanged events and resets persisted globals safely', () => {
+    window.localStorage.setItem('theme', 'dark');
+    const game = createGameWithStorage('evt_proj');
+    game.variables.initGlobals([
+      { id: 'v_best', name: 'bestScore', type: 'number', defaultValue: 0, persist: true },
+      { id: 'v_slot', name: 'saveData', type: 'map', defaultValue: { slot1: null }, persist: true },
+      { id: 'v_temp', name: 'temp', type: 'number', defaultValue: 5, persist: false }
+    ]);
+
+    game.variables.setGlobal('bestScore', 420);
+    expect(game.events.emit).toHaveBeenCalledWith('variable:globalChanged', {
+      id: 'v_best',
+      name: 'bestScore',
+      value: 420,
+      persist: true
+    });
+    expect(window.localStorage.getItem('lupis:evt_proj:var:v_best')).toBe('420');
+
+    game.variables.setGlobal('saveData', { slot1: { stage: 2 } });
+    expect(game.variables.resetPersistedGlobal('bestScore')).toBe(true);
+    expect(game.variables.getGlobal('bestScore')).toBe(0);
+    expect(window.localStorage.getItem('lupis:evt_proj:var:v_best')).toBeNull();
+    expect(game.variables.getGlobal('saveData')).toEqual({ slot1: { stage: 2 } });
+
+    game.variables.resetPersistedGlobal(null);
+    expect(game.variables.getGlobal('saveData')).toEqual({ slot1: null });
+    expect(window.localStorage.getItem('lupis:evt_proj:var:v_slot')).toBeNull();
+    expect(window.localStorage.getItem('theme')).toBe('dark');
+  });
+
+  it('VariableManagerPanel shows Persist, Saved value, and Reset Saved scoped to active project', async () => {
+    window.localStorage.setItem('theme', 'dark');
+    window.localStorage.setItem('lupis:proj_ui:var:g1', '750');
+
     const globalVars = ref([
       { id: 'g1', name: 'bestScore', type: 'number', defaultValue: 0, isExposed: false, persist: false }
     ]);
@@ -184,7 +195,7 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
       usePopAlert: () => ({ showPop: vi.fn() })
     }));
     vi.doMock('@workspaces/workspaces.js', () => ({
-      useWorkspaceStore: () => ({ variableManagerScope: 'Global' })
+      useWorkspaceStore: () => ({ variableManagerScope: 'Global', activeProjectId: 'proj_ui' })
     }));
     vi.doMock('@scripts/useScriptStore.js', () => ({
       useScriptStore: () => mockScriptStore
@@ -233,6 +244,7 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
 
     // Initially not persisted
     expect(wrapper.find('[data-testid="variable-modal-persist-badge"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="variable-modal-saved-value"]').exists()).toBe(false);
     const persistBtn = wrapper.find('[data-testid="variable-modal-persist-btn"]');
     expect(persistBtn.exists()).toBe(true);
     expect(persistBtn.text()).toBe('Set to Persist');
@@ -243,10 +255,29 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
     await wrapper.vm.$nextTick();
     expect(wrapper.find('[data-testid="variable-modal-persist-badge"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="variable-modal-persist-btn"]').text()).toBe('Disable Persist');
+    expect(wrapper.find('[data-testid="variable-modal-saved-value"]').text()).toBe('Saved: 750');
 
-    // Switch to Local scope: no Persist menu item or badge
+    // Reset Saved clears only project var key, keeps unrelated editor localStorage
+    await wrapper.find('[data-testid="variable-modal-reset-saved-btn"]').trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(window.localStorage.getItem('lupis:proj_ui:var:g1')).toBeNull();
+    expect(window.localStorage.getItem('theme')).toBe('dark');
+    expect(wrapper.find('[data-testid="variable-modal-saved-value"]').exists()).toBe(false);
+
+    // Always Reset checkbox toggles per-project preference and stays hidden in Local scope
+    const alwaysResetCheckbox = wrapper.find('[data-testid="variable-modal-always-reset-checkbox"]');
+    expect(alwaysResetCheckbox.exists()).toBe(true);
+    expect(alwaysResetCheckbox.element.checked).toBe(false);
+    await alwaysResetCheckbox.setValue(true);
+    expect(window.localStorage.getItem('lupis_preview_always_reset_proj_ui')).toBe('true');
+    expect(alwaysResetCheckbox.element.checked).toBe(true);
+    await alwaysResetCheckbox.setValue(false);
+    expect(window.localStorage.getItem('lupis_preview_always_reset_proj_ui')).toBeNull();
+
+    // Switch to Local scope: no Persist menu item, badge, or Always Reset checkbox
     await wrapper.find('[data-testid="variable-modal-scope-local-btn"]').trigger('click');
     expect(wrapper.find('[data-testid="variable-modal-persist-btn"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="variable-modal-persist-badge"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="variable-modal-always-reset-checkbox"]').exists()).toBe(false);
   });
 });

@@ -20,7 +20,7 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
   const cameraFollow = createNodeFromBlueprint('actionCameraFollow', {
     position: { x: 48, y: 48 },
     rootData: { execInMode: 'onSceneStart' },
-    values: { targetEntity: 'player', smoothSpeed: 8, offsetX: 0, offsetY: 0 }
+    values: { targetEntity: 'player', smoothSpeed: 0.12, offsetX: 0, offsetY: 0 }
   });
 
   const analog = createNodeFromBlueprint('virtualAnalog', {

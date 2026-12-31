@@ -62,13 +62,20 @@ export default class ShapeRenderer {
         const sdfBody = `
             if (vParams.w > 0.5) {
                 vec2 r = max(vParams.xy, vec2(1e-3));
-                float maxR = max(r.x, r.y);
-                vec2 rn = r / maxR;
-                vec2 q = (vLocal / maxR) / rn;
-                float k0 = length(q);
-                float k1 = length(q / rn);
-                // Normalized gradient ellipse SDF (reduces to length(vLocal) - r for circles).
-                float d = (k0 < 1e-4) ? -min(r.x, r.y) : (maxR * k0 * (k0 - 1.0) / max(k1, 1e-4));
+                float d;
+                if (vParams.w >= 1.5) {
+                    float cornerR = min(max(vParams.w - 2.0, 0.0), min(r.x, r.y));
+                    vec2 q = abs(vLocal) - (r - vec2(cornerR));
+                    d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - cornerR;
+                } else {
+                    float maxR = max(r.x, r.y);
+                    vec2 rn = r / maxR;
+                    vec2 q = (vLocal / maxR) / rn;
+                    float k0 = length(q);
+                    float k1 = length(q / rn);
+                    // Normalized gradient ellipse SDF (reduces to length(vLocal) - r for circles).
+                    d = (k0 < 1e-4) ? -min(r.x, r.y) : (maxR * k0 * (k0 - 1.0) / max(k1, 1e-4));
+                }
                 float aa = ${aaExpr};
                 float halfAA = aa * 0.5;
                 float halfW = vParams.z;
@@ -171,18 +178,18 @@ export default class ShapeRenderer {
         this.index = i;
     }
 
-    _pushSDFVertex(x, y, lx, ly, fillCol, strokeCol, rx, ry, halfStrokeW) {
+    _pushSDFVertex(x, y, lx, ly, fillCol, strokeCol, rx, ry, halfStrokeW, mode) {
         const d = this.data;
         let i = this.index;
         d[i++] = x; d[i++] = y;
         d[i++] = fillCol[0]; d[i++] = fillCol[1]; d[i++] = fillCol[2]; d[i++] = fillCol[3];
         d[i++] = lx; d[i++] = ly;
         d[i++] = strokeCol[0]; d[i++] = strokeCol[1]; d[i++] = strokeCol[2]; d[i++] = strokeCol[3];
-        d[i++] = rx; d[i++] = ry; d[i++] = halfStrokeW; d[i++] = 1;
+        d[i++] = rx; d[i++] = ry; d[i++] = halfStrokeW; d[i++] = mode;
         this.index = i;
     }
 
-    _pushSDFEllipse(cx, cy, rx, ry, fillCol, strokeCol, strokeW, rot, projection) {
+    _pushSDFQuad(cx, cy, rx, ry, fillCol, strokeCol, strokeW, cos, sin, mode, projection) {
         const hasFill = fillCol && fillCol[3] > 0;
         const hasStroke = strokeW > 0 && strokeCol && strokeCol[3] > 0;
         if (rx <= 0 || ry <= 0 || (!hasFill && !hasStroke)) return;
@@ -198,8 +205,6 @@ export default class ShapeRenderer {
         const qx = rx + pad;
         const qy = ry + pad;
 
-        const cos = Math.cos(rot);
-        const sin = Math.sin(rot);
         const x0 = cx + (-qx * cos - (-qy) * sin);
         const y0 = cy + (-qx * sin + (-qy) * cos);
         const x1 = cx + (qx * cos - (-qy) * sin);
@@ -209,12 +214,12 @@ export default class ShapeRenderer {
         const x3 = cx + (qx * cos - qy * sin);
         const y3 = cy + (qx * sin + qy * cos);
 
-        this._pushSDFVertex(x0, y0, -qx, -qy, fCol, sCol, rx, ry, halfW);
-        this._pushSDFVertex(x1, y1, qx, -qy, fCol, sCol, rx, ry, halfW);
-        this._pushSDFVertex(x2, y2, -qx, qy, fCol, sCol, rx, ry, halfW);
-        this._pushSDFVertex(x1, y1, qx, -qy, fCol, sCol, rx, ry, halfW);
-        this._pushSDFVertex(x3, y3, qx, qy, fCol, sCol, rx, ry, halfW);
-        this._pushSDFVertex(x2, y2, -qx, qy, fCol, sCol, rx, ry, halfW);
+        this._pushSDFVertex(x0, y0, -qx, -qy, fCol, sCol, rx, ry, halfW, mode);
+        this._pushSDFVertex(x1, y1, qx, -qy, fCol, sCol, rx, ry, halfW, mode);
+        this._pushSDFVertex(x2, y2, -qx, qy, fCol, sCol, rx, ry, halfW, mode);
+        this._pushSDFVertex(x1, y1, qx, -qy, fCol, sCol, rx, ry, halfW, mode);
+        this._pushSDFVertex(x3, y3, qx, qy, fCol, sCol, rx, ry, halfW, mode);
+        this._pushSDFVertex(x2, y2, -qx, qy, fCol, sCol, rx, ry, halfW, mode);
     }
 
     _ensureCapacity(vertexCount) {
@@ -245,28 +250,22 @@ export default class ShapeRenderer {
     }
 
     drawLine(x1, y1, x2, y2, color = [1, 1, 1, 1], thickness = 2, projection) {
-        if (color[3] <= 0) return;
-        this.setProjection(projection);
+        if (color[3] <= 0 || thickness <= 0) return;
 
         const dx = x2 - x1;
         const dy = y2 - y1;
         const len = Math.hypot(dx, dy);
         if (len < 0.001) return;
 
-        const nx = (-dy / len) * (thickness * 0.5);
-        const ny = (dx / len) * (thickness * 0.5);
-
-        this._ensureCapacity(6);
-        this._push(x1 - nx, y1 - ny, color);
-        this._push(x1 + nx, y1 + ny, color);
-        this._push(x2 - nx, y2 - ny, color);
-        this._push(x2 - nx, y2 - ny, color);
-        this._push(x1 + nx, y1 + ny, color);
-        this._push(x2 + nx, y2 + ny, color);
+        const halfT = thickness * 0.5;
+        const cx = (x1 + x2) * 0.5;
+        const cy = (y1 + y2) * 0.5;
+        // Capsule along local X is an exact rounded box with cornerR = halfThick.
+        this._pushSDFQuad(cx, cy, len * 0.5 + halfT, halfT, color, null, 0, dx / len, dy / len, 2 + halfT, projection);
     }
 
     drawCircle(cx, cy, r, color = [1, 1, 1, 1], segments = 32, projection) {
-        this._pushSDFEllipse(cx, cy, r, r, color, null, 0, 0, projection);
+        this._pushSDFQuad(cx, cy, r, r, color, null, 0, 1, 0, 1, projection);
     }
 
     _fillConvexPolygon(verts, color) {
@@ -416,56 +415,33 @@ export default class ShapeRenderer {
         const cos = Math.cos(rot);
         const sin = Math.sin(rot);
 
-        let verts = [];
         if (type === "rectangle") {
-            const r = Math.max(0, Math.min(cornerRadius || 0, Math.abs(w) * 0.5, Math.abs(h) * 0.5));
-            if (r > 0) {
-                const segsPerCorner = 8;
-                const left = -w * px;
-                const right = w * (1 - px);
-                const top = -h * py;
-                const bottom = h * (1 - py);
-
-                const corners = [
-                    { cx: right - r, cy: top + r, startAngle: -Math.PI / 2 },
-                    { cx: right - r, cy: bottom - r, startAngle: 0 },
-                    { cx: left + r, cy: bottom - r, startAngle: Math.PI / 2 },
-                    { cx: left + r, cy: top + r, startAngle: Math.PI }
-                ];
-
-                for (const c of corners) {
-                    for (let i = 0; i <= segsPerCorner; i++) {
-                        const ang = c.startAngle + (i / segsPerCorner) * (Math.PI / 2);
-                        const lx = c.cx + Math.cos(ang) * r;
-                        const ly = c.cy + Math.sin(ang) * r;
-                        verts.push(this._transformPoint(lx / w, ly / h, x, y, scaleX, scaleY, cos, sin));
-                    }
-                }
-            } else {
-                const offsets = [
-                    [-px, -py], 
-                    [1 - px, -py], 
-                    [1 - px, 1 - py], 
-                    [-px, 1 - py]
-                ];
-                verts = offsets.map(([ox, oy]) => this._transformPoint(ox, oy, x, y, scaleX, scaleY, cos, sin));
-            }
-        } else if (type === "ellipse" || type === "circle") {
             const center = this._transformPoint(0.5 - px, 0.5 - py, x, y, scaleX, scaleY, cos, sin);
             const rx = Math.abs(scaleX) * 0.5;
             const ry = Math.abs(scaleY) * 0.5;
-            this._pushSDFEllipse(
+            const rawR = Math.max(0, Math.min(cornerRadius || 0, Math.abs(w) * 0.5, Math.abs(h) * 0.5));
+            const cornerR = Math.min(rawR * Math.min(Math.abs(sx), Math.abs(sy)), rx, ry);
+            this._pushSDFQuad(
                 center.x, center.y, rx, ry,
                 isFilled ? fillCol : null,
                 strokeW > 0 ? strokeCol : null,
                 strokeW > 0 ? strokeW : 0,
-                rot, proj
+                cos, sin, 2 + cornerR, proj
+            );
+            return;
+        } else if (type === "ellipse" || type === "circle") {
+            const center = this._transformPoint(0.5 - px, 0.5 - py, x, y, scaleX, scaleY, cos, sin);
+            const rx = Math.abs(scaleX) * 0.5;
+            const ry = Math.abs(scaleY) * 0.5;
+            this._pushSDFQuad(
+                center.x, center.y, rx, ry,
+                isFilled ? fillCol : null,
+                strokeW > 0 ? strokeCol : null,
+                strokeW > 0 ? strokeW : 0,
+                cos, sin, 1, proj
             );
             return;
         }
-
-        if (isFilled && fillCol) this._fillConvexPolygon(verts, fillCol);
-        if (strokeW > 0 && strokeCol) this._strokePolyline(verts, strokeCol, strokeW, proj, true);
     }
 
     drawCustomShape(
@@ -480,7 +456,9 @@ export default class ShapeRenderer {
         const cos = Math.cos(rot);
         const sin = Math.sin(rot);
 
-        const toWorld = (lx, ly) => this._transformPoint(lx, ly, x, y, scaleX, scaleY, cos, sin);
+        const offX = (0.5 - px) * 100;
+        const offY = (0.5 - py) * 100;
+        const toWorld = (lx, ly) => this._transformPoint(lx + offX, ly + offY, x, y, scaleX, scaleY, cos, sin);
         
         const parseColor = (hex, alpha, fallbackHex, fallbackAlpha) => {
             const finalHex = hex || fallbackHex || "#0066FF";
@@ -564,6 +542,31 @@ export default class ShapeRenderer {
                 if (pts.length < 3) continue;
 
                 const worldVerts = pts.map(p => toWorld(p.x, p.y));
+                if (worldVerts.length === 4) {
+                    const [p0, p1, p2, p3] = worldVerts;
+                    const ux = p1.x - p0.x, uy = p1.y - p0.y;
+                    const vx = p3.x - p0.x, vy = p3.y - p0.y;
+                    const wLen = Math.hypot(ux, uy);
+                    const hLen = Math.hypot(vx, vy);
+                    if (wLen > 1e-4 && hLen > 1e-4) {
+                        const eps = Math.max(wLen, hLen) * 1e-3;
+                        const isRect =
+                            Math.abs(p2.x - (p1.x + vx)) <= eps &&
+                            Math.abs(p2.y - (p1.y + vy)) <= eps &&
+                            Math.abs((ux * vx + uy * vy) / (wLen * hLen)) <= 1e-3;
+                        if (isRect) {
+                            this._pushSDFQuad(
+                                (p0.x + p2.x) * 0.5, (p0.y + p2.y) * 0.5,
+                                wLen * 0.5, hLen * 0.5,
+                                canFill ? fillCol : null,
+                                strokeW > 0 ? strokeCol : null,
+                                strokeW > 0 ? strokeW : 0,
+                                ux / wLen, uy / wLen, 2, proj
+                            );
+                            continue;
+                        }
+                    }
+                }
                 if (canFill) {
                     this._fillConvexPolygon(worldVerts, fillCol);
                 }
@@ -576,10 +579,10 @@ export default class ShapeRenderer {
                 if (pts.length < 2) continue;
 
                 const worldVerts = pts.map(p => toWorld(p.x, p.y));
-                
-                const finalStrokeW = strokeW <= 0 ? 2 : strokeW; 
-                
-                this._strokePolyline(worldVerts, fillCol, finalStrokeW, proj, false);
+                const finalStrokeW = strokeW <= 0 ? 2 : strokeW;
+                for (let i = 0; i < worldVerts.length - 1; i++) {
+                    this.drawLine(worldVerts[i].x, worldVerts[i].y, worldVerts[i + 1].x, worldVerts[i + 1].y, fillCol, finalStrokeW, proj);
+                }
             } 
             else if (elem.type === "line") {
                 const p1 = pointMap.get(elem.p1);
@@ -605,12 +608,12 @@ export default class ShapeRenderer {
                     const wCenter = toWorld(pCenter.x, pCenter.y);
                     const wEdge = toWorld(pEdge.x, pEdge.y);
                     const r = Math.hypot(wEdge.x - wCenter.x, wEdge.y - wCenter.y);
-                    this._pushSDFEllipse(
+                    this._pushSDFQuad(
                         wCenter.x, wCenter.y, r, r,
                         canFill ? fillCol : null,
                         strokeW > 0 ? strokeCol : null,
                         strokeW > 0 ? strokeW : 0,
-                        0, proj
+                        1, 0, 1, proj
                     );
                 }
             }
@@ -677,7 +680,7 @@ export default class ShapeRenderer {
             else if (ds.tool === 'circle' && draftPts.length === 1) {
                 const pt = toWorld(draftPts[0].x, draftPts[0].y);
                 const r = Math.hypot(m.x - pt.x, m.y - pt.y);
-                this._pushSDFEllipse(pt.x, pt.y, r, r, [0, 1, 0, 0.2], [0, 0.8, 0, 0.8], 2, 0, proj);
+                this._pushSDFQuad(pt.x, pt.y, r, r, [0, 1, 0, 0.2], [0, 0.8, 0, 0.8], 2, 1, 0, 1, proj);
             }
         }
 

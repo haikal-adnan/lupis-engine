@@ -31,7 +31,7 @@ Setiap entri katalog memiliki field `role`:
 | `data_collections` | Collections & Data | `listGet`, `listSet`, `listPush`, `listLength`, `listFill`, `listFilterByField`, `listSortByField`, `mapGet`, `mapSet`, `mapHas` |
 | `math_operations` | Math & Random | `mathAdd`, `mathSubtract`, `mathMultiply`, `mathDivide`, `mathClamp`, `mathRound`, `mathInRange`, `mathUnary`, `mathMinMax`, `mathMod`, `mathLerp`, `mathTrig`, `vectorNormalize`, `mathPingPong`, `randomSmart` |
 | `game_lifecycle` | Scene & Lifecycle | `eventTick`, `eventGameStart`, `eventSceneStart`, `actionSetGameState`, `changeScene`, `restartScene` |
-| `system_utilities` | Audio & System | `variableGet`, `variableSet`, `stringFormat`, `stringJoin`, `stringSubstring`, `stringSplit`, `stringContains`, `convertType`, `playAudio`, `pauseAudio`, `resumeAudio`, `seekAudio`, `getAudioPosition`, `storageGet`, `storageSet`, `storageRemove`, `actionEmitSignal`, `eventOnSignal`, `uiNotification` |
+| `system_utilities` | Audio & System | `variableGet`, `variableSet`, `stringFormat`, `stringJoin`, `stringSubstring`, `stringSplit`, `stringContains`, `convertType`, `playAudio`, `pauseAudio`, `resumeAudio`, `seekAudio`, `getAudioPosition`, `actionEmitSignal`, `eventOnSignal`, `uiNotification` |
 | `ui_widgets` | UI Widgets | `volumeSliderManager`, `atomicSlider`, `switchButtonShape`, `switchButtonImage`, `uiGridSpawner`, `uiPrefabBinder`, `virtualAnalog` |
 
 ## Dynamic Ports (`update_node`) {#dynamic-ports}
@@ -77,7 +77,7 @@ Pola netral genre berikut dapat digabungkan untuk membangun berbagai game 2D tan
 6. **Perilaku Timer & Cooldown**
    - Gunakan `logicTimer`, `logicCooldown`, `logicDelay`, atau modifier `Delay`/`Cooldown` pada execution wire untuk mengatur ritme spawn, animasi, serangan, atau transisi state.
 7. **Data Persisten & Transport Audio**
-   - Gunakan `storageGet` / `storageSet` / `storageRemove` atau flag `Persist` pada variabel global untuk save dan unlock. Gunakan `pauseAudio`, `resumeAudio`, `seekAudio`, dan `getAudioPosition` untuk mengendalikan posisi pemutaran BGM.
+   - Gunakan flag `Persist` pada variabel global (atau tipe `map` untuk save slot) untuk save dan unlock. Gunakan `pauseAudio`, `resumeAudio`, `seekAudio`, dan `getAudioPosition` untuk mengendalikan posisi pemutaran BGM.
 8. **Komunikasi Antar-Entity**
    - Gunakan `actionEmitSignal` dan `eventOnSignal` (atau `Exec In: On Signal`) untuk menghubungkan entity gameplay dengan HUD, audio manager, atau pengontrol scene.
 

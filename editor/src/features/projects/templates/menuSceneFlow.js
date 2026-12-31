@@ -58,6 +58,16 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { sceneName: 'gameplay' }
   });
 
+  const oGetScene = createNodeFromBlueprint('getCurrentScene', { position: { x: 48, y: 48 } });
+  const oSetActiveScene = createNodeFromBlueprint('variableSet', {
+    position: { x: 336, y: 48 },
+    rootData: {
+      execInMode: 'onSceneStart',
+      scope: 'Local',
+      variableId: 'activeScene',
+      items: [{ variableId: 'activeScene', value: 'gameOver', dataType: 'string' }]
+    }
+  });
   const mGuardOver = createNodeFromBlueprint('stateMachineGuard', {
     position: { x: 336, y: 432 },
     rootData: {
@@ -76,11 +86,11 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { sceneName: 'gameplay' }
   });
   const mBackMenuBtn = createNodeFromBlueprint('mouseEntityInteract', {
-    position: { x: 624, y: 528 },
+    position: { x: 624, y: 720 },
     values: { targetEntity: 'btnBackMenu', useRaycast: true, useColliderBounds: false }
   });
   const mBackMenuScene = createNodeFromBlueprint('changeScene', {
-    position: { x: 912, y: 528 },
+    position: { x: 912, y: 720 },
     values: { sceneName: 'mainMenu' }
   });
 
@@ -116,18 +126,21 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     scriptId: 'gameOverSceneScript',
     type: 'component',
     localVariables: [
-      { id: 'activeScene', name: 'activeScene', type: 'string', isExposed: true, defaultValue: '' }
+      { id: 'activeScene', name: 'activeScene', type: 'string', isExposed: true, defaultValue: 'gameOver' }
     ],
     nodes: [
+      oGetScene, oSetActiveScene,
       mGuardOver, mRetryBtn, mRetryScene, mBackMenuBtn, mBackMenuScene
     ],
     edges: [
+      createEdge(oGetScene.id, 'sceneName', oSetActiveScene.id, 'value'),
       createEdge(mGuardOver.id, 'onAllowed', mRetryBtn.id, 'execIn'),
       createEdge(mRetryBtn.id, 'onDown', mRetryScene.id, 'execIn'),
-      createEdge(mRetryBtn.id, 'execOut', mBackMenuBtn.id, 'execIn'),
+      createEdge(mGuardOver.id, 'onAllowed', mBackMenuBtn.id, 'execIn'),
       createEdge(mBackMenuBtn.id, 'onDown', mBackMenuScene.id, 'execIn')
     ],
     groups: [
+      createVisualGroup({ title: 'Scene Init', nodeIds: [oGetScene.id, oSetActiveScene.id], collapsed: true }),
       createVisualGroup({
         title: 'Game Over Actions',
         nodeIds: [mGuardOver.id, mRetryBtn.id, mRetryScene.id, mBackMenuBtn.id, mBackMenuScene.id],
@@ -136,9 +149,9 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     ]
   });
 
-  const gGetScene = createNodeFromBlueprint('getCurrentScene', { position: { x: 48, y: 144 } });
+  const gGetScene = createNodeFromBlueprint('getCurrentScene', { position: { x: 48, y: 48 } });
   const gSetSceneVar = createNodeFromBlueprint('variableSet', {
-    position: { x: 48, y: 48 },
+    position: { x: 336, y: 48 },
     rootData: {
       execInMode: 'onSceneStart',
       scope: 'Local',
@@ -147,12 +160,12 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     }
   });
   const gSetSceneLabel = createNodeFromBlueprint('setText', {
-    position: { x: 336, y: 48 },
+    position: { x: 624, y: 48 },
     addInputs: ['value'],
     values: { targetEntity: 'sceneLabel', value: 'Scene: {local(currentScene)}' }
   });
   const gSetPlaying = createNodeFromBlueprint('variableSet', {
-    position: { x: 624, y: 48 },
+    position: { x: 912, y: 48 },
     rootData: {
       scope: 'Global',
       variableId: 'gameState',
@@ -161,7 +174,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { value: 'playing' }
   });
   const gFadeIn = createNodeFromBlueprint('actionFadeScreen', {
-    position: { x: 912, y: 48 },
+    position: { x: 1200, y: 48 },
     values: { mode: 'fade_in', duration: 0.25, color: GREYBOX_COLORS.background }
   });
 
@@ -248,25 +261,25 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
   });
 
   const gRestartBtn = createNodeFromBlueprint('mouseEntityInteract', {
-    position: { x: 624, y: 768 },
+    position: { x: 624, y: 960 },
     values: { targetEntity: 'btnRestart', useRaycast: true, useColliderBounds: false }
   });
   const gResumeBeforeRestart = createNodeFromBlueprint('actionSetGameState', {
-    position: { x: 912, y: 768 },
+    position: { x: 912, y: 960 },
     values: { action: 'resume' }
   });
-  const gRestartScene = createNodeFromBlueprint('restartScene', { position: { x: 1200, y: 768 } });
+  const gRestartScene = createNodeFromBlueprint('restartScene', { position: { x: 1200, y: 960 } });
 
   const gMenuBtn = createNodeFromBlueprint('mouseEntityInteract', {
-    position: { x: 624, y: 864 },
+    position: { x: 624, y: 1248 },
     values: { targetEntity: 'btnMenu', useRaycast: true, useColliderBounds: false }
   });
   const gResumeBeforeMenu = createNodeFromBlueprint('actionSetGameState', {
-    position: { x: 912, y: 864 },
+    position: { x: 912, y: 1248 },
     values: { action: 'resume' }
   });
   const gGoMainMenu = createNodeFromBlueprint('changeScene', {
-    position: { x: 1200, y: 864 },
+    position: { x: 1200, y: 1248 },
     values: { sceneName: 'mainMenu' }
   });
 
@@ -306,11 +319,11 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
       createEdge(gHidePauseLayer.id, 'execOut', gUnfreezeWorld.id, 'execIn'),
       createEdge(gUnfreezeWorld.id, 'execOut', gResumeState.id, 'execIn'),
 
-      createEdge(gResumeBtn.id, 'execOut', gRestartBtn.id, 'execIn'),
+      createEdge(gGuardPaused.id, 'onAllowed', gRestartBtn.id, 'execIn'),
       createEdge(gRestartBtn.id, 'onDown', gResumeBeforeRestart.id, 'execIn'),
       createEdge(gResumeBeforeRestart.id, 'execOut', gRestartScene.id, 'execIn'),
 
-      createEdge(gRestartBtn.id, 'execOut', gMenuBtn.id, 'execIn'),
+      createEdge(gGuardPaused.id, 'onAllowed', gMenuBtn.id, 'execIn'),
       createEdge(gMenuBtn.id, 'onDown', gResumeBeforeMenu.id, 'execIn'),
       createEdge(gResumeBeforeMenu.id, 'execOut', gGoMainMenu.id, 'execIn')
     ],
@@ -461,8 +474,8 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
         createShapeEntity({
           id: 'entGameplayController',
           scriptId: 'gameplayController',
-          type: 'world',
-          layerId: 'layer_world_gameplay',
+          type: 'ui',
+          layerId: 'layer_ui_hud',
           x: 0,
           y: 0,
           width: 16,

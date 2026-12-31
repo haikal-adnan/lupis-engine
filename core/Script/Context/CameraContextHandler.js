@@ -37,8 +37,9 @@ export class CameraContextHandler {
         camera?.snapTo(x, y);
         if (scale !== undefined && typeof scale === 'number' && !isNaN(scale) && scale > 0 && camera) camera.scale = scale;
         if (speed !== undefined && typeof speed === 'number' && !isNaN(speed) && camera) {
-          camera.lerp = speed;
-          camera.defaultLerp = speed;
+          const clamped = Math.max(0, Math.min(1, speed));
+          camera.lerp = clamped;
+          camera.defaultLerp = clamped;
         }
       },
 
@@ -61,7 +62,13 @@ export class CameraContextHandler {
       set scale(val) { if (camera && typeof val === 'number' && !isNaN(val) && val > 0) camera.scale = val; },
 
       get lerp() { return camera?.lerp; },
-      set lerp(val) { if (camera && typeof val === 'number' && !isNaN(val)) { camera.lerp = val; camera.defaultLerp = val; } },
+      set lerp(val) {
+        if (camera && typeof val === 'number' && !isNaN(val)) {
+          const clamped = Math.max(0, Math.min(1, val));
+          camera.lerp = clamped;
+          camera.defaultLerp = clamped;
+        }
+      },
 
       get target() { return camera?.target; }
     };

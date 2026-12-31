@@ -4798,7 +4798,7 @@ class PhysicsSystem {
             const wasGrounded = Boolean(phys.isGrounded);
             phys._wasGrounded = wasGrounded;
 
-            if (wasGrounded && phys.isGrounded && phys.velocityY >= 0 && Math.abs(phys.velocityX) < FLOOR_REST_SPEED) {
+            if (applyGravity && wasGrounded && phys.isGrounded && phys.velocityY >= 0 && Math.abs(phys.velocityX) < FLOOR_REST_SPEED) {
                 phys.velocityY = 0;
                 appliedHalfGravity = false;
             }
@@ -5730,6 +5730,7 @@ class SceneSystem {
         this._pendingSceneLoad = null;
         this._initialSceneId = null;
         this._persistentLayers = new Map();
+        this.hasSceneStarted = false;
     }
 
     setInitialSceneId(sceneId) {
@@ -5812,6 +5813,7 @@ class SceneSystem {
 
         const targetSceneData = JSON.parse(JSON.stringify(rawSceneData));
         this._currentSceneData = targetSceneData;
+        this.hasSceneStarted = false;
 
         this.game.pauseGame();
 
@@ -5898,6 +5900,7 @@ class SceneSystem {
             }
 
             const activeSceneScriptId = this.getCurrentSceneScriptId();
+            this.hasSceneStarted = true;
             this.game.events.emit('scene:start', activeSceneScriptId);
         }
 
@@ -7378,6 +7381,8 @@ class Camera {
     constructor(x = 0, y = 0) {
         this.x = isNaN(x) ? 0 : x;
         this.y = isNaN(y) ? 0 : y;
+        this._prevX = this.x;
+        this._prevY = this.y;
         this.scale = 1;
         this.target = null;
         this.offset = { x: 0, y: 0 }; 
@@ -7389,6 +7394,8 @@ class Camera {
     snapTo(x, y) {
         this.x = x;
         this.y = y;
+        this._prevX = x;
+        this._prevY = y;
     }
 
     _getTargetPosition() {
@@ -7410,9 +7417,9 @@ class Camera {
     setTarget(entity, speed, offset = { x: 0, y: 0 }, world = null, canvas = null) {
         this.target = entity;
         if (typeof speed === 'number' && !isNaN(speed)) {
-            this.lerp = speed;
+            this.lerp = Math.max(0, Math.min(1, speed));
         } else if (typeof this.defaultLerp === 'number') {
-            this.lerp = this.defaultLerp;
+            this.lerp = Math.max(0, Math.min(1, this.defaultLerp));
         }
         this.offset = {
             x: (offset && typeof offset.x === 'number') ? offset.x : 0,
@@ -7423,10 +7430,14 @@ class Camera {
             const desired = this._getTargetPosition();
             this.x = desired.x;
             this.y = desired.y;
+            this._prevX = this.x;
+            this._prevY = this.y;
             this.isFirstFrameTracking = false;
 
             if (world && canvas && world.settings?.worldBounds?.active) {
                 this._applyClamp(world.settings.worldBounds, canvas);
+                this._prevX = this.x;
+                this._prevY = this.y;
             }
         } else {
             this.isFirstFrameTracking = true;
@@ -7442,12 +7453,16 @@ class Camera {
     }
 
     update(dt, world, canvas) {
+        this._prevX = this.x;
+        this._prevY = this.y;
         if (this.target && !this.target._isDestroyed) {
             const { x: desiredX, y: desiredY } = this._getTargetPosition();
 
             if (this.isFirstFrameTracking) {
                 this.x = desiredX;
                 this.y = desiredY;
+                this._prevX = this.x;
+                this._prevY = this.y;
                 this.isFirstFrameTracking = false;
             } else {
                 const safeDt = dt || 0.016; 

@@ -433,10 +433,16 @@ return;`
 `const val = Number(inputs.value) || 0;
 const step = Math.abs(Number(inputs.step)) || 1;
 let res = Math.round(val / step) * step;
-const min = Number(inputs.min);
-const max = Number(inputs.max);
-if (!isNaN(min)) res = Math.max(min, res);
-if (!isNaN(max)) res = Math.min(max, res);
+const rawMin = inputs.min;
+const rawMax = inputs.max;
+if (typeof rawMin === 'number' || (typeof rawMin === 'string' && rawMin.trim() !== '')) {
+  const min = Number(rawMin);
+  if (!isNaN(min)) res = Math.max(min, res);
+}
+if (typeof rawMax === 'number' || (typeof rawMax === 'string' && rawMax.trim() !== '')) {
+  const max = Number(rawMax);
+  if (!isNaN(max)) res = Math.min(max, res);
+}
 outputs.result = Number(res.toFixed(6));
 return;`
         }

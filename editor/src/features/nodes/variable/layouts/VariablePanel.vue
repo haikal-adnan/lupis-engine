@@ -131,6 +131,14 @@
                   <div v-else class="text-[10px] text-muted-foreground italic px-1 py-0.5">
                     Configure List/Map structure in Variables tab
                   </div>
+                  <div
+                    v-if="getRuntimeDisplay(item)"
+                    data-testid="variable-panel-runtime-value"
+                    :title="getRuntimeDisplay(item).raw"
+                    class="mt-1 font-mono text-[10px] text-muted-foreground truncate select-text"
+                  >
+                    {{ getRuntimeDisplay(item).kind }}: {{ getRuntimeDisplay(item).text }}
+                  </div>
                 </div>
 
                 <div
@@ -215,6 +223,12 @@ import { useVariableLogic, useVariableConfig } from '@nodes/nodes.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useScriptStore } from '@scripts/useScriptStore.js';
 import { useMobileEditor } from '@composables/composables.js';
+import {
+  liveGlobalVarsByProject,
+  persistedStorageVersion,
+  getSavedGlobalValue,
+  formatRuntimeVarValue
+} from '@composables/usePreview.js';
 
 const props = defineProps({
   scope: { type: String, default: 'Local' },
@@ -264,6 +278,28 @@ const displayVariables = computed(() => {
 });
 
 const exposedVariables = computed(() => displayVariables.value.filter(v => v.isExposed));
+
+const activeProjectId = computed(() => workspaceStore.activeProjectId || '');
+
+const getRuntimeDisplay = (item) => {
+  if (item.scope !== 'Global' || !activeProjectId.value || !item?.id) return null;
+  const projectKey = String(activeProjectId.value);
+  const liveMap = liveGlobalVarsByProject.value[projectKey];
+  if (liveMap && Object.prototype.hasOwnProperty.call(liveMap, item.id)) {
+    const val = liveMap[item.id];
+    const text = formatRuntimeVarValue(val);
+    return { kind: 'Live', text, raw: text };
+  }
+  if (item.persist) {
+    void persistedStorageVersion.value;
+    const saved = getSavedGlobalValue(projectKey, item.id, item.type);
+    if (saved.exists) {
+      const text = formatRuntimeVarValue(saved.value);
+      return { kind: 'Saved', text, raw: text };
+    }
+  }
+  return null;
+};
 
 const handleValueUpdate = (item, newValue) => {
   if (item.scope === 'Global') {

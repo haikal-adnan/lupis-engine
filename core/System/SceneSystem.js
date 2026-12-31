@@ -10,6 +10,7 @@ export default class SceneSystem {
         this._pendingSceneLoad = null;
         this._initialSceneId = null;
         this._persistentLayers = new Map();
+        this.hasSceneStarted = false;
     }
 
     setInitialSceneId(sceneId) {
@@ -92,6 +93,7 @@ export default class SceneSystem {
 
         const targetSceneData = JSON.parse(JSON.stringify(rawSceneData));
         this._currentSceneData = targetSceneData;
+        this.hasSceneStarted = false;
 
         this.game.pauseGame();
 
@@ -178,6 +180,7 @@ export default class SceneSystem {
             }
 
             const activeSceneScriptId = this.getCurrentSceneScriptId();
+            this.hasSceneStarted = true;
             this.game.events.emit('scene:start', activeSceneScriptId);
         }
 

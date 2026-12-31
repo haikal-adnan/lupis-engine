@@ -72,8 +72,17 @@ export class LifecycleContextHandler {
       }
     };
 
-    this.game?.events?.once('scene:start', handler);
-    runner._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+    if (this.game?.sceneSystem?.hasSceneStarted) {
+      const currentScene = this.game.sceneSystem.getCurrentSceneScriptId?.() || '';
+      if (runner._isStarting && Array.isArray(runner._deferredSceneStarts)) {
+        runner._deferredSceneStarts.push(() => handler(currentScene));
+      } else {
+        handler(currentScene);
+      }
+    } else {
+      this.game?.events?.once('scene:start', handler);
+      runner._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+    }
   }
 
   onGamePause({ runner }, callback) {

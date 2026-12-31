@@ -966,37 +966,50 @@ if (duration <= 0 || intensity <= 0) {
   return;
 }
 
-context.state.baseX = typeof context.state.baseX === 'number' ? context.state.baseX : t.x;
-context.state.baseY = typeof context.state.baseY === 'number' ? context.state.baseY : t.y;
+if (typeof context.state.lastOffsetX === 'number') {
+  t.x -= context.state.lastOffsetX;
+  t.y -= context.state.lastOffsetY;
+}
+context.state.lastOffsetX = 0;
+context.state.lastOffsetY = 0;
+context.state.targetTransform = t;
 context.state.intensity = intensity;
 context.state.duration = duration;
 context.state.elapsed = 0;
 context.state.isActive = true;
 
-context.onTick((dt) => {
-  if (!context.state.isActive) return;
-  const deltaSec = typeof dt === 'number' ? dt : Number(context.dt || 0.016);
-  context.state.elapsed += deltaSec;
+if (!context.state._shakeBound) {
+  context.state._shakeBound = true;
+  context.onTick((dt) => {
+    if (!context.state.isActive) return;
+    const tf = context.state.targetTransform;
+    if (!tf) return;
+    tf.x -= context.state.lastOffsetX;
+    tf.y -= context.state.lastOffsetY;
 
-  const progress = Math.min(context.state.elapsed / context.state.duration, 1.0);
-  const currentIntensity = context.state.intensity * (1.0 - progress);
+    const deltaSec = typeof dt === 'number' ? dt : Number(context.dt || 0.016);
+    context.state.elapsed += deltaSec;
 
-  const offsetX = (Math.random() * 2 - 1) * currentIntensity;
-  const offsetY = (Math.random() * 2 - 1) * currentIntensity;
+    const progress = Math.min(context.state.elapsed / context.state.duration, 1.0);
+    if (progress >= 1.0) {
+      context.state.lastOffsetX = 0;
+      context.state.lastOffsetY = 0;
+      context.state.isActive = false;
+      outputs.onComplete = true;
+      context.triggerFlow('onComplete');
+      return;
+    }
 
-  t.x = context.state.baseX + offsetX;
-  t.y = context.state.baseY + offsetY;
+    const currentIntensity = context.state.intensity * (1.0 - progress);
+    const offsetX = (Math.random() * 2 - 1) * currentIntensity;
+    const offsetY = (Math.random() * 2 - 1) * currentIntensity;
 
-  if (progress >= 1.0) {
-    context.state.isActive = false;
-    t.x = context.state.baseX;
-    t.y = context.state.baseY;
-    delete context.state.baseX;
-    delete context.state.baseY;
-    outputs.onComplete = true;
-    context.triggerFlow('onComplete');
-  }
-});
+    tf.x += offsetX;
+    tf.y += offsetY;
+    context.state.lastOffsetX = offsetX;
+    context.state.lastOffsetY = offsetY;
+  });
+}
 
 outputs.execOut = true;
 outputs.onComplete = false;

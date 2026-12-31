@@ -181,8 +181,8 @@ let y = 0;
 
 if (keyboard.isDown(rightKey.toLowerCase())) x += 1;
 if (keyboard.isDown(leftKey.toLowerCase())) x -= 1;
-if (keyboard.isDown(upKey.toLowerCase())) y += 1;
-if (keyboard.isDown(downKey.toLowerCase())) y -= 1;
+if (keyboard.isDown(upKey.toLowerCase())) y -= 1;
+if (keyboard.isDown(downKey.toLowerCase())) y += 1;
 
 outputs.axisX = x;
 outputs.axisY = y;

@@ -9,12 +9,18 @@ import { buildPuzzleGridTemplate } from './puzzleGrid.js';
 import { buildPlatformerTemplate } from './platformer.js';
 import { buildTopDownTemplate } from './topDown.js';
 import { buildVisualNovelTemplate } from './visualNovel.js';
-import { buildArcadeShooterTemplate } from './arcadeShooter.js';
+import { buildBulletHeavenTemplate } from './bulletHeaven.js';
+import { buildTimerSpawnerTemplate } from './timerSpawner.js';
+import { buildHealthCheckpointTemplate } from './healthCheckpoint.js';
+import { buildAiChasePatrolTemplate } from './aiChasePatrol.js';
+import { buildInventorySaveTemplate } from './inventorySave.js';
+import { buildProjectileShootingTemplate } from './projectileShooting.js';
+import { buildTweenAnimationTemplate } from './tweenAnimation.js';
 
 export const TEMPLATE_MENUS = Object.freeze([
   { key: 'all', label: 'All Templates', levelLabel: 'All' },
   { key: 'basic', label: 'Basic', levelLabel: 'Level 1' },
-  { key: 'playground', label: 'Playground', levelLabel: 'Level 2' },
+  { key: 'mechanic', label: 'Mechanics', levelLabel: 'Level 2' },
   { key: 'genre', label: 'Game Genres', levelLabel: 'Level 3' }
 ]);
 
@@ -36,7 +42,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
     name: 'Project with Button',
     level: 'basic',
     levelLabel: 'Basic',
-    description: 'Interactive button, toggle switch, slider, progress bar, signal, and storage.',
+    description: 'Interactive button, toggle switch, slider, progress bar, signal, and persistent global variable.',
     thumbnail: '/assets/templates/ui_button.webp',
     nodes: [
       'uiButtonScaleEffect',
@@ -47,11 +53,9 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'setText',
       'actionEmitSignal',
       'eventOnSignal',
-      'storageGet',
-      'storageSet',
       'uiNotification'
     ],
-    tags: ['ui', 'button', 'switch', 'slider', 'storage', 'signal'],
+    tags: ['ui', 'button', 'switch', 'slider', 'persist', 'signal'],
     scriptCount: 2,
     build: buildUIButtonTemplate
   },
@@ -145,8 +149,8 @@ export const PROJECT_TEMPLATES = Object.freeze([
   {
     id: 'physics_playground',
     name: 'Physics & Sensor Playground',
-    level: 'playground',
-    levelLabel: 'Playground',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
     description: 'Sandbox for solid/trigger collision, raycast2D, radius queries, impulses, and collider toggle.',
     thumbnail: '/assets/templates/physics_playground.webp',
     nodes: [
@@ -168,26 +172,28 @@ export const PROJECT_TEMPLATES = Object.freeze([
   },
   {
     id: 'puzzle_grid',
-    name: 'Puzzle Grid',
-    level: 'playground',
-    levelLabel: 'Playground',
-    description: 'Dynamic 4x4 prefab grid spawner with list shuffling, for-each loop, and tile tinting.',
+    name: 'Lights Out Puzzle',
+    level: 'genre',
+    levelLabel: 'Game Genres',
+    description: '3x3 Lights Out puzzle with grid spawner, neighbor map lookup, loops, shuffle, reset, and win detection.',
     thumbnail: '/assets/templates/puzzle_grid.webp',
     nodes: [
       'uiGridSpawner',
-      'uiPrefabBinder',
-      'listFill',
+      'listIndexOf',
+      'listGet',
+      'listSet',
       'listShuffle',
-      'listLength',
+      'mapGet',
       'logicForEach',
+      'logicNot',
+      'logicCompare',
       'shapeSetTint',
-      'tweenScaleTo',
       'uiButtonScaleEffect',
       'uiNotification',
       'setText'
     ],
-    tags: ['grid', 'puzzle', 'prefab', 'list', 'loop', 'spawner'],
-    scriptCount: 2,
+    tags: ['grid', 'puzzle', 'lights-out', 'list', 'map', 'spawner'],
+    scriptCount: 3,
     build: buildPuzzleGridTemplate
   },
   {
@@ -208,7 +214,6 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'triggerZone',
       'stateMachineGuard',
       'actionCameraFollow',
-      'actionShakeTransform',
       'entityDestroy',
       'restartScene',
       'setText'
@@ -219,25 +224,28 @@ export const PROJECT_TEMPLATES = Object.freeze([
   },
   {
     id: 'top_down',
-    name: 'Top-Down Adventure',
+    name: 'Top-Down RPG',
     level: 'genre',
     levelLabel: 'Game Genres',
-    description: '8-way normalized movement, solid walls, prefab projectile shooting, enemy damage, and HP bar.',
+    description: 'RPG exploration starter with NPC dialog, chest key quest, locked door, and scene transition.',
     thumbnail: '/assets/templates/top_down.webp',
     nodes: [
       'calculateAxis2d',
       'vectorNormalize',
       'moveAndSlide',
-      'logicCooldown',
-      'entitySpawn',
-      'applyImpulse',
-      'triggerZone',
-      'entityDestroy',
-      'uiBarSetFill',
       'actionCameraFollow',
-      'mathClamp'
+      'triggerZone',
+      'getKeyState',
+      'logicBranch',
+      'logicTypewriter',
+      'setLayer',
+      'setShape',
+      'setText',
+      'changeScene',
+      'actionFadeScreen',
+      'uiNotification'
     ],
-    tags: ['topdown', 'adventure', 'shoot', 'hp', 'prefab', 'genre'],
+    tags: ['topdown', 'rpg', 'npc', 'dialog', 'quest', 'door', 'genre'],
     scriptCount: 3,
     build: buildTopDownTemplate
   },
@@ -246,52 +254,210 @@ export const PROJECT_TEMPLATES = Object.freeze([
     name: 'Visual Novel',
     level: 'genre',
     levelLabel: 'Game Genres',
-    description: 'Typewriter dialogue box, click to advance, branching character choices, fade, and save.',
+    description: 'Data-driven VN with shape characters, Title/Choice/Ending overlays, branching map dialog, rollback, auto mode, and persisted save slot.',
     thumbnail: '/assets/templates/visual_novel.webp',
     nodes: [
+      'mapGet',
+      'mapSet',
+      'getFromPath',
+      'listPush',
+      'listRemoveAt',
+      'listLength',
       'logicTypewriter',
-      'eventPointerTap',
+      'logicTimer',
       'mouseEntityInteract',
-      'listGet',
-      'mathMod',
-      'actionFadeScreen',
+      'eventOnKey',
+      'setLayer',
+      'setShape',
       'tweenFadeTo',
       'setText',
-      'storageGet',
-      'storageSet',
       'uiNotification'
     ],
-    tags: ['visual-novel', 'dialogue', 'typewriter', 'story', 'save', 'genre'],
-    scriptCount: 2,
+    tags: ['visual-novel', 'dialogue', 'typewriter', 'branching', 'rollback', 'save', 'genre'],
+    scriptCount: 3,
     build: buildVisualNovelTemplate
   },
   {
-    id: 'arcade_shooter',
-    name: 'Arcade Shooter',
-    level: 'genre',
-    levelLabel: 'Game Genres',
-    description: 'Horizontal shooter with timed random enemy spawner, bullet prefabs, score, and high score.',
-    thumbnail: '/assets/templates/arcade_shooter.webp',
+    id: 'timer_spawner',
+    name: 'Timer & Spawner',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
+    description: 'Auto-spawner using logicTimer, random positions, entity cap, manual trigger, and prefab lifetime cleanup.',
+    thumbnail: '/assets/templates/timer_spawner.webp',
     nodes: [
       'logicTimer',
-      'randomSmart',
       'logicCooldown',
+      'randomSmart',
+      'entityGetAllByTag',
+      'entitySpawn',
+      'entityDestroy',
+      'entityDestroyByTag',
+      'uiButtonScaleEffect',
+      'logicCompare',
+      'logicBranch',
+      'setText'
+    ],
+    tags: ['timer', 'spawner', 'prefab', 'lifetime', 'cap', 'mechanic'],
+    scriptCount: 2,
+    build: buildTimerSpawnerTemplate
+  },
+  {
+    id: 'health_checkpoint',
+    name: 'Health & Checkpoint',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
+    description: 'Hazard damage with cooldown, HP bar, screen shake, checkpoint saving, and fade respawn.',
+    thumbnail: '/assets/templates/health_checkpoint.webp',
+    nodes: [
+      'calculateAxis2d',
+      'vectorNormalize',
+      'moveAndSlide',
+      'triggerZone',
+      'logicCooldown',
+      'mathClamp',
+      'uiBarSetFill',
+      'actionShakeTransform',
+      'actionFadeScreen',
+      'getTransform',
+      'setTransform',
+      'setShape',
+      'setText',
+      'uiNotification'
+    ],
+    tags: ['health', 'hp', 'damage', 'checkpoint', 'respawn', 'mechanic'],
+    scriptCount: 1,
+    build: buildHealthCheckpointTemplate
+  },
+  {
+    id: 'ai_chase_patrol',
+    name: 'AI Chase & Patrol',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
+    description: 'State-guarded enemy AI that patrols between two waypoints and chases the player within alert range.',
+    thumbnail: '/assets/templates/ai_chase_patrol.webp',
+    nodes: [
+      'calculateAxis2d',
+      'vectorNormalize',
+      'moveAndSlide',
+      'getTransform',
+      'mathDistance2d',
+      'mathDirection2d',
+      'stateMachineGuard',
+      'logicCompare',
+      'logicBranch',
+      'setShape',
+      'setText'
+    ],
+    tags: ['ai', 'chase', 'patrol', 'state-machine', 'enemy', 'mechanic'],
+    scriptCount: 2,
+    build: buildAiChasePatrolTemplate
+  },
+  {
+    id: 'inventory_save',
+    name: 'Inventory & Save State',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
+    description: 'Add, use, and reset items using persisted list and map global variables.',
+    thumbnail: '/assets/templates/inventory_save.webp',
+    nodes: [
+      'listPush',
+      'listRemoveAt',
+      'listLength',
+      'mapSet',
+      'mapRemove',
+      'uiButtonScaleEffect',
+      'logicCompare',
+      'logicBranch',
+      'uiNotification',
+      'setText'
+    ],
+    tags: ['inventory', 'save', 'persist', 'list', 'map', 'mechanic'],
+    scriptCount: 1,
+    build: buildInventorySaveTemplate
+  },
+  {
+    id: 'projectile_shooting',
+    name: 'Projectile & Aim',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
+    description: 'Manual pointer aiming with cooldown, prefab bullets, lifetime destroy, and hit targets.',
+    thumbnail: '/assets/templates/projectile_shooting.webp',
+    nodes: [
+      'getPointerPosition',
+      'getTransform',
+      'setTransform',
+      'mathDirection2d',
+      'getKeyState',
+      'logicBranch',
+      'logicCooldown',
+      'logicTimer',
+      'entitySpawn',
+      'applyImpulse',
+      'triggerZone',
+      'entityDestroy',
+      'setText'
+    ],
+    tags: ['projectile', 'aim', 'shoot', 'bullet', 'prefab', 'mechanic'],
+    scriptCount: 2,
+    build: buildProjectileShootingTemplate
+  },
+  {
+    id: 'tween_animation',
+    name: 'Tween & Feedback',
+    level: 'mechanic',
+    levelLabel: 'Mechanics',
+    description: 'Zero-asset procedural animations: move, scale, rotate, fade, shake, tint, and value tween.',
+    thumbnail: '/assets/templates/tween_animation.webp',
+    nodes: [
+      'tweenMoveTo',
+      'tweenScaleTo',
+      'tweenRotateTo',
+      'tweenFadeTo',
+      'actionShakeTransform',
+      'shapeSetTint',
+      'logicTweenValue',
+      'mathRound',
+      'uiButtonScaleEffect',
+      'setText'
+    ],
+    tags: ['tween', 'animation', 'juice', 'feedback', 'shake', 'mechanic'],
+    scriptCount: 1,
+    build: buildTweenAnimationTemplate
+  },
+  {
+    id: 'bullet_heaven',
+    name: 'Bullet Heaven',
+    level: 'genre',
+    levelLabel: 'Game Genres',
+    description: 'Survivors-like arena with world bounds, radial 3-prefab wave spawner, auto-aim shooting, magnet XP gems, level-up escalation, and persistent best kills.',
+    thumbnail: '/assets/templates/bullet_heaven.webp',
+    nodes: [
+      'calculateAxis2d',
+      'vectorNormalize',
+      'moveAndSlide',
+      'findClosestByTag',
+      'entityGetAllByTag',
+      'mathDirection2d',
+      'mathDistance2d',
+      'mathTrig',
+      'logicCooldown',
+      'logicTimer',
+      'randomSmart',
       'entitySpawn',
       'applyImpulse',
       'triggerZone',
       'entityDestroy',
       'entityDestroyByTag',
-      'calculateAxis2d',
-      'moveAndSlide',
-      'storageGet',
-      'storageSet',
+      'uiBarSetFill',
+      'actionCameraFollow',
+      'mathClamp',
       'restartScene',
       'uiNotification',
       'setText'
     ],
-    tags: ['arcade', 'shooter', 'spawner', 'bullet', 'highscore', 'genre'],
-    scriptCount: 4,
-    build: buildArcadeShooterTemplate
+    tags: ['bullet-heaven', 'survivors', 'auto-aim', 'wave', 'xp', 'magnet', 'genre'],
+    scriptCount: 7,
+    build: buildBulletHeavenTemplate
   }
 ]);
 

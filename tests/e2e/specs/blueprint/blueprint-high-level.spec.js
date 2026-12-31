@@ -63,31 +63,36 @@ test.describe('Blueprint Pyramid High-Level: UI Widgets & Universal Gameplay Nod
     });
   });
 
-  test('persists and retrieves values using storageSet and storageGet', async ({ blueprintRunner }) => {
+  test('stores and retrieves save slot values using mapSet and mapGet', async ({ blueprintRunner }) => {
     await blueprintRunner.runTest({
-      testName: 'Storage Set/Get Roundtrip',
-      entityName: 'StorageEntity',
-      scriptName: 'Script_Storage_Roundtrip',
+      testName: 'Map Save Slot Roundtrip',
+      entityName: 'SaveSlotEntity',
+      scriptName: 'Script_Map_Save_Roundtrip',
       variables: [
+        { name: 'saveData', type: 'map', value: {} },
         { name: 'slotKey', type: 'string', value: 'e2e_slot' },
         { name: 'slotVal', type: 'string', value: 'saved_ok' },
       ],
       nodes: [
         { id: 'start', type: 'eventGameStart', pos: { x: 100, y: 100 } },
-        { id: 'varKey', type: 'variableGet', pos: { x: 100, y: 220 } },
-        { id: 'varVal', type: 'variableGet', pos: { x: 100, y: 320 } },
-        { id: 'saveNode', type: 'storageSet', pos: { x: 360, y: 120 } },
-        { id: 'loadNode', type: 'storageGet', pos: { x: 360, y: 280 } },
+        { id: 'varMap', type: 'variableGet', pos: { x: 100, y: 200 } },
+        { id: 'varKey', type: 'variableGet', pos: { x: 100, y: 300 } },
+        { id: 'varVal', type: 'variableGet', pos: { x: 100, y: 400 } },
+        { id: 'saveNode', type: 'mapSet', pos: { x: 360, y: 120 } },
+        { id: 'loadNode', type: 'mapGet', pos: { x: 360, y: 280 } },
         { id: 'notif', type: 'uiNotification', pos: { x: 360, y: 420 } },
       ],
       variableBindings: [
+        { nodeId: 'varMap', varName: 'saveData' },
         { nodeId: 'varKey', varName: 'slotKey' },
         { nodeId: 'varVal', varName: 'slotVal' },
       ],
       connections: [
         { source: 'start', sourceHandle: 'execOut', target: 'saveNode', targetHandle: 'execIn' },
+        { source: 'varMap', sourceHandle: 'value', target: 'saveNode', targetHandle: 'map' },
         { source: 'varKey', sourceHandle: 'value', target: 'saveNode', targetHandle: 'key' },
         { source: 'varVal', sourceHandle: 'value', target: 'saveNode', targetHandle: 'value' },
+        { source: 'saveNode', sourceHandle: 'result', target: 'loadNode', targetHandle: 'map' },
         { source: 'varKey', sourceHandle: 'value', target: 'loadNode', targetHandle: 'key' },
         { source: 'saveNode', sourceHandle: 'execOut', target: 'notif', targetHandle: 'execIn' },
         { source: 'loadNode', sourceHandle: 'value', target: 'notif', targetHandle: 'message' },

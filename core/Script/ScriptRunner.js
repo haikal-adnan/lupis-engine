@@ -273,14 +273,26 @@ export default class ScriptRunner {
             this._edgeCooldowns.clear();
         }
 
-        this.nodeMap.forEach(node => {
-            const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
-            if (role === 'event') {
-                this._executeNodeLogic(node, null);
-                return;
-            }
-            this._registerExecInTrigger(node);
-        });
+        this._deferredSceneStarts = [];
+        this._isStarting = true;
+        try {
+            this.nodeMap.forEach(node => {
+                const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
+                if (role === 'event') {
+                    this._executeNodeLogic(node, null);
+                    return;
+                }
+                this._registerExecInTrigger(node);
+            });
+        } finally {
+            this._isStarting = false;
+        }
+
+        const pendingStarts = this._deferredSceneStarts;
+        this._deferredSceneStarts = [];
+        for (let i = 0; i < pendingStarts.length; i++) {
+            pendingStarts[i]();
+        }
     }
 
     _resolveEdgeDuration(modifier) {
@@ -393,8 +405,16 @@ export default class ScriptRunner {
                     this._executeNodeLogic(node, 'execIn');
                 }
             };
-            this.game?.events?.once('scene:start', handler);
-            this._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+            if (this.game?.sceneSystem?.hasSceneStarted) {
+                if (this._isStarting && Array.isArray(this._deferredSceneStarts)) {
+                    this._deferredSceneStarts.push(handler);
+                } else {
+                    handler();
+                }
+            } else {
+                this.game?.events?.once('scene:start', handler);
+                this._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+            }
             return;
         }
 

@@ -12,11 +12,76 @@ import {
   createProjectPayload
 } from './templateHelpers.js';
 
+const INITIAL_LIGHTS = [false, true, false, true, true, true, false, true, false];
+const NEIGHBORS_MAP = {
+  '0': [0, 1, 3],
+  '1': [0, 1, 2, 4],
+  '2': [1, 2, 5],
+  '3': [0, 3, 4, 6],
+  '4': [1, 3, 4, 5, 7],
+  '5': [2, 4, 5, 8],
+  '6': [3, 6, 7],
+  '7': [4, 6, 7, 8],
+  '8': [5, 7, 8]
+};
+
+const COLOR_ON = '#2563eb';
+const COLOR_OFF = '#cbd5e1';
+
 export function buildPuzzleGridTemplate({ projectId, projectName, description = '' }) {
   const ts = Date.now();
   const sceneId = 'scene_main_' + ts;
-  const spawnerScriptId = 'script_gridSpawner_' + ts;
-  const shuffleScriptId = 'script_gridShuffle_' + ts;
+  const boardScriptId = 'script_lightsBoard_' + ts;
+  const controlsScriptId = 'script_lightsControls_' + ts;
+  const tileScriptId = 'script_lightsTile_' + ts;
+
+  // --- Tile Click Script (attached to each spawned tile) ---
+  const tileInteract = createNodeFromBlueprint('mouseEntityInteract', {
+    position: { x: 48, y: 48 },
+    rootData: { execInMode: 'onTick' },
+    values: { targetEntity: 'self', useRaycast: true, useColliderBounds: false }
+  });
+  const tileIndexOf = createNodeFromBlueprint('listIndexOf', {
+    position: { x: 336, y: 192 },
+    rootData: {
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'spawnedTiles' }
+    }
+  });
+  const setSelectedIdx = createNodeFromBlueprint('variableSet', {
+    position: { x: 624, y: 48 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'selectedIndex',
+      items: [{ variableId: 'selectedIndex', value: -1, dataType: 'number' }]
+    }
+  });
+  const emitToggle = createNodeFromBlueprint('actionEmitSignal', {
+    position: { x: 912, y: 48 },
+    values: { signalName: 'toggleTile', value: true }
+  });
+
+  const tileScript = createScriptTemplate({
+    id: tileScriptId,
+    projectId,
+    scriptId: 'lightsTileScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [tileInteract, tileIndexOf, setSelectedIdx, emitToggle],
+    edges: [
+      createEdge(tileInteract.id, 'selfEntity', tileIndexOf.id, 'value'),
+      createEdge(tileIndexOf.id, 'index', setSelectedIdx.id, 'value'),
+      createEdge(tileInteract.id, 'onDown', setSelectedIdx.id, 'execIn'),
+      createEdge(setSelectedIdx.id, 'execOut', emitToggle.id, 'execIn')
+    ],
+    groups: [
+      createVisualGroup({
+        title: 'Tile Click Signal',
+        nodeIds: [tileInteract.id, tileIndexOf.id, setSelectedIdx.id, emitToggle.id],
+        collapsed: true
+      })
+    ]
+  });
 
   const tilePrefab = createPrefabTemplate({
     id: 'prefab_tileGrid',
@@ -29,50 +94,28 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       type: 'ui',
       x: 0,
       y: 0,
-      width: 96,
-      height: 96,
-      color: GREYBOX_COLORS.uiTrack,
+      width: 112,
+      height: 112,
+      color: COLOR_OFF,
       outlineWidth: 2,
-      outlineColor: GREYBOX_COLORS.uiOutline
+      outlineColor: GREYBOX_COLORS.uiOutline,
+      components: {
+        ScriptController: { data: [{ assetId: tileScriptId, active: true }] }
+      }
     }),
-    children: [
-      createTextEntity({
-        id: 'entTileLabel',
-        scriptId: 'tileLabel',
-        type: 'ui',
-        parentId: 'entTilePrefab',
-        x: 0,
-        y: 0,
-        width: 80,
-        height: 40,
-        zIndex: 1,
-        value: '1',
-        fontSize: 22,
-        color: GREYBOX_COLORS.text,
-        align: 'center',
-        alignLine: 'middle'
-      })
-    ]
+    children: []
   });
 
-  const fillValues = createNodeFromBlueprint('listFill', { position: { x: 48, y: 144 }, values: { length: 16, value: 1 } });
-  const shuffleInit = createNodeFromBlueprint('listShuffle', { position: { x: 48, y: 48 }, rootData: { execInMode: 'onSceneStart' } });
-  const setTileValues = createNodeFromBlueprint('variableSet', {
-    position: { x: 336, y: 48 },
-    rootData: {
-      scope: 'Local',
-      variableId: 'tileValues',
-      items: [{ variableId: 'tileValues', value: [], dataType: 'list' }]
-    }
-  });
+  // --- Board Script (spawn 3x3, toggle neighbors, refresh colors, check win) ---
   const gridSpawner = createNodeFromBlueprint('uiGridSpawner', {
-    position: { x: 624, y: 48 },
+    position: { x: 48, y: 48 },
+    rootData: { execInMode: 'onSceneStart' },
     values: {
       prefabName: 'tilePrefab',
-      totalCount: 16,
-      columns: 4,
-      spacingX: 112,
-      spacingY: 112,
+      totalCount: 9,
+      columns: 3,
+      spacingX: 128,
+      spacingY: 128,
       startX: 0,
       startY: 0,
       parentEntity: 'boardContainer',
@@ -80,127 +123,366 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
     }
   });
   const setSpawnedTiles = createNodeFromBlueprint('variableSet', {
-    position: { x: 912, y: 48 },
+    position: { x: 336, y: 48 },
     rootData: {
       scope: 'Global',
       variableId: 'spawnedTiles',
       items: [{ variableId: 'spawnedTiles', value: [], dataType: 'list' }]
     }
   });
-  const countTiles = createNodeFromBlueprint('listLength', { position: { x: 912, y: 144 } });
-  const setTileCount = createNodeFromBlueprint('variableSet', {
-    position: { x: 1200, y: 48 },
+  const emitInitRefresh = createNodeFromBlueprint('actionEmitSignal', {
+    position: { x: 624, y: 48 },
+    values: { signalName: 'refreshBoard', value: true }
+  });
+
+  // Toggle selected tile + orthogonal neighbors
+  const onToggleSignal = createNodeFromBlueprint('eventOnSignal', {
+    position: { x: 48, y: 240 },
+    values: { signalName: 'toggleTile' }
+  });
+  const guardNotSolved = createNodeFromBlueprint('logicBranch', {
+    position: { x: 336, y: 240 },
     rootData: {
-      scope: 'Local',
-      variableId: 'tileCount',
-      items: [{ variableId: 'tileCount', value: 0, dataType: 'number' }]
+      valueModes: { condition: 'variable' },
+      variableBindings: { condition: 'solved' }
     }
   });
-  const setHudInfo = createNodeFromBlueprint('setText', {
-    position: { x: 1488, y: 48 },
-    addInputs: ['value'],
-    values: { targetEntity: 'hudInfo', value: 'Tiles: {local(tileCount)}' }
+  const selectedIndexToKey = createNodeFromBlueprint('convertType', {
+    position: { x: 48, y: 336 },
+    rootData: {
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'selectedIndex' }
+    },
+    values: { targetType: 'string' }
+  });
+  const getNeighbors = createNodeFromBlueprint('mapGet', {
+    position: { x: 336, y: 336 },
+    rootData: {
+      valueModes: { map: 'variable' },
+      variableBindings: { map: 'neighborsMap' }
+    },
+    values: { key: '0' }
+  });
+  const forEachNeighbor = createNodeFromBlueprint('logicForEach', {
+    position: { x: 624, y: 240 }
+  });
+  const getCurLight = createNodeFromBlueprint('listGet', {
+    position: { x: 912, y: 408 },
+    rootData: {
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'lightsState' }
+    },
+    values: { index: 0 }
+  });
+  const invertLight = createNodeFromBlueprint('logicNot', {
+    position: { x: 1200, y: 408 }
+  });
+  const setLightItem = createNodeFromBlueprint('listSet', {
+    position: { x: 1488, y: 240 },
+    rootData: {
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'lightsState' }
+    },
+    values: { index: 0, value: false }
+  });
+  const saveLightsAfterToggle = createNodeFromBlueprint('variableSet', {
+    position: { x: 1776, y: 240 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'lightsState',
+      items: [{ variableId: 'lightsState', value: [], dataType: 'list' }]
+    }
+  });
+  const incMoves = createNodeFromBlueprint('variableSet', {
+    position: { x: 912, y: 552 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'moves',
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'moves' },
+      variableModifiers: { value: { type: 'add', value: 1 } },
+      items: [{ variableId: 'moves', value: 0, dataType: 'number' }]
+    }
+  });
+  const emitRefreshAfterToggle = createNodeFromBlueprint('actionEmitSignal', {
+    position: { x: 1200, y: 552 },
+    values: { signalName: 'refreshBoard', value: true }
   });
 
-  const prefabBinder = createNodeFromBlueprint('uiPrefabBinder', {
-    position: { x: 48, y: 312 },
-    values: { targetEntity: 'self', data: null, itemIndex: 0, bindings: [] }
+  // Refresh board colors, count lit tiles, and check solved (litCount == 9)
+  const onRefreshSignal = createNodeFromBlueprint('eventOnSignal', {
+    position: { x: 48, y: 744 },
+    values: { signalName: 'refreshBoard' }
   });
-  const initTileTint = createNodeFromBlueprint('shapeSetTint', {
-    position: { x: 336, y: 312 },
-    values: { targetEntity: 'self', color: GREYBOX_COLORS.uiTrack, overrideElements: true }
+  const resetLitCount = createNodeFromBlueprint('variableSet', {
+    position: { x: 336, y: 744 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'litCount',
+      items: [{ variableId: 'litCount', value: 0, dataType: 'number' }]
+    },
+    values: { value: 0 }
   });
-
-  const shuffleBtn = createNodeFromBlueprint('uiButtonScaleEffect', {
-    position: { x: 48, y: 528 },
-    rootData: { execInMode: 'onTick' },
-    values: { targetEntity: 'btnShuffle', useRaycast: true, scaleNormal: 1, scaleHover: 1.05, scalePressed: 0.95, lerpSpeed: 0.25 }
+  const forEachTileState = createNodeFromBlueprint('logicForEach', {
+    position: { x: 624, y: 744 },
+    rootData: {
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'lightsState' }
+    }
   });
-  const shuffleTiles = createNodeFromBlueprint('listShuffle', {
-    position: { x: 336, y: 528 },
+  const getTileEntity = createNodeFromBlueprint('listGet', {
+    position: { x: 912, y: 912 },
     rootData: {
       valueModes: { list: 'variable' },
       variableBindings: { list: 'spawnedTiles' }
+    },
+    values: { index: 0 }
+  });
+  const setCurTile = createNodeFromBlueprint('variableSet', {
+    position: { x: 1200, y: 744 },
+    rootData: {
+      scope: 'Local',
+      variableId: 'curTile',
+      items: [{ variableId: 'curTile', value: '', dataType: 'string' }]
     }
   });
-  const forEachTile = createNodeFromBlueprint('logicForEach', { position: { x: 624, y: 528 } });
-  const tintTile = createNodeFromBlueprint('shapeSetTint', {
-    position: { x: 912, y: 528 },
-    values: { targetEntity: 'self', color: '#bfdbfe', overrideElements: true }
+  const setCurLit = createNodeFromBlueprint('variableSet', {
+    position: { x: 912, y: 744 },
+    rootData: {
+      scope: 'Local',
+      variableId: 'curLit',
+      items: [{ variableId: 'curLit', value: false, dataType: 'boolean' }]
+    }
   });
-  const pulseTile = createNodeFromBlueprint('tweenScaleTo', {
-    position: { x: 1200, y: 528 },
-    values: { targetEntity: 'self', scaleX: 1.05, scaleY: 1.05, duration: 0.12 }
+  const branchTileOn = createNodeFromBlueprint('logicBranch', {
+    position: { x: 1488, y: 744 },
+    rootData: {
+      valueModes: { condition: 'variable' },
+      variableBindings: { condition: 'curLit' }
+    }
   });
-  const notifyShuffle = createNodeFromBlueprint('uiNotification', {
-    position: { x: 912, y: 624 },
-    values: { source: 'Puzzle Grid', message: 'Grid shuffled' }
+  const tintTileOn = createNodeFromBlueprint('shapeSetTint', {
+    position: { x: 1776, y: 744 },
+    rootData: {
+      valueModes: { targetEntity: 'variable' },
+      variableBindings: { targetEntity: 'curTile' }
+    },
+    values: { targetEntity: 'self', color: COLOR_ON, overrideElements: true }
+  });
+  const incLitCount = createNodeFromBlueprint('variableSet', {
+    position: { x: 2064, y: 744 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'litCount',
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'litCount' },
+      variableModifiers: { value: { type: 'add', value: 1 } },
+      items: [{ variableId: 'litCount', value: 0, dataType: 'number' }]
+    }
+  });
+  const tintTileOff = createNodeFromBlueprint('shapeSetTint', {
+    position: { x: 1776, y: 936 },
+    rootData: {
+      valueModes: { targetEntity: 'variable' },
+      variableBindings: { targetEntity: 'curTile' }
+    },
+    values: { targetEntity: 'self', color: COLOR_OFF, overrideElements: true }
+  });
+  const cmpSolved = createNodeFromBlueprint('logicCompare', {
+    position: { x: 624, y: 1128 },
+    rootData: {
+      valueModes: { a: 'variable' },
+      variableBindings: { a: 'litCount' }
+    },
+    values: { a: 0, b: 9, compare: 'equal' }
+  });
+  const branchSolved = createNodeFromBlueprint('logicBranch', {
+    position: { x: 912, y: 1056 }
+  });
+  const setSolvedTrue = createNodeFromBlueprint('variableSet', {
+    position: { x: 1200, y: 1056 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'solved',
+      items: [{ variableId: 'solved', value: true, dataType: 'boolean' }]
+    },
+    values: { value: true }
+  });
+  const hudSolved = createNodeFromBlueprint('setText', {
+    position: { x: 1488, y: 1056 },
+    addInputs: ['value'],
+    values: { targetEntity: 'hudInfo', value: 'Solved in {global(moves)} moves!' }
+  });
+  const notifySolved = createNodeFromBlueprint('uiNotification', {
+    position: { x: 1776, y: 1128 },
+    values: { source: 'Lights Out', message: 'Puzzle solved!' }
+  });
+  const hudPlaying = createNodeFromBlueprint('setText', {
+    position: { x: 1200, y: 1200 },
+    addInputs: ['value'],
+    values: { targetEntity: 'hudInfo', value: 'Moves: {global(moves)} | Lit: {global(litCount)} / 9' }
   });
 
-  const spawnerScript = createScriptTemplate({
-    id: spawnerScriptId,
+  const boardScript = createScriptTemplate({
+    id: boardScriptId,
     projectId,
-    scriptId: 'gridSpawnerScript',
+    scriptId: 'lightsBoardScript',
     type: 'component',
     localVariables: [
-      { id: 'tileValues', name: 'tileValues', type: 'list', isExposed: true, defaultValue: [] },
-      { id: 'tileCount', name: 'tileCount', type: 'number', isExposed: true, defaultValue: 0 }
+      { id: 'curLit', name: 'curLit', type: 'boolean', isExposed: true, defaultValue: false },
+      { id: 'curTile', name: 'curTile', type: 'string', isExposed: true, defaultValue: '' }
     ],
     nodes: [
-      fillValues, shuffleInit, setTileValues, gridSpawner, setSpawnedTiles, countTiles, setTileCount, setHudInfo,
-      prefabBinder, initTileTint
+      gridSpawner, setSpawnedTiles, emitInitRefresh,
+      onToggleSignal, guardNotSolved, selectedIndexToKey, getNeighbors, forEachNeighbor, getCurLight, invertLight, setLightItem, saveLightsAfterToggle, incMoves, emitRefreshAfterToggle,
+      onRefreshSignal, resetLitCount, forEachTileState, setCurLit, getTileEntity, setCurTile, branchTileOn, tintTileOn, incLitCount, tintTileOff,
+      cmpSolved, branchSolved, setSolvedTrue, hudSolved, notifySolved, hudPlaying
     ],
     edges: [
-      createEdge(fillValues.id, 'result', shuffleInit.id, 'list'),
-      createEdge(shuffleInit.id, 'execOut', setTileValues.id, 'execIn'),
-      createEdge(shuffleInit.id, 'listOut', setTileValues.id, 'value'),
-      createEdge(setTileValues.id, 'execOut', gridSpawner.id, 'execIn'),
-      createEdge(setTileValues.id, 'valueOut', gridSpawner.id, 'dataList'),
       createEdge(gridSpawner.id, 'execOut', setSpawnedTiles.id, 'execIn'),
       createEdge(gridSpawner.id, 'spawnedEntities', setSpawnedTiles.id, 'value'),
-      createEdge(setSpawnedTiles.id, 'valueOut', countTiles.id, 'list'),
-      createEdge(countTiles.id, 'length', setTileCount.id, 'value'),
-      createEdge(setSpawnedTiles.id, 'execOut', setTileCount.id, 'execIn'),
-      createEdge(setTileCount.id, 'execOut', setHudInfo.id, 'execIn'),
+      createEdge(setSpawnedTiles.id, 'execOut', emitInitRefresh.id, 'execIn'),
 
-      createEdge(gridSpawner.id, 'onSpawnItem', prefabBinder.id, 'execIn'),
-      createEdge(gridSpawner.id, 'spawnedEntity', prefabBinder.id, 'targetEntity'),
-      createEdge(gridSpawner.id, 'itemData', prefabBinder.id, 'data'),
-      createEdge(gridSpawner.id, 'itemIndex', prefabBinder.id, 'itemIndex'),
-      createEdge(prefabBinder.id, 'execOut', initTileTint.id, 'execIn'),
-      createEdge(gridSpawner.id, 'spawnedEntity', initTileTint.id, 'targetEntity')
+      createEdge(onToggleSignal.id, 'execOut', guardNotSolved.id, 'execIn'),
+      createEdge(guardNotSolved.id, 'onFalse', forEachNeighbor.id, 'execIn'),
+      createEdge(selectedIndexToKey.id, 'asString', getNeighbors.id, 'key'),
+      createEdge(getNeighbors.id, 'value', forEachNeighbor.id, 'list'),
+      createEdge(forEachNeighbor.id, 'loopBody', setLightItem.id, 'execIn'),
+      createEdge(forEachNeighbor.id, 'item', getCurLight.id, 'index'),
+      createEdge(getCurLight.id, 'item', invertLight.id, 'value'),
+      createEdge(forEachNeighbor.id, 'item', setLightItem.id, 'index'),
+      createEdge(invertLight.id, 'result', setLightItem.id, 'value'),
+      createEdge(setLightItem.id, 'execOut', saveLightsAfterToggle.id, 'execIn'),
+      createEdge(setLightItem.id, 'listOut', saveLightsAfterToggle.id, 'value'),
+      createEdge(forEachNeighbor.id, 'completed', incMoves.id, 'execIn'),
+      createEdge(incMoves.id, 'execOut', emitRefreshAfterToggle.id, 'execIn'),
+
+      createEdge(onRefreshSignal.id, 'execOut', resetLitCount.id, 'execIn'),
+      createEdge(resetLitCount.id, 'execOut', forEachTileState.id, 'execIn'),
+      createEdge(forEachTileState.id, 'loopBody', setCurLit.id, 'execIn'),
+      createEdge(forEachTileState.id, 'item', setCurLit.id, 'value'),
+      createEdge(forEachTileState.id, 'index', getTileEntity.id, 'index'),
+      createEdge(setCurLit.id, 'execOut', setCurTile.id, 'execIn'),
+      createEdge(getTileEntity.id, 'item', setCurTile.id, 'value'),
+      createEdge(setCurTile.id, 'execOut', branchTileOn.id, 'execIn'),
+      createEdge(branchTileOn.id, 'onTrue', tintTileOn.id, 'execIn'),
+      createEdge(tintTileOn.id, 'execOut', incLitCount.id, 'execIn'),
+      createEdge(branchTileOn.id, 'onFalse', tintTileOff.id, 'execIn'),
+      createEdge(forEachTileState.id, 'completed', branchSolved.id, 'execIn'),
+      createEdge(cmpSolved.id, 'result', branchSolved.id, 'condition'),
+      createEdge(branchSolved.id, 'onTrue', setSolvedTrue.id, 'execIn'),
+      createEdge(setSolvedTrue.id, 'execOut', hudSolved.id, 'execIn'),
+      createEdge(hudSolved.id, 'execOut', notifySolved.id, 'execIn'),
+      createEdge(branchSolved.id, 'onFalse', hudPlaying.id, 'execIn')
     ],
     groups: [
       createVisualGroup({
-        title: 'Init & Spawn Grid',
-        nodeIds: [fillValues.id, shuffleInit.id, setTileValues.id, gridSpawner.id, setSpawnedTiles.id, countTiles.id, setTileCount.id, setHudInfo.id],
+        title: 'Spawn 3x3 Board',
+        nodeIds: [gridSpawner.id, setSpawnedTiles.id, emitInitRefresh.id],
         collapsed: true
       }),
-      createVisualGroup({ title: 'Bind Spawned Tiles', nodeIds: [prefabBinder.id, initTileTint.id], collapsed: true })
+      createVisualGroup({
+        title: 'Toggle Tile & Neighbors',
+        nodeIds: [onToggleSignal.id, guardNotSolved.id, selectedIndexToKey.id, getNeighbors.id, forEachNeighbor.id, getCurLight.id, invertLight.id, setLightItem.id, saveLightsAfterToggle.id, incMoves.id, emitRefreshAfterToggle.id],
+        collapsed: true
+      }),
+      createVisualGroup({
+        title: 'Render & Check Win',
+        nodeIds: [onRefreshSignal.id, resetLitCount.id, forEachTileState.id, setCurLit.id, getTileEntity.id, setCurTile.id, branchTileOn.id, tintTileOn.id, incLitCount.id, tintTileOff.id, cmpSolved.id, branchSolved.id, setSolvedTrue.id, hudSolved.id, notifySolved.id, hudPlaying.id],
+        collapsed: true
+      })
     ]
   });
 
-  const shuffleScript = createScriptTemplate({
-    id: shuffleScriptId,
+  // --- Controls Script (Shuffle & Reset buttons) ---
+  const shuffleBtn = createNodeFromBlueprint('uiButtonScaleEffect', {
+    position: { x: 48, y: 48 },
+    rootData: { execInMode: 'onTick' },
+    values: { targetEntity: 'btnShuffle', useRaycast: true, scaleNormal: 1, scaleHover: 1.05, scalePressed: 0.95, lerpSpeed: 0.25 }
+  });
+  const shuffleLights = createNodeFromBlueprint('listShuffle', {
+    position: { x: 336, y: 48 },
+    rootData: {
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'lightsState' }
+    }
+  });
+  const saveShuffled = createNodeFromBlueprint('variableSet', {
+    position: { x: 624, y: 48 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'lightsState',
+      items: [{ variableId: 'lightsState', value: [], dataType: 'list' }]
+    }
+  });
+  const resetAfterShuffle = createNodeFromBlueprint('variableSet', {
+    position: { x: 912, y: 48 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'moves',
+      items: [
+        { variableId: 'moves', value: 0, dataType: 'number' },
+        { variableId: 'solved', value: false, dataType: 'boolean' }
+      ]
+    }
+  });
+  const emitShuffleRefresh = createNodeFromBlueprint('actionEmitSignal', {
+    position: { x: 1200, y: 48 },
+    values: { signalName: 'refreshBoard', value: true }
+  });
+
+  const resetBtn = createNodeFromBlueprint('uiButtonScaleEffect', {
+    position: { x: 48, y: 240 },
+    rootData: { execInMode: 'onTick' },
+    values: { targetEntity: 'btnReset', useRaycast: true, scaleNormal: 1, scaleHover: 1.05, scalePressed: 0.95, lerpSpeed: 0.25 }
+  });
+  const restorePattern = createNodeFromBlueprint('variableSet', {
+    position: { x: 336, y: 240 },
+    rootData: {
+      scope: 'Global',
+      variableId: 'lightsState',
+      items: [
+        { variableId: 'lightsState', value: [...INITIAL_LIGHTS], dataType: 'list' },
+        { variableId: 'moves', value: 0, dataType: 'number' },
+        { variableId: 'solved', value: false, dataType: 'boolean' }
+      ]
+    },
+    values: { value: [...INITIAL_LIGHTS], value1: 0, value2: false }
+  });
+  const emitResetRefresh = createNodeFromBlueprint('actionEmitSignal', {
+    position: { x: 624, y: 240 },
+    values: { signalName: 'refreshBoard', value: true }
+  });
+
+  const controlsScript = createScriptTemplate({
+    id: controlsScriptId,
     projectId,
-    scriptId: 'gridShuffleScript',
+    scriptId: 'lightsControlsScript',
     type: 'component',
     localVariables: [],
-    nodes: [shuffleBtn, shuffleTiles, forEachTile, tintTile, pulseTile, notifyShuffle],
+    nodes: [
+      shuffleBtn, shuffleLights, saveShuffled, resetAfterShuffle, emitShuffleRefresh,
+      resetBtn, restorePattern, emitResetRefresh
+    ],
     edges: [
-      createEdge(shuffleBtn.id, 'onClick', shuffleTiles.id, 'execIn'),
-      createEdge(shuffleTiles.id, 'execOut', forEachTile.id, 'execIn'),
-      createEdge(shuffleTiles.id, 'listOut', forEachTile.id, 'list'),
-      createEdge(forEachTile.id, 'loopBody', tintTile.id, 'execIn'),
-      createEdge(forEachTile.id, 'item', tintTile.id, 'targetEntity'),
-      createEdge(tintTile.id, 'execOut', pulseTile.id, 'execIn'),
-      createEdge(forEachTile.id, 'item', pulseTile.id, 'targetEntity'),
-      createEdge(forEachTile.id, 'completed', notifyShuffle.id, 'execIn')
+      createEdge(shuffleBtn.id, 'onClick', shuffleLights.id, 'execIn'),
+      createEdge(shuffleLights.id, 'execOut', saveShuffled.id, 'execIn'),
+      createEdge(shuffleLights.id, 'listOut', saveShuffled.id, 'value'),
+      createEdge(saveShuffled.id, 'execOut', resetAfterShuffle.id, 'execIn'),
+      createEdge(resetAfterShuffle.id, 'execOut', emitShuffleRefresh.id, 'execIn'),
+
+      createEdge(resetBtn.id, 'onClick', restorePattern.id, 'execIn'),
+      createEdge(restorePattern.id, 'execOut', emitResetRefresh.id, 'execIn')
     ],
     groups: [
       createVisualGroup({
-        title: 'Shuffle Button & Loop',
-        nodeIds: [shuffleBtn.id, shuffleTiles.id, forEachTile.id, tintTile.id, pulseTile.id, notifyShuffle.id],
+        title: 'Shuffle Board',
+        nodeIds: [shuffleBtn.id, shuffleLights.id, saveShuffled.id, resetAfterShuffle.id, emitShuffleRefresh.id],
+        collapsed: true
+      }),
+      createVisualGroup({
+        title: 'Reset Board',
+        nodeIds: [resetBtn.id, restorePattern.id, emitResetRefresh.id],
         collapsed: true
       })
     ]
@@ -215,8 +497,8 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       layerId: 'layer_ui_board',
       x: 0,
       y: 0,
-      width: 480,
-      height: 480,
+      width: 440,
+      height: 440,
       zIndex: 0,
       color: GREYBOX_COLORS.uiPanel,
       outlineWidth: 2,
@@ -228,8 +510,8 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       type: 'ui',
       layerId: 'layer_ui_board',
       parentId: 'entBoardPanel',
-      x: -168,
-      y: -168,
+      x: -128,
+      y: -128,
       width: 16,
       height: 16,
       opacity: 0,
@@ -256,11 +538,26 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       parentId: 'entHudGroup',
       x: 0,
       y: -308,
-      width: 360,
+      width: 480,
       height: 40,
-      value: 'Puzzle Grid (4x4)',
+      value: 'Lights Out (3x3)',
       fontSize: 26,
       color: GREYBOX_COLORS.text,
+      align: 'center'
+    }),
+    createTextEntity({
+      id: 'entHudHint',
+      scriptId: 'hudHint',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
+      x: 0,
+      y: -272,
+      width: 520,
+      height: 28,
+      value: 'Turn all tiles blue. Click toggles a tile and neighbors.',
+      fontSize: 16,
+      color: GREYBOX_COLORS.solid,
       align: 'center'
     }),
     createTextEntity({
@@ -270,10 +567,10 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       layerId: 'layer_ui_hud',
       parentId: 'entHudGroup',
       x: 0,
-      y: -266,
-      width: 240,
+      y: -242,
+      width: 400,
       height: 32,
-      value: 'Tiles: 16',
+      value: 'Moves: 0 | Lit: 5 / 9',
       fontSize: 18,
       color: GREYBOX_COLORS.text,
       align: 'center'
@@ -283,9 +580,9 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       scriptId: 'btnShuffle',
       type: 'ui',
       layerId: 'layer_ui_hud',
-      x: 0,
-      y: 296,
-      width: 180,
+      x: -96,
+      y: 284,
+      width: 168,
       height: 44,
       zIndex: 1,
       color: GREYBOX_COLORS.player
@@ -298,10 +595,39 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       parentId: 'entBtnShuffle',
       x: 0,
       y: 0,
-      width: 160,
+      width: 150,
       height: 32,
       zIndex: 2,
-      value: 'Shuffle Grid',
+      value: 'Shuffle',
+      fontSize: 18,
+      color: GREYBOX_COLORS.textOnAccent,
+      align: 'center',
+      alignLine: 'middle'
+    }),
+    createShapeEntity({
+      id: 'entBtnReset',
+      scriptId: 'btnReset',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 96,
+      y: 284,
+      width: 168,
+      height: 44,
+      zIndex: 1,
+      color: GREYBOX_COLORS.solid
+    }),
+    createTextEntity({
+      id: 'entBtnResetLabel',
+      scriptId: 'btnResetLabel',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entBtnReset',
+      x: 0,
+      y: 0,
+      width: 150,
+      height: 32,
+      zIndex: 2,
+      value: 'Reset',
       fontSize: 18,
       color: GREYBOX_COLORS.textOnAccent,
       align: 'center',
@@ -320,8 +646,8 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
       components: {
         ScriptController: {
           data: [
-            { assetId: spawnerScriptId, active: true },
-            { assetId: shuffleScriptId, active: true }
+            { assetId: boardScriptId, active: true },
+            { assetId: controlsScriptId, active: true }
           ]
         }
       }
@@ -352,12 +678,18 @@ export function buildPuzzleGridTemplate({ projectId, projectName, description = 
     description,
     settings: { initialSceneId: sceneId },
     globalVariables: [
-      { id: 'spawnedTiles', name: 'spawnedTiles', type: 'list', defaultValue: [] }
+      { id: 'spawnedTiles', name: 'spawnedTiles', type: 'list', defaultValue: [] },
+      { id: 'lightsState', name: 'lightsState', type: 'list', defaultValue: [...INITIAL_LIGHTS] },
+      { id: 'neighborsMap', name: 'neighborsMap', type: 'map', defaultValue: NEIGHBORS_MAP },
+      { id: 'selectedIndex', name: 'selectedIndex', type: 'number', defaultValue: -1 },
+      { id: 'moves', name: 'moves', type: 'number', defaultValue: 0 },
+      { id: 'litCount', name: 'litCount', type: 'number', defaultValue: 5 },
+      { id: 'solved', name: 'solved', type: 'boolean', defaultValue: false }
     ],
     tags: ['Untagged', 'UI', 'Tile'],
     scenes: [mainScene],
     prefabs: [tilePrefab],
-    scripts: [spawnerScript, shuffleScript],
+    scripts: [boardScript, controlsScript, tileScript],
     folders: []
   });
 }

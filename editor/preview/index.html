@@ -132,6 +132,46 @@
     const channel = new BroadcastChannel(CHANNEL_NAME);
 
     let isReloading = false;
+    let activeGame = null;
+    let varChangedHandler = null;
+
+    function cloneForChannel(value) {
+        if (value === null || value === undefined || typeof value !== "object") {
+            return value;
+        }
+        try {
+            return JSON.parse(JSON.stringify(value));
+        } catch {
+            return null;
+        }
+    }
+
+    function clearProjectPersistedVarsIfNeeded() {
+        if (!projectId) return;
+        try {
+            if (localStorage.getItem(`lupis_preview_always_reset_${projectId}`) !== "true") {
+                return;
+            }
+            const prefix = `lupis:${projectId}:var:`;
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith(prefix)) {
+                    keysToRemove.push(k);
+                }
+            }
+            keysToRemove.forEach((k) => localStorage.removeItem(k));
+        } catch {}
+    }
+
+    function postGlobalsSnapshot() {
+        if (!activeGame?.variables?.getGlobalsSnapshot) return;
+        channel.postMessage({
+            type: "GLOBAL_VARS_SNAPSHOT",
+            projectId,
+            values: cloneForChannel(activeGame.variables.getGlobalsSnapshot()) || {}
+        });
+    }
 
     window.addEventListener("beforeunload", () => {
         if (!isReloading) {
@@ -327,12 +367,35 @@
                 showFullscreenButton: settings.showFullscreenButton !== false
             });
 
-            await startEngine(canvasEl, opfsContext, "runtime", payload);
+            if (activeGame?.events?.off && varChangedHandler) {
+                try { activeGame.events.off("variable:globalChanged", varChangedHandler); } catch {}
+            }
+
+            clearProjectPersistedVarsIfNeeded();
+
+            const engineResult = await startEngine(canvasEl, opfsContext, "runtime", payload);
+            activeGame = engineResult?.game || null;
+
+            if (activeGame?.events?.on) {
+                varChangedHandler = (data) => {
+                    if (!data || !data.id) return;
+                    channel.postMessage({
+                        type: "GLOBAL_VAR_UPDATE",
+                        projectId,
+                        id: data.id,
+                        name: data.name,
+                        value: cloneForChannel(data.value),
+                        persist: Boolean(data.persist)
+                    });
+                };
+                activeGame.events.on("variable:globalChanged", varChangedHandler);
+            }
 
             loadingEl.classList.add("hidden");
             canvasEl.focus();
 
             channel.postMessage({ type: "PREVIEW_READY", projectId });
+            postGlobalsSnapshot();
         } catch (error) {
             loadingEl.innerText = error.message;
             console.error("[Preview Engine Error]:", error);
@@ -355,11 +418,50 @@
         channel.postMessage({ type: "REQUEST_LATEST_DATA", projectId });
     }
 
+    function writeTempSceneData(dataStr) {
+        try {
+            sessionStorage.setItem(STORAGE_KEY, dataStr);
+            return true;
+        } catch {
+            try {
+                const staleKeys = [];
+                for (let i = 0; i < sessionStorage.length; i++) {
+                    const k = sessionStorage.key(i);
+                    if (k && k.startsWith("lupis_temp_scene_data") && k !== STORAGE_KEY) {
+                        staleKeys.push(k);
+                    }
+                }
+                staleKeys.forEach((k) => sessionStorage.removeItem(k));
+                sessionStorage.setItem(STORAGE_KEY, dataStr);
+                return true;
+            } catch {
+                try { sessionStorage.removeItem(STORAGE_KEY); } catch {}
+                return false;
+            }
+        }
+    }
+
     channel.onmessage = (event) => {
         const { type, payload, opfsContext, projectId: msgProjectId } = event.data || {};
 
         if (type === "PREVIEW_PING") {
             channel.postMessage({ type: "PREVIEW_PONG", projectId });
+            return;
+        }
+
+        if (type === "RESET_PERSISTED_VARS") {
+            if (msgProjectId && projectId && msgProjectId !== projectId) {
+                return;
+            }
+            if (activeGame?.variables?.resetPersistedGlobal) {
+                const varIds = event.data?.varIds;
+                if (Array.isArray(varIds) && varIds.length > 0) {
+                    varIds.forEach((id) => activeGame.variables.resetPersistedGlobal(id));
+                } else {
+                    activeGame.variables.resetPersistedGlobal(null);
+                }
+                postGlobalsSnapshot();
+            }
             return;
         }
 
@@ -369,15 +471,18 @@
             }
 
             const incomingStr = JSON.stringify({ payload, opfsContext });
-            const prevStr = sessionStorage.getItem(STORAGE_KEY);
-            sessionStorage.setItem(STORAGE_KEY, incomingStr);
+            let prevStr = null;
+            try { prevStr = sessionStorage.getItem(STORAGE_KEY); } catch {}
+            const stored = writeTempSceneData(incomingStr);
 
             if (!hasLoaded) {
                 hasLoaded = true;
                 runGame(payload, opfsContext);
-            } else if (prevStr && prevStr !== incomingStr) {
+            } else if (stored && prevStr && prevStr !== incomingStr) {
                 isReloading = true;
                 window.location.reload();
+            } else if (!stored) {
+                runGame(payload, opfsContext);
             }
         }
     };

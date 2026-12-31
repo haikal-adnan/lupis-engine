@@ -20,7 +20,7 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
   const camFollowInit = createNodeFromBlueprint('actionCameraFollow', {
     position: { x: 48, y: 48 },
     rootData: { execInMode: 'onSceneStart' },
-    values: { targetEntity: 'player', smoothSpeed: 8, offsetX: 0, offsetY: 0 }
+    values: { targetEntity: 'player', smoothSpeed: 0.12, offsetX: 0, offsetY: 0 }
   });
 
   const axis = createNodeFromBlueprint('calculateAxis2d', {
@@ -47,30 +47,31 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
   });
 
   const keyZoomOut = createNodeFromBlueprint('getKeyState', {
-    position: { x: 48, y: 600 },
+    position: { x: 48, y: 672 },
     values: { key: 'q', mode: 'justPressed' }
   });
   const branchZoomOut = createNodeFromBlueprint('logicBranch', {
-    position: { x: 336, y: 600 },
+    position: { x: 336, y: 672 },
     rootData: { execInMode: 'onTick' }
   });
-  const camInfoZoom = createNodeFromBlueprint('queryCameraInfo', { position: { x: 336, y: 744 } });
+  const camInfoZoomOut = createNodeFromBlueprint('queryCameraInfo', { position: { x: 336, y: 816 } });
   const setZoomOut = createNodeFromBlueprint('actionCameraSetTransform', {
-    position: { x: 624, y: 600 },
-    values: { x: 960, y: 540, scale: 0.8, smoothSpeed: 0.15 }
+    position: { x: 624, y: 672 },
+    values: { x: 960, y: 540, scale: 0.8, smoothSpeed: 0.12 }
   });
 
   const keyZoomIn = createNodeFromBlueprint('getKeyState', {
-    position: { x: 912, y: 600 },
+    position: { x: 912, y: 672 },
     values: { key: 'e', mode: 'justPressed' }
   });
   const branchZoomIn = createNodeFromBlueprint('logicBranch', {
-    position: { x: 1200, y: 600 },
+    position: { x: 1200, y: 672 },
     rootData: { execInMode: 'onTick' }
   });
+  const camInfoZoomIn = createNodeFromBlueprint('queryCameraInfo', { position: { x: 1200, y: 816 } });
   const setZoomIn = createNodeFromBlueprint('actionCameraSetTransform', {
-    position: { x: 1488, y: 600 },
-    values: { x: 960, y: 540, scale: 1.25, smoothSpeed: 0.15 }
+    position: { x: 1488, y: 672 },
+    values: { x: 960, y: 540, scale: 1.25, smoothSpeed: 0.12 }
   });
 
   const keyStop = createNodeFromBlueprint('getKeyState', {
@@ -133,8 +134,8 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
     nodes: [
       camFollowInit,
       keySpace, branchShake, shakeNode,
-      keyZoomOut, branchZoomOut, camInfoZoom, setZoomOut,
-      keyZoomIn, branchZoomIn, setZoomIn,
+      keyZoomOut, branchZoomOut, camInfoZoomOut, setZoomOut,
+      keyZoomIn, branchZoomIn, camInfoZoomIn, setZoomIn,
       keyStop, branchStop, stopFollow,
       camInfoHud, roundCamX, roundCamY, setCamVars, setCamHud
     ],
@@ -144,13 +145,13 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
 
       createEdge(keyZoomOut.id, 'isDown', branchZoomOut.id, 'condition'),
       createEdge(branchZoomOut.id, 'onTrue', setZoomOut.id, 'execIn'),
-      createEdge(camInfoZoom.id, 'x', setZoomOut.id, 'x'),
-      createEdge(camInfoZoom.id, 'y', setZoomOut.id, 'y'),
+      createEdge(camInfoZoomOut.id, 'x', setZoomOut.id, 'x'),
+      createEdge(camInfoZoomOut.id, 'y', setZoomOut.id, 'y'),
 
       createEdge(keyZoomIn.id, 'isDown', branchZoomIn.id, 'condition'),
       createEdge(branchZoomIn.id, 'onTrue', setZoomIn.id, 'execIn'),
-      createEdge(camInfoZoom.id, 'x', setZoomIn.id, 'x'),
-      createEdge(camInfoZoom.id, 'y', setZoomIn.id, 'y'),
+      createEdge(camInfoZoomIn.id, 'x', setZoomIn.id, 'x'),
+      createEdge(camInfoZoomIn.id, 'y', setZoomIn.id, 'y'),
 
       createEdge(keyStop.id, 'isDown', branchStop.id, 'condition'),
       createEdge(branchStop.id, 'onTrue', stopFollow.id, 'execIn'),
@@ -166,8 +167,8 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
         title: 'Camera Zoom & Shake',
         nodeIds: [
           keySpace.id, branchShake.id, shakeNode.id,
-          keyZoomOut.id, branchZoomOut.id, camInfoZoom.id, setZoomOut.id,
-          keyZoomIn.id, branchZoomIn.id, setZoomIn.id,
+          keyZoomOut.id, branchZoomOut.id, camInfoZoomOut.id, setZoomOut.id,
+          keyZoomIn.id, branchZoomIn.id, camInfoZoomIn.id, setZoomIn.id,
           keyStop.id, branchStop.id, stopFollow.id
         ],
         collapsed: true
@@ -203,7 +204,9 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
       y: 0,
       width: 16,
       height: 16,
-      visible: false,
+      opacity: 0,
+      fillOpacity: 0,
+      visible: true,
       components: { ScriptController: { data: [{ assetId: cameraScriptId, active: true }] } }
     }),
     createShapeEntity({

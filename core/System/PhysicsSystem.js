@@ -147,7 +147,7 @@ export default class PhysicsSystem {
             const wasGrounded = Boolean(phys.isGrounded);
             phys._wasGrounded = wasGrounded;
 
-            if (wasGrounded && phys.isGrounded && phys.velocityY >= 0 && Math.abs(phys.velocityX) < FLOOR_REST_SPEED) {
+            if (applyGravity && wasGrounded && phys.isGrounded && phys.velocityY >= 0 && Math.abs(phys.velocityX) < FLOOR_REST_SPEED) {
                 phys.velocityY = 0;
                 appliedHalfGravity = false;
             }

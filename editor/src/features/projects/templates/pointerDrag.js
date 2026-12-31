@@ -20,7 +20,7 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
   const interact = createNodeFromBlueprint('mouseEntityInteract', {
     position: { x: 48, y: 48 },
     rootData: { execInMode: 'onTick' },
-    values: { targetEntity: 'self', useRaycast: true, useColliderBounds: true }
+    values: { targetEntity: 'self', useRaycast: true, useColliderBounds: false }
   });
   const setDragTrue = createNodeFromBlueprint('variableSet', {
     position: { x: 336, y: 48 },
@@ -36,8 +36,15 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
     addInputs: ['color'],
     values: { targetEntity: 'self', color: '#1d4ed8' }
   });
-  const setDragFalse = createNodeFromBlueprint('variableSet', {
+  const guardRelease = createNodeFromBlueprint('logicBranch', {
     position: { x: 336, y: 144 },
+    rootData: {
+      valueModes: { condition: 'variable' },
+      variableBindings: { condition: 'isDragging' }
+    }
+  });
+  const setDragFalse = createNodeFromBlueprint('variableSet', {
+    position: { x: 624, y: 144 },
     rootData: {
       scope: 'Local',
       variableId: 'isDragging',
@@ -46,7 +53,7 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
     values: { value: false }
   });
   const tintIdle = createNodeFromBlueprint('setShape', {
-    position: { x: 624, y: 144 },
+    position: { x: 912, y: 144 },
     addInputs: ['color'],
     values: { targetEntity: 'self', color: GREYBOX_COLORS.player }
   });
@@ -68,13 +75,9 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
 
   const releasePointer = createNodeFromBlueprint('getPointerPosition', { position: { x: 48, y: 576 } });
   const snapX = createNodeFromBlueprint('snapValue', { position: { x: 336, y: 576 }, values: { value: 0, step: 64 } });
-  const snapY = createNodeFromBlueprint('snapValue', { position: { x: 336, y: 672 }, values: { value: 0, step: 64 } });
-  const tweenSnap = createNodeFromBlueprint('tweenMoveTo', {
-    position: { x: 624, y: 576 },
-    values: { targetEntity: 'self', x: 0, y: 0, duration: 0.12 }
-  });
+  const snapY = createNodeFromBlueprint('snapValue', { position: { x: 336, y: 768 }, values: { value: 0, step: 64 } });
   const setSnapVars = createNodeFromBlueprint('variableSet', {
-    position: { x: 912, y: 576 },
+    position: { x: 624, y: 576 },
     rootData: {
       scope: 'Local',
       variableId: 'snapX',
@@ -83,6 +86,14 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
         { variableId: 'snapY', value: 0, dataType: 'number' }
       ]
     }
+  });
+  const tweenSnap = createNodeFromBlueprint('tweenMoveTo', {
+    position: { x: 912, y: 576 },
+    rootData: {
+      valueModes: { x: 'variable', y: 'variable' },
+      variableBindings: { x: 'snapX', y: 'snapY' }
+    },
+    values: { targetEntity: 'self', x: 0, y: 0, duration: 0.12 }
   });
   const updateSnapHud = createNodeFromBlueprint('setText', {
     position: { x: 1200, y: 576 },
@@ -122,32 +133,31 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       { id: 'snapY', name: 'snapY', type: 'number', isExposed: true, defaultValue: 0 }
     ],
     nodes: [
-      interact, setDragTrue, tintActive, setDragFalse, tintIdle,
+      interact, setDragTrue, tintActive, guardRelease, setDragFalse, tintIdle,
       branchFollow, pointerPos, setPos,
       releasePointer, snapX, snapY, tweenSnap, setSnapVars, updateSnapHud
     ],
     edges: [
       createEdge(interact.id, 'onDown', setDragTrue.id, 'execIn'),
       createEdge(setDragTrue.id, 'execOut', tintActive.id, 'execIn'),
-      createEdge(interact.id, 'onUp', setDragFalse.id, 'execIn'),
+      createEdge(interact.id, 'onUp', guardRelease.id, 'execIn'),
+      createEdge(guardRelease.id, 'onTrue', setDragFalse.id, 'execIn'),
       createEdge(setDragFalse.id, 'execOut', tintIdle.id, 'execIn'),
 
       createEdge(branchFollow.id, 'onTrue', setPos.id, 'execIn'),
       createEdge(pointerPos.id, 'worldX', setPos.id, 'x'),
       createEdge(pointerPos.id, 'worldY', setPos.id, 'y'),
 
-      createEdge(tintIdle.id, 'execOut', tweenSnap.id, 'execIn'),
+      createEdge(tintIdle.id, 'execOut', setSnapVars.id, 'execIn'),
       createEdge(releasePointer.id, 'worldX', snapX.id, 'value'),
       createEdge(releasePointer.id, 'worldY', snapY.id, 'value'),
-      createEdge(snapX.id, 'result', tweenSnap.id, 'x'),
-      createEdge(snapY.id, 'result', tweenSnap.id, 'y'),
       createEdge(snapX.id, 'result', setSnapVars.id, 'value'),
       createEdge(snapY.id, 'result', setSnapVars.id, 'value1'),
-      createEdge(tweenSnap.id, 'execOut', setSnapVars.id, 'execIn'),
-      createEdge(setSnapVars.id, 'execOut', updateSnapHud.id, 'execIn')
+      createEdge(setSnapVars.id, 'execOut', tweenSnap.id, 'execIn'),
+      createEdge(tweenSnap.id, 'execOut', updateSnapHud.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Pointer Interact', nodeIds: [interact.id, setDragTrue.id, tintActive.id, setDragFalse.id, tintIdle.id], collapsed: true }),
+      createVisualGroup({ title: 'Pointer Interact', nodeIds: [interact.id, setDragTrue.id, tintActive.id, guardRelease.id, setDragFalse.id, tintIdle.id], collapsed: true }),
       createVisualGroup({ title: 'Follow Pointer', nodeIds: [branchFollow.id, pointerPos.id, setPos.id], collapsed: true }),
       createVisualGroup({ title: 'Snap on Release', nodeIds: [releasePointer.id, snapX.id, snapY.id, tweenSnap.id, setSnapVars.id, updateSnapHud.id], collapsed: true })
     ]

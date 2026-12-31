@@ -4,6 +4,8 @@ export default class Camera {
     constructor(x = 0, y = 0) {
         this.x = isNaN(x) ? 0 : x;
         this.y = isNaN(y) ? 0 : y;
+        this._prevX = this.x;
+        this._prevY = this.y;
         this.scale = 1;
         this.target = null;
         this.offset = { x: 0, y: 0 }; 
@@ -15,6 +17,8 @@ export default class Camera {
     snapTo(x, y) {
         this.x = x;
         this.y = y;
+        this._prevX = x;
+        this._prevY = y;
     }
 
     _getTargetPosition() {
@@ -36,9 +40,9 @@ export default class Camera {
     setTarget(entity, speed, offset = { x: 0, y: 0 }, world = null, canvas = null) {
         this.target = entity;
         if (typeof speed === 'number' && !isNaN(speed)) {
-            this.lerp = speed;
+            this.lerp = Math.max(0, Math.min(1, speed));
         } else if (typeof this.defaultLerp === 'number') {
-            this.lerp = this.defaultLerp;
+            this.lerp = Math.max(0, Math.min(1, this.defaultLerp));
         }
         this.offset = {
             x: (offset && typeof offset.x === 'number') ? offset.x : 0,
@@ -49,10 +53,14 @@ export default class Camera {
             const desired = this._getTargetPosition();
             this.x = desired.x;
             this.y = desired.y;
+            this._prevX = this.x;
+            this._prevY = this.y;
             this.isFirstFrameTracking = false;
 
             if (world && canvas && world.settings?.worldBounds?.active) {
                 this._applyClamp(world.settings.worldBounds, canvas);
+                this._prevX = this.x;
+                this._prevY = this.y;
             }
         } else {
             this.isFirstFrameTracking = true;
@@ -68,12 +76,16 @@ export default class Camera {
     }
 
     update(dt, world, canvas) {
+        this._prevX = this.x;
+        this._prevY = this.y;
         if (this.target && !this.target._isDestroyed) {
             const { x: desiredX, y: desiredY } = this._getTargetPosition();
 
             if (this.isFirstFrameTracking) {
                 this.x = desiredX;
                 this.y = desiredY;
+                this._prevX = this.x;
+                this._prevY = this.y;
                 this.isFirstFrameTracking = false;
             } else {
                 const safeDt = dt || 0.016; 

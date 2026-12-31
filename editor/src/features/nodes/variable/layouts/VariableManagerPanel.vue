@@ -91,6 +91,31 @@
             />
             <span v-else class="text-xs text-muted-foreground">No scripts</span>
           </div>
+
+          <label
+            v-if="isRootLevel && currentScope === 'Global'"
+            data-testid="variable-modal-always-reset-label"
+            class="inline-flex items-center gap-1.5 text-xs text-muted-foreground select-none cursor-pointer"
+          >
+            <input
+              type="checkbox"
+              :checked="alwaysResetEnabled"
+              data-testid="variable-modal-always-reset-checkbox"
+              class="h-3.5 w-3.5 accent-primary cursor-pointer"
+              @change="handleToggleAlwaysReset($event.target.checked)"
+            />
+            <span>Always Reset Persist</span>
+          </label>
+
+          <button
+            v-if="isRootLevel && currentScope === 'Global' && hasAnySavedGlobal"
+            type="button"
+            data-testid="variable-modal-reset-all-saved-btn"
+            class="h-7 px-2.5 rounded border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+            @click="handleResetAllSaved"
+          >
+            Reset Saved
+          </button>
         </div>
       </div>
     </header>
@@ -216,6 +241,15 @@
                 placeholder="Value..."
                 class="text-xs select-text"
               />
+
+              <div
+                v-if="getRuntimeDisplay(item)"
+                :data-testid="getRuntimeDisplay(item).kind === 'Live' ? 'variable-modal-live-value' : 'variable-modal-saved-value'"
+                :title="getRuntimeDisplay(item).raw"
+                class="mt-1 font-mono text-[10px] text-muted-foreground truncate select-text"
+              >
+                {{ getRuntimeDisplay(item).kind }}: {{ getRuntimeDisplay(item).text }}
+              </div>
             </div>
 
             <div class="flex items-center shrink-0 ml-1" @dragstart.stop>
@@ -259,6 +293,16 @@
                       class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left cursor-pointer"
                     >
                       {{ item.persist ? 'Disable Persist' : 'Set to Persist' }}
+                    </button>
+                    <button
+                      v-if="isRootLevel && currentScope === 'Global' && item.persist"
+                      type="button"
+                      data-testid="variable-modal-reset-saved-btn"
+                      :disabled="!hasSavedValue(item)"
+                      class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                      @click="handleResetSavedVar(item); close()"
+                    >
+                      Reset Saved
                     </button>
                     <div class="h-px bg-border my-1"></div>
                     <button @click="handleRemove(item); close()" data-testid="variable-modal-delete-btn" class="flex items-center px-2 py-1.5 hover:bg-destructive/10 text-destructive text-left cursor-pointer">
@@ -326,6 +370,16 @@ import {
   Copy, MoreVertical, Code
 } from 'lucide-vue-next';
 import { usePopAlert } from '@composables/composables.js';
+import {
+  liveGlobalVarsByProject,
+  persistedStorageVersion,
+  alwaysResetVersion,
+  isAlwaysResetEnabled,
+  setAlwaysResetEnabled,
+  getSavedGlobalValue,
+  formatRuntimeVarValue,
+  resetPersistedVariablesForProject
+} from '@composables/usePreview.js';
 import { useVariableConfig, useVariableLogic } from '@nodes/nodes.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useScriptStore } from '@scripts/useScriptStore.js';
@@ -349,6 +403,63 @@ const { getVarColor, typeOptions, isCollectionType, getDefaultValueForType } = u
 
 const currentScope = ref(props.initialScope || workspaceStore.variableManagerScope || 'Local');
 const searchQuery = ref('');
+
+const activeProjectId = computed(() => workspaceStore.activeProjectId || '');
+
+const hasSavedValue = (item) => {
+  void persistedStorageVersion.value;
+  if (!item?.persist || !activeProjectId.value) return false;
+  return getSavedGlobalValue(activeProjectId.value, item.id, item.type).exists;
+};
+
+const hasAnySavedGlobal = computed(() => {
+  void persistedStorageVersion.value;
+  if (!isRootLevel.value || currentScope.value !== 'Global' || !activeProjectId.value) return false;
+  return (variables.value || []).some(
+    (v) => v.persist && getSavedGlobalValue(activeProjectId.value, v.id, v.type).exists
+  );
+});
+
+const getRuntimeDisplay = (item) => {
+  if (!isRootLevel.value || currentScope.value !== 'Global' || !activeProjectId.value || !item?.id) return null;
+  const projectKey = String(activeProjectId.value);
+  const liveMap = liveGlobalVarsByProject.value[projectKey];
+  if (liveMap && Object.prototype.hasOwnProperty.call(liveMap, item.id)) {
+    const val = liveMap[item.id];
+    const text = formatRuntimeVarValue(val);
+    return { kind: 'Live', text, raw: text };
+  }
+  if (item.persist) {
+    void persistedStorageVersion.value;
+    const saved = getSavedGlobalValue(projectKey, item.id, item.type);
+    if (saved.exists) {
+      const text = formatRuntimeVarValue(saved.value);
+      return { kind: 'Saved', text, raw: text };
+    }
+  }
+  return null;
+};
+
+const handleResetSavedVar = (item) => {
+  if (!activeProjectId.value || !item?.id) return;
+  resetPersistedVariablesForProject(activeProjectId.value, [item.id]);
+};
+
+const handleResetAllSaved = () => {
+  if (!activeProjectId.value) return;
+  resetPersistedVariablesForProject(activeProjectId.value, null);
+};
+
+const alwaysResetEnabled = computed(() => {
+  void alwaysResetVersion.value;
+  if (!activeProjectId.value) return false;
+  return isAlwaysResetEnabled(activeProjectId.value);
+});
+
+const handleToggleAlwaysReset = (checked) => {
+  if (!activeProjectId.value) return;
+  setAlwaysResetEnabled(activeProjectId.value, Boolean(checked));
+};
 
 const scriptOptions = computed(() =>
   (scriptStore.scripts || []).map(s => ({

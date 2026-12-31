@@ -19,6 +19,14 @@ export default class VariableManager {
         return `var:${varId}`;
     }
 
+    _cloneDefault(def) {
+        let val = def?.defaultValue;
+        if (val !== null && typeof val === 'object') {
+            val = JSON.parse(JSON.stringify(val));
+        }
+        return val;
+    }
+
     initGlobals(globalVarsArray = []) {
         this._initialGlobalsBackup = Array.isArray(globalVarsArray)
             ? JSON.parse(JSON.stringify(globalVarsArray))
@@ -37,10 +45,7 @@ export default class VariableManager {
             this._initialGlobalsBackup.forEach(v => {
                 if (!v.name || !v.id) return;
 
-                let val = v.defaultValue;
-                if (val !== null && typeof val === 'object') {
-                    val = JSON.parse(JSON.stringify(val));
-                }
+                let val = this._cloneDefault(v);
 
                 if (v.persist && storage) {
                     val = storage.get(this._getPersistKey(v.id), normalizeStorageType(v.type), val);
@@ -51,6 +56,14 @@ export default class VariableManager {
                 this.globals.set(v.id, val);
             });
         }
+    }
+
+    getGlobalsSnapshot() {
+        const snapshot = {};
+        for (const [id, val] of this.globals.entries()) {
+            snapshot[id] = val;
+        }
+        return snapshot;
     }
 
     getGlobal(varNameOrId) {
@@ -81,6 +94,53 @@ export default class VariableManager {
         if (def?.persist && storage) {
             storage.set(this._getPersistKey(id), value);
         }
+
+        this.game?.events?.emit('variable:globalChanged', {
+            id,
+            name: def?.name || id,
+            value,
+            persist: Boolean(def?.persist)
+        });
+    }
+
+    resetPersistedGlobal(varNameOrId = null) {
+        const storage = this._getStorage();
+
+        if (varNameOrId) {
+            const id = this.globals.has(varNameOrId) ? varNameOrId : this.nameToIdMap.get(varNameOrId);
+            if (!id || !this.globals.has(id)) {
+                return false;
+            }
+            const def = this._varDefsById.get(id);
+            if (storage) {
+                storage.remove(this._getPersistKey(id));
+            }
+            const val = this._cloneDefault(def);
+            this.globals.set(id, val);
+            this.game?.events?.emit('variable:globalChanged', {
+                id,
+                name: def?.name || id,
+                value: val,
+                persist: Boolean(def?.persist)
+            });
+            return true;
+        }
+
+        for (const [id, def] of this._varDefsById.entries()) {
+            if (!def?.persist) continue;
+            if (storage) {
+                storage.remove(this._getPersistKey(id));
+            }
+            const val = this._cloneDefault(def);
+            this.globals.set(id, val);
+            this.game?.events?.emit('variable:globalChanged', {
+                id,
+                name: def?.name || id,
+                value: val,
+                persist: true
+            });
+        }
+        return true;
     }
 
     hasGlobal(varNameOrId) {

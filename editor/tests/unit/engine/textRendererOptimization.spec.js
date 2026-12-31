@@ -339,5 +339,41 @@ describe('TextRenderer & FontMath Performance Optimizations', () => {
             expect(rawT.height).toBe(120);
             expect(renderQueue[0].textOptions.measurement.lines).toEqual(['Satu dua tiga', 'e']);
         });
+
+        it('does not snap rawT.height in runtime mode when _typewriterFullText clears on completion', async () => {
+            const { default: Config } = await import('@core/Core/Config.js');
+            const prevMode = Config.ENGINE_MODE;
+            Config.ENGINE_MODE = 'runtime';
+            try {
+                const font = createMockFont();
+                const world = { assets: { fonts: { mock_font: font } } };
+                const comps = {
+                    TextRenderer: {
+                        assetId: 'mock_font',
+                        value: 'Satu dua tiga e',
+                        _typewriterFullText: 'Satu dua tiga empat lima',
+                        fontSize: 16,
+                        autoLine: true,
+                        align: 'left',
+                        alignLine: 'top',
+                        color: '#1e293b'
+                    }
+                };
+                const rawT = { x: 0, y: 0, width: 110, height: 120 };
+
+                const q1 = [];
+                RenderUtils.processText(comps, 1, false, false, rawT, world, q1, { ...rawT });
+                expect(rawT.height).toBe(120);
+
+                // Simulate typewriter completing and clearing _typewriterFullText
+                comps.TextRenderer._typewriterFullText = '';
+                comps.TextRenderer.value = 'Satu dua tiga';
+                const q2 = [];
+                RenderUtils.processText(comps, 1, false, false, rawT, world, q2, { ...rawT });
+                expect(rawT.height).toBe(120);
+            } finally {
+                Config.ENGINE_MODE = prevMode;
+            }
+        });
     });
 });

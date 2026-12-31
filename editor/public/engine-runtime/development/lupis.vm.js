@@ -507,14 +507,26 @@ class ScriptRunner {
             this._edgeCooldowns.clear();
         }
 
-        this.nodeMap.forEach(node => {
-            const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
-            if (role === 'event') {
-                this._executeNodeLogic(node, null);
-                return;
-            }
-            this._registerExecInTrigger(node);
-        });
+        this._deferredSceneStarts = [];
+        this._isStarting = true;
+        try {
+            this.nodeMap.forEach(node => {
+                const role = node.role || (node.inputs?.some(i => i.dataType === 'execution') ? 'action' : (node.outputs?.some(o => o.dataType === 'execution') ? 'event' : 'pure'));
+                if (role === 'event') {
+                    this._executeNodeLogic(node, null);
+                    return;
+                }
+                this._registerExecInTrigger(node);
+            });
+        } finally {
+            this._isStarting = false;
+        }
+
+        const pendingStarts = this._deferredSceneStarts;
+        this._deferredSceneStarts = [];
+        for (let i = 0; i < pendingStarts.length; i++) {
+            pendingStarts[i]();
+        }
     }
 
     _resolveEdgeDuration(modifier) {
@@ -627,8 +639,16 @@ class ScriptRunner {
                     this._executeNodeLogic(node, 'execIn');
                 }
             };
-            this.game?.events?.once('scene:start', handler);
-            this._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+            if (this.game?.sceneSystem?.hasSceneStarted) {
+                if (this._isStarting && Array.isArray(this._deferredSceneStarts)) {
+                    this._deferredSceneStarts.push(handler);
+                } else {
+                    handler();
+                }
+            } else {
+                this.game?.events?.once('scene:start', handler);
+                this._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+            }
             return;
         }
 
@@ -1140,12 +1160,15 @@ class ScriptSystem {
         }
 
         for (let i = this.tickRunners.length - 1; i >= 0; i--) {
+            if (i >= this.tickRunners.length) continue;
             const runner = this.tickRunners[i];
             if (!runner || !runner.needsUpdate()) {
                 if (runner) runner._inTickList = false;
                 const last = this.tickRunners.length - 1;
-                if (i !== last) this.tickRunners[i] = this.tickRunners[last];
-                this.tickRunners.length = last;
+                if (last >= 0) {
+                    if (i !== last) this.tickRunners[i] = this.tickRunners[last];
+                    this.tickRunners.length = last;
+                }
                 continue;
             }
 
@@ -1179,11 +1202,14 @@ class ScriptSystem {
         });
 
         for (let i = this.tickRunners.length - 1; i >= 0; i--) {
+            if (i >= this.tickRunners.length) continue;
             const runner = this.tickRunners[i];
             if (!runner || runner.owner === entity || (entity.id && runner.owner?.id === entity.id)) {
                 const last = this.tickRunners.length - 1;
-                if (i !== last) this.tickRunners[i] = this.tickRunners[last];
-                this.tickRunners.length = last;
+                if (last >= 0) {
+                    if (i !== last) this.tickRunners[i] = this.tickRunners[last];
+                    this.tickRunners.length = last;
+                }
             }
         }
     }
@@ -1416,6 +1442,14 @@ class VariableManager {
         return `var:${varId}`;
     }
 
+    _cloneDefault(def) {
+        let val = def?.defaultValue;
+        if (val !== null && typeof val === 'object') {
+            val = JSON.parse(JSON.stringify(val));
+        }
+        return val;
+    }
+
     initGlobals(globalVarsArray = []) {
         this._initialGlobalsBackup = Array.isArray(globalVarsArray)
             ? JSON.parse(JSON.stringify(globalVarsArray))
@@ -1434,10 +1468,7 @@ class VariableManager {
             this._initialGlobalsBackup.forEach(v => {
                 if (!v.name || !v.id) return;
 
-                let val = v.defaultValue;
-                if (val !== null && typeof val === 'object') {
-                    val = JSON.parse(JSON.stringify(val));
-                }
+                let val = this._cloneDefault(v);
 
                 if (v.persist && storage) {
                     val = storage.get(this._getPersistKey(v.id), normalizeStorageType(v.type), val);
@@ -1448,6 +1479,14 @@ class VariableManager {
                 this.globals.set(v.id, val);
             });
         }
+    }
+
+    getGlobalsSnapshot() {
+        const snapshot = {};
+        for (const [id, val] of this.globals.entries()) {
+            snapshot[id] = val;
+        }
+        return snapshot;
     }
 
     getGlobal(varNameOrId) {
@@ -1478,6 +1517,53 @@ class VariableManager {
         if (def?.persist && storage) {
             storage.set(this._getPersistKey(id), value);
         }
+
+        this.game?.events?.emit('variable:globalChanged', {
+            id,
+            name: def?.name || id,
+            value,
+            persist: Boolean(def?.persist)
+        });
+    }
+
+    resetPersistedGlobal(varNameOrId = null) {
+        const storage = this._getStorage();
+
+        if (varNameOrId) {
+            const id = this.globals.has(varNameOrId) ? varNameOrId : this.nameToIdMap.get(varNameOrId);
+            if (!id || !this.globals.has(id)) {
+                return false;
+            }
+            const def = this._varDefsById.get(id);
+            if (storage) {
+                storage.remove(this._getPersistKey(id));
+            }
+            const val = this._cloneDefault(def);
+            this.globals.set(id, val);
+            this.game?.events?.emit('variable:globalChanged', {
+                id,
+                name: def?.name || id,
+                value: val,
+                persist: Boolean(def?.persist)
+            });
+            return true;
+        }
+
+        for (const [id, def] of this._varDefsById.entries()) {
+            if (!def?.persist) continue;
+            if (storage) {
+                storage.remove(this._getPersistKey(id));
+            }
+            const val = this._cloneDefault(def);
+            this.globals.set(id, val);
+            this.game?.events?.emit('variable:globalChanged', {
+                id,
+                name: def?.name || id,
+                value: val,
+                persist: true
+            });
+        }
+        return true;
     }
 
     hasGlobal(varNameOrId) {
@@ -1790,8 +1876,9 @@ class CameraContextHandler {
         camera?.snapTo(x, y);
         if (scale !== undefined && typeof scale === 'number' && !isNaN(scale) && scale > 0 && camera) camera.scale = scale;
         if (speed !== undefined && typeof speed === 'number' && !isNaN(speed) && camera) {
-          camera.lerp = speed;
-          camera.defaultLerp = speed;
+          const clamped = Math.max(0, Math.min(1, speed));
+          camera.lerp = clamped;
+          camera.defaultLerp = clamped;
         }
       },
 
@@ -1814,7 +1901,13 @@ class CameraContextHandler {
       set scale(val) { if (camera && typeof val === 'number' && !isNaN(val) && val > 0) camera.scale = val; },
 
       get lerp() { return camera?.lerp; },
-      set lerp(val) { if (camera && typeof val === 'number' && !isNaN(val)) { camera.lerp = val; camera.defaultLerp = val; } },
+      set lerp(val) {
+        if (camera && typeof val === 'number' && !isNaN(val)) {
+          const clamped = Math.max(0, Math.min(1, val));
+          camera.lerp = clamped;
+          camera.defaultLerp = clamped;
+        }
+      },
 
       get target() { return camera?.target; }
     };
@@ -2370,8 +2463,17 @@ class LifecycleContextHandler {
       }
     };
 
-    this.game?.events?.once('scene:start', handler);
-    runner._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+    if (this.game?.sceneSystem?.hasSceneStarted) {
+      const currentScene = this.game.sceneSystem.getCurrentSceneScriptId?.() || '';
+      if (runner._isStarting && Array.isArray(runner._deferredSceneStarts)) {
+        runner._deferredSceneStarts.push(() => handler(currentScene));
+      } else {
+        handler(currentScene);
+      }
+    } else {
+      this.game?.events?.once('scene:start', handler);
+      runner._registeredEvents.push({ eventName: 'scene:start', callback: handler });
+    }
   }
 
   onGamePause({ runner }, callback) {
