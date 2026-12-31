@@ -25,8 +25,7 @@ export function useTilemapLogic({ bindGlobalListeners = false } = {}) {
 
     const activeTab = workspaceStore.activeTab;
     if (activeTab && activeTab.type === 'tilemap' && activeTab.id) {
-      const entByTab = sceneStore.activeScene.entities.find(e => String(e.id) === String(activeTab.id));
-      if (entByTab) return entByTab;
+      return sceneStore.activeScene.entities.find(e => String(e.id) === String(activeTab.id)) || null;
     }
 
     const id = sceneStore.selectedEntityIds[0];

@@ -12,8 +12,10 @@ import {
 } from './templateHelpers.js';
 
 export function buildKeyboardCameraTemplate({ projectId, projectName, description = '' }) {
-  const sceneId = 'scene_main_' + Date.now();
-  const scriptId = 'script_keyboardCamera_' + Date.now();
+  const ts = Date.now();
+  const sceneId = 'scene_main_' + ts;
+  const movementScriptId = 'script_playerMovement_' + ts;
+  const cameraScriptId = 'script_cameraControl_' + ts;
 
   const camFollowInit = createNodeFromBlueprint('actionCameraFollow', {
     position: { x: 48, y: 48 },
@@ -26,16 +28,8 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
     rootData: { execInMode: 'onTick' },
     values: { upKey: 'w', downKey: 's', rightKey: 'd', leftKey: 'a' }
   });
-  const mulX = createNodeFromBlueprint('mathMultiply', {
-    position: { x: 336, y: 240 },
-    values: { v0: 0, v1: 320 }
-  });
-  const mulY = createNodeFromBlueprint('mathMultiply', {
-    position: { x: 336, y: 336 },
-    values: { v0: 0, v1: 320 }
-  });
   const moveNode = createNodeFromBlueprint('moveAndSlide', {
-    position: { x: 624, y: 240 },
+    position: { x: 336, y: 240 },
     values: { targetEntity: 'self', velocityX: 0, velocityY: 0, oneWayTag: '' }
   });
 
@@ -92,36 +86,59 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
   const camInfoHud = createNodeFromBlueprint('queryCameraInfo', { position: { x: 48, y: 912 } });
   const roundCamX = createNodeFromBlueprint('mathRound', { position: { x: 336, y: 912 }, values: { value: 0 } });
   const roundCamY = createNodeFromBlueprint('mathRound', { position: { x: 336, y: 1008 }, values: { value: 0 } });
-  const fmtCam = createNodeFromBlueprint('stringFormat', { position: { x: 624, y: 912 }, values: { format: 'Camera: ({v0}, {v1})' } });
+  const setCamVars = createNodeFromBlueprint('variableSet', {
+    position: { x: 624, y: 912 },
+    rootData: {
+      execInMode: 'onTick',
+      scope: 'Local',
+      variableId: 'camX',
+      items: [
+        { variableId: 'camX', value: 960, dataType: 'number' },
+        { variableId: 'camY', value: 540, dataType: 'number' }
+      ]
+    }
+  });
   const setCamHud = createNodeFromBlueprint('setText', {
     position: { x: 912, y: 912 },
     addInputs: ['value'],
-    rootData: { execInMode: 'onTick' },
-    values: { targetEntity: 'hudCamInfo' }
+    values: { targetEntity: 'hudCamInfo', value: 'Camera: ({local(camX)}, {local(camY)})' }
   });
 
-  const script = createScriptTemplate({
-    id: scriptId,
+  const movementScript = createScriptTemplate({
+    id: movementScriptId,
     projectId,
-    scriptId: 'keyboardCameraScript',
+    scriptId: 'playerMovementScript',
     type: 'component',
     localVariables: [],
+    nodes: [axis, moveNode],
+    edges: [
+      createEdge(axis.id, 'execOut', moveNode.id, 'execIn'),
+      createEdge(axis.id, 'axisX', moveNode.id, 'velocityX', { type: 'multiply', value: 320 }),
+      createEdge(axis.id, 'axisY', moveNode.id, 'velocityY', { type: 'multiply', value: 320 })
+    ],
+    groups: [
+      createVisualGroup({ title: 'Keyboard Movement', nodeIds: [axis.id, moveNode.id], collapsed: true })
+    ]
+  });
+
+  const cameraScript = createScriptTemplate({
+    id: cameraScriptId,
+    projectId,
+    scriptId: 'cameraControlScript',
+    type: 'component',
+    localVariables: [
+      { id: 'camX', name: 'camX', type: 'number', isExposed: true, defaultValue: 960 },
+      { id: 'camY', name: 'camY', type: 'number', isExposed: true, defaultValue: 540 }
+    ],
     nodes: [
       camFollowInit,
-      axis, mulX, mulY, moveNode,
       keySpace, branchShake, shakeNode,
       keyZoomOut, branchZoomOut, camInfoZoom, setZoomOut,
       keyZoomIn, branchZoomIn, setZoomIn,
       keyStop, branchStop, stopFollow,
-      camInfoHud, roundCamX, roundCamY, fmtCam, setCamHud
+      camInfoHud, roundCamX, roundCamY, setCamVars, setCamHud
     ],
     edges: [
-      createEdge(axis.id, 'execOut', moveNode.id, 'execIn'),
-      createEdge(axis.id, 'axisX', mulX.id, 'v0'),
-      createEdge(axis.id, 'axisY', mulY.id, 'v0'),
-      createEdge(mulX.id, 'result', moveNode.id, 'velocityX'),
-      createEdge(mulY.id, 'result', moveNode.id, 'velocityY'),
-
       createEdge(keySpace.id, 'isDown', branchShake.id, 'condition'),
       createEdge(branchShake.id, 'onTrue', shakeNode.id, 'execIn'),
 
@@ -140,13 +157,11 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
 
       createEdge(camInfoHud.id, 'x', roundCamX.id, 'value'),
       createEdge(camInfoHud.id, 'y', roundCamY.id, 'value'),
-      createEdge(roundCamX.id, 'result', fmtCam.id, 'v0'),
-      createEdge(roundCamY.id, 'result', fmtCam.id, 'v1'),
-      createEdge(fmtCam.id, 'result', setCamHud.id, 'value')
+      createEdge(roundCamX.id, 'result', setCamVars.id, 'value'),
+      createEdge(roundCamY.id, 'result', setCamVars.id, 'value1'),
+      createEdge(setCamVars.id, 'execOut', setCamHud.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Camera Init', nodeIds: [camFollowInit.id], collapsed: false }),
-      createVisualGroup({ title: 'Keyboard Movement', nodeIds: [axis.id, mulX.id, mulY.id, moveNode.id], collapsed: false }),
       createVisualGroup({
         title: 'Camera Zoom & Shake',
         nodeIds: [
@@ -155,17 +170,19 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
           keyZoomIn.id, branchZoomIn.id, setZoomIn.id,
           keyStop.id, branchStop.id, stopFollow.id
         ],
-        collapsed: false
+        collapsed: true
       }),
-      createVisualGroup({ title: 'Camera HUD Readout', nodeIds: [camInfoHud.id, roundCamX.id, roundCamY.id, fmtCam.id, setCamHud.id], collapsed: false })
+      createVisualGroup({ title: 'Camera HUD Readout', nodeIds: [camInfoHud.id, roundCamX.id, roundCamY.id, setCamVars.id, setCamHud.id], collapsed: true })
     ]
   });
 
-  const makeSolid = (id, sId, x, y, width, height) =>
+  const makeSolid = (id, sId, parentId, x, y, width, height) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_arena',
+      parentId,
       x,
       y,
       width,
@@ -176,11 +193,24 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
     });
 
   const entities = [
-    createBackgroundEntity({ type: 'world' }),
+    createBackgroundEntity({ type: 'world', layerId: 'layer_world_bg' }),
+    createShapeEntity({
+      id: 'entCameraRig',
+      scriptId: 'cameraRig',
+      type: 'world',
+      layerId: 'layer_world_actors',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      visible: false,
+      components: { ScriptController: { data: [{ assetId: cameraScriptId, active: true }] } }
+    }),
     createShapeEntity({
       id: 'entPlayer',
       scriptId: 'player',
       type: 'world',
+      layerId: 'layer_world_actors',
       shapeType: 'circle',
       x: 960,
       y: 540,
@@ -192,19 +222,45 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
       components: {
         Physics: { enabled: true, motionMode: 'topdown', type: 'dynamic', gravityScale: 0, drag: 6 },
         Collider: { data: [{ type: 'solid', width: 48, height: 48, enabled: true }] },
-        ScriptController: { data: [{ assetId: scriptId, active: true }] }
+        ScriptController: { data: [{ assetId: movementScriptId, active: true }] }
       }
     }),
-    makeSolid('entWallTop', 'wallTop', 960, 80, 1800, 32),
-    makeSolid('entWallBottom', 'wallBottom', 960, 1000, 1800, 32),
-    makeSolid('entWallLeft', 'wallLeft', 80, 540, 32, 920),
-    makeSolid('entWallRight', 'wallRight', 1840, 540, 32, 920),
-    makeSolid('entPillar1', 'pillar1', 640, 380, 96, 96),
-    makeSolid('entPillar2', 'pillar2', 1280, 680, 96, 96),
+    createShapeEntity({
+      id: 'entWallsGroup',
+      scriptId: 'wallsGroup',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeSolid('entWallTop', 'wallTop', 'entWallsGroup', 960, 80, 1800, 32),
+    makeSolid('entWallBottom', 'wallBottom', 'entWallsGroup', 960, 1000, 1800, 32),
+    makeSolid('entWallLeft', 'wallLeft', 'entWallsGroup', 80, 540, 32, 920),
+    makeSolid('entWallRight', 'wallRight', 'entWallsGroup', 1840, 540, 32, 920),
+    createShapeEntity({
+      id: 'entPropsGroup',
+      scriptId: 'propsGroup',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeSolid('entPillar1', 'pillar1', 'entPropsGroup', 640, 380, 96, 96),
+    makeSolid('entPillar2', 'pillar2', 'entPropsGroup', 1280, 680, 96, 96),
     createShapeEntity({
       id: 'entLandmark1',
       scriptId: 'landmark1',
       type: 'world',
+      layerId: 'layer_world_arena',
+      parentId: 'entPropsGroup',
       shapeType: 'circle',
       x: 420,
       y: 780,
@@ -216,16 +272,32 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
       id: 'entLandmark2',
       scriptId: 'landmark2',
       type: 'world',
+      layerId: 'layer_world_arena',
+      parentId: 'entPropsGroup',
       x: 1520,
       y: 300,
       width: 64,
       height: 64,
       color: GREYBOX_COLORS.goal
     }),
+    createShapeEntity({
+      id: 'entHudGroup',
+      scriptId: 'hudGroup',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createTextEntity({
       id: 'entHudControls',
       scriptId: 'hudControls',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: 0,
       y: -492,
       width: 720,
@@ -239,6 +311,8 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
       id: 'entHudCamInfo',
       scriptId: 'hudCamInfo',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: -760,
       y: -444,
       width: 320,
@@ -255,8 +329,14 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_arena', scriptId: 'arenaLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_world_actors', scriptId: 'actorLayer', zIndex: 1, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -270,7 +350,7 @@ export function buildKeyboardCameraTemplate({ projectId, projectName, descriptio
     tags: ['Untagged', 'Player', 'Solid'],
     scenes: [mainScene],
     prefabs: [],
-    scripts: [script],
+    scripts: [movementScript, cameraScript],
     folders: []
   });
 }

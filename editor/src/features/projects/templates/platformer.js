@@ -16,6 +16,7 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
   const sceneId = 'scene_main_' + ts;
   const playerScriptId = 'script_platformerPlayer_' + ts;
   const coinScriptId = 'script_collectible_' + ts;
+  const cameraScriptId = 'script_cameraFollow_' + ts;
 
   const camFollow = createNodeFromBlueprint('actionCameraFollow', {
     position: { x: 48, y: 48 },
@@ -23,24 +24,19 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     values: { targetEntity: 'player', smoothSpeed: 8, offsetX: 0, offsetY: 0 }
   });
 
-  const getStateMove = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 240 },
-    rootData: {
-      scope: 'Global',
-      variableId: 'gameState',
-      items: [{ variableId: 'gameState', value: 'playing', dataType: 'string' }]
-    }
-  });
   const guardMove = createNodeFromBlueprint('stateMachineGuard', {
     position: { x: 336, y: 240 },
-    rootData: { execInMode: 'onTick' },
+    rootData: {
+      execInMode: 'onTick',
+      valueModes: { state: 'variable' },
+      variableBindings: { state: 'gameState' }
+    },
     values: { state: 'playing', allowedStates: 'playing' }
   });
   const axis = createNodeFromBlueprint('calculateAxis2d', {
     position: { x: 624, y: 240 },
     values: { upKey: 'w', downKey: 's', rightKey: 'd', leftKey: 'a' }
   });
-  const mulX = createNodeFromBlueprint('mathMultiply', { position: { x: 624, y: 336 }, values: { v0: 0, v1: 300 } });
   const moveNode = createNodeFromBlueprint('moveAndSlide', {
     position: { x: 912, y: 240 },
     values: { targetEntity: 'self', velocityX: 0, velocityY: 0, oneWayTag: 'OneWay' }
@@ -80,6 +76,17 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
   const branchRestart = createNodeFromBlueprint('logicBranch', { position: { x: 912, y: 864 }, rootData: { execInMode: 'onTick' } });
   const restartOnKey = createNodeFromBlueprint('restartScene', { position: { x: 1200, y: 864 } });
 
+  const cameraScript = createScriptTemplate({
+    id: cameraScriptId,
+    projectId,
+    scriptId: 'cameraFollowScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [camFollow],
+    edges: [],
+    groups: []
+  });
+
   const playerScript = createScriptTemplate({
     id: playerScriptId,
     projectId,
@@ -87,18 +94,15 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     type: 'component',
     localVariables: [],
     nodes: [
-      camFollow,
-      getStateMove, guardMove, axis, mulX, moveNode,
+      guardMove, axis, moveNode,
       keyJump, physInfo, canJump, branchJump, setJumpVel,
       hazardTrigger, shakeHazard, restartOnHazard,
       goalTrigger, hudWin, keyRestart, branchRestart, restartOnKey
     ],
     edges: [
-      createEdge(getStateMove.id, 'value', guardMove.id, 'state'),
       createEdge(guardMove.id, 'onAllowed', axis.id, 'execIn'),
       createEdge(axis.id, 'execOut', moveNode.id, 'execIn'),
-      createEdge(axis.id, 'axisX', mulX.id, 'v0'),
-      createEdge(mulX.id, 'result', moveNode.id, 'velocityX'),
+      createEdge(axis.id, 'axisX', moveNode.id, 'velocityX', { type: 'multiply', value: 300 }),
 
       createEdge(keyJump.id, 'isDown', canJump.id, 'v0'),
       createEdge(physInfo.id, 'isGrounded', canJump.id, 'v1'),
@@ -112,13 +116,12 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       createEdge(branchRestart.id, 'onTrue', restartOnKey.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Camera Init', nodeIds: [camFollow.id], collapsed: false }),
-      createVisualGroup({ title: 'Horizontal Movement', nodeIds: [getStateMove.id, guardMove.id, axis.id, mulX.id, moveNode.id], collapsed: false }),
-      createVisualGroup({ title: 'Jump', nodeIds: [keyJump.id, physInfo.id, canJump.id, branchJump.id, setJumpVel.id], collapsed: false }),
+      createVisualGroup({ title: 'Horizontal Movement', nodeIds: [guardMove.id, axis.id, moveNode.id], collapsed: true }),
+      createVisualGroup({ title: 'Jump', nodeIds: [keyJump.id, physInfo.id, canJump.id, branchJump.id, setJumpVel.id], collapsed: true }),
       createVisualGroup({
         title: 'Hazard & Goal',
         nodeIds: [hazardTrigger.id, shakeHazard.id, restartOnHazard.id, goalTrigger.id, hudWin.id, keyRestart.id, branchRestart.id, restartOnKey.id],
-        collapsed: false
+        collapsed: true
       })
     ]
   });
@@ -128,28 +131,21 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'self', tag: 'Player' }
   });
-  const getScore = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 144 },
-    rootData: {
-      scope: 'Global',
-      variableId: 'score',
-      items: [{ variableId: 'score', value: 0, dataType: 'number' }]
-    }
-  });
-  const addScore = createNodeFromBlueprint('mathAdd', { position: { x: 336, y: 144 }, values: { v0: 0, v1: 1 } });
   const setScore = createNodeFromBlueprint('variableSet', {
     position: { x: 336, y: 48 },
     rootData: {
       scope: 'Global',
       variableId: 'score',
-      items: [{ variableId: 'score', value: 0, dataType: 'number' }]
+      items: [{ variableId: 'score', value: 0, dataType: 'number' }],
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'score' },
+      variableModifiers: { value: { type: 'add', value: 1 } }
     }
   });
-  const fmtScore = createNodeFromBlueprint('stringFormat', { position: { x: 624, y: 144 }, values: { format: 'Score: {v0}' } });
   const updateScoreHud = createNodeFromBlueprint('setText', {
     position: { x: 624, y: 48 },
     addInputs: ['value'],
-    values: { targetEntity: 'hudScore' }
+    values: { targetEntity: 'hudScore', value: 'Score: {global(score)}' }
   });
   const destroyCoin = createNodeFromBlueprint('entityDestroy', {
     position: { x: 912, y: 48 },
@@ -162,30 +158,28 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     scriptId: 'collectibleScript',
     type: 'component',
     localVariables: [],
-    nodes: [coinTrigger, getScore, addScore, setScore, fmtScore, updateScoreHud, destroyCoin],
+    nodes: [coinTrigger, setScore, updateScoreHud, destroyCoin],
     edges: [
-      createEdge(getScore.id, 'value', addScore.id, 'v0'),
-      createEdge(addScore.id, 'result', setScore.id, 'value'),
       createEdge(coinTrigger.id, 'onEnter', setScore.id, 'execIn'),
       createEdge(setScore.id, 'execOut', updateScoreHud.id, 'execIn'),
-      createEdge(setScore.id, 'valueOut', fmtScore.id, 'v0'),
-      createEdge(fmtScore.id, 'result', updateScoreHud.id, 'value'),
       createEdge(updateScoreHud.id, 'execOut', destroyCoin.id, 'execIn')
     ],
     groups: [
       createVisualGroup({
         title: 'Pickup & Score',
-        nodeIds: [coinTrigger.id, getScore.id, addScore.id, setScore.id, fmtScore.id, updateScoreHud.id, destroyCoin.id],
-        collapsed: false
+        nodeIds: [coinTrigger.id, setScore.id, updateScoreHud.id, destroyCoin.id],
+        collapsed: true
       })
     ]
   });
 
-  const makeSolid = (id, sId, x, y, width, height, color = GREYBOX_COLORS.solid, tags = ['Solid']) =>
+  const makeSolid = (id, sId, parentId, x, y, width, height, color = GREYBOX_COLORS.solid, tags = ['Solid']) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_level',
+      parentId,
       x,
       y,
       width,
@@ -195,11 +189,13 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       components: { Collider: { data: [{ type: 'solid', width, height, enabled: true }] } }
     });
 
-  const makeCoin = (id, sId, x, y) =>
+  const makeCoin = (id, sId, parentId, x, y) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_items',
+      parentId,
       shapeType: 'circle',
       x,
       y,
@@ -215,11 +211,24 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     });
 
   const entities = [
-    createBackgroundEntity({ type: 'world' }),
+    createBackgroundEntity({ type: 'world', layerId: 'layer_world_bg' }),
+    createShapeEntity({
+      id: 'entCameraRig',
+      scriptId: 'cameraRig',
+      type: 'world',
+      layerId: 'layer_world_actors',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      visible: false,
+      components: { ScriptController: { data: [{ assetId: cameraScriptId, active: true }] } }
+    }),
     createShapeEntity({
       id: 'entPlayer',
       scriptId: 'player',
       type: 'world',
+      layerId: 'layer_world_actors',
       x: 240,
       y: 780,
       width: 48,
@@ -243,17 +252,55 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
         ScriptController: { data: [{ assetId: playerScriptId, active: true }] }
       }
     }),
-    makeSolid('entGround', 'ground', 960, 900, 1800, 48),
-    makeSolid('entPlat1', 'plat1', 640, 760, 220, 28),
-    makeSolid('entPlat2', 'plat2', 1120, 620, 220, 28),
-    makeSolid('entOneWayPlat', 'oneWayPlat', 880, 690, 180, 20, GREYBOX_COLORS.oneWay, ['OneWay']),
-    makeCoin('entCoin1', 'coin1', 640, 710),
-    makeCoin('entCoin2', 'coin2', 880, 640),
-    makeCoin('entCoin3', 'coin3', 1120, 570),
+    createShapeEntity({
+      id: 'entLevelGeometry',
+      scriptId: 'levelGeometry',
+      type: 'world',
+      layerId: 'layer_world_level',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeSolid('entGround', 'ground', 'entLevelGeometry', 960, 900, 1800, 48),
+    makeSolid('entPlat1', 'plat1', 'entLevelGeometry', 640, 760, 220, 28),
+    makeSolid('entPlat2', 'plat2', 'entLevelGeometry', 1120, 620, 220, 28),
+    makeSolid('entOneWayPlat', 'oneWayPlat', 'entLevelGeometry', 880, 690, 180, 20, GREYBOX_COLORS.oneWay, ['OneWay']),
+    createShapeEntity({
+      id: 'entCoinsGroup',
+      scriptId: 'coinsGroup',
+      type: 'world',
+      layerId: 'layer_world_items',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeCoin('entCoin1', 'coin1', 'entCoinsGroup', 640, 710),
+    makeCoin('entCoin2', 'coin2', 'entCoinsGroup', 880, 640),
+    makeCoin('entCoin3', 'coin3', 'entCoinsGroup', 1120, 570),
+    createShapeEntity({
+      id: 'entInteractiveGroup',
+      scriptId: 'interactiveGroup',
+      type: 'world',
+      layerId: 'layer_world_items',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createShapeEntity({
       id: 'entHazardSpike',
       scriptId: 'hazardSpike',
       type: 'world',
+      layerId: 'layer_world_items',
+      parentId: 'entInteractiveGroup',
       x: 920,
       y: 860,
       width: 80,
@@ -267,6 +314,8 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       id: 'entGoalZone',
       scriptId: 'goalZone',
       type: 'world',
+      layerId: 'layer_world_items',
+      parentId: 'entInteractiveGroup',
       x: 1580,
       y: 828,
       width: 64,
@@ -276,10 +325,24 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       tags: ['Goal'],
       components: { Collider: { data: [{ type: 'trigger', width: 64, height: 96, enabled: true }] } }
     }),
+    createShapeEntity({
+      id: 'entHudGroup',
+      scriptId: 'hudGroup',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createTextEntity({
       id: 'entHudScore',
       scriptId: 'hudScore',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: -780,
       y: -484,
       width: 240,
@@ -293,6 +356,8 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       id: 'entHudStatus',
       scriptId: 'hudStatus',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: 0,
       y: -484,
       width: 640,
@@ -309,8 +374,15 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_level', scriptId: 'levelLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_world_items', scriptId: 'itemsLayer', zIndex: 1, visible: true, locked: false },
+        { id: 'layer_world_actors', scriptId: 'actorLayer', zIndex: 2, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -328,7 +400,7 @@ export function buildPlatformerTemplate({ projectId, projectName, description = 
     tags: ['Untagged', 'Player', 'Solid', 'OneWay', 'Collectible', 'Hazard', 'Goal'],
     scenes: [mainScene],
     prefabs: [],
-    scripts: [playerScript, coinScript],
+    scripts: [playerScript, coinScript, cameraScript],
     folders: []
   });
 }

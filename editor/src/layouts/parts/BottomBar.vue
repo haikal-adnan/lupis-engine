@@ -33,7 +33,7 @@
 
 <script setup>
 import { markRaw, watch, computed } from 'vue'
-import { FolderOpen, Terminal, Library, ScrollText, Film, Component } from 'lucide-vue-next'
+import { FolderOpen, Terminal, Library, ScrollText, Film, Component, Grid } from 'lucide-vue-next'
 import { useWorkspaceStore, getAllowedBottomTabs } from '@workspaces/workspaces.js';
 import { useFolderStore } from '@folders/folders.js';
 
@@ -43,6 +43,7 @@ import { PrefabPanel } from '@prefabs/prefabs.js'
 import { ScriptPanel } from '@scripts/scripts.js'
 import { AnimatorTimeline } from '@animators/animators.js'
 import { NodeBlueprintPanel } from '@nodes/nodes.js'
+import { TilemapPalette } from '@builders/builders.js'
 
 const emit = defineEmits(['update:component'])
 const workspaceStore = useWorkspaceStore()
@@ -54,7 +55,8 @@ const allTabDefinitions = {
   console: { id: 'console', label: 'Console', icon: Terminal, component: markRaw(ConsolePanel) },
   prefabs: { id: 'prefabs', label: 'Prefabs', icon: Library, component: markRaw(PrefabPanel) },
   timeline: { id: 'timeline', label: 'Timeline', icon: Film, component: markRaw(AnimatorTimeline) },
-  nodes: { id: 'nodes', label: 'Nodes', icon: Component, component: markRaw(NodeBlueprintPanel) }
+  nodes: { id: 'nodes', label: 'Nodes', icon: Component, component: markRaw(NodeBlueprintPanel) },
+  palette: { id: 'palette', label: 'Tile Palette', icon: Grid, component: markRaw(TilemapPalette) }
 }
 
 const visibleTabs = computed(() => {

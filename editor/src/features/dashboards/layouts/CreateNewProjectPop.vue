@@ -121,7 +121,7 @@
                     ref="inputRef"
                     v-model="projectName"
                     label="Project Name"
-                    placeholder="My Project"
+                    :placeholder="defaultProjectName"
                     data-testid="project-name-input"
                     @input="handleNameInput"
                     @keydown.enter="handleConfirm"
@@ -178,7 +178,6 @@
                 <BaseButton
                   height-class="h-7"
                   data-testid="submit-create-project-btn"
-                  :disabled="!projectName.trim()"
                   @click="handleConfirm"
                 >
                   Create
@@ -197,10 +196,50 @@ import { ref, computed, watch, nextTick } from 'vue';
 import { BaseInput, BaseSearchInput, BaseButton, ScrollArea } from '@components/components.js';
 import { TEMPLATE_MENUS, PROJECT_TEMPLATES, getTemplateById } from '@projects/templates/index.js';
 
+const ADJECTIVES = [
+  'Amber', 'Bold', 'Bright', 'Calm', 'Clear', 'Crisp',
+  'Dusk', 'Fierce', 'Frost', 'Gentle', 'Golden', 'Grand',
+  'Iron', 'Jade', 'Kind', 'Lunar', 'Misty', 'Nimble',
+  'Noble', 'North', 'Quiet', 'Rapid', 'Silver', 'Solar',
+  'Steady', 'Still', 'Swift', 'Timber', 'Vivid', 'Wild'
+];
+
+const NOUNS = [
+  'Anvil', 'Arrow', 'Beacon', 'Bridge', 'Canyon', 'Cedar',
+  'Comet', 'Coral', 'Crest', 'Delta', 'Drift', 'Echo',
+  'Ember', 'Falcon', 'Field', 'Forge', 'Glade', 'Harbor',
+  'Hollow', 'Island', 'Lantern', 'Meadow', 'Orbit', 'Peak',
+  'Pine', 'Prism', 'Quarry', 'Ridge', 'River', 'Tower'
+];
+
+const generateProjectName = (existingNames = []) => {
+  const taken = new Set(existingNames.map((n) => String(n || '').trim().toLowerCase()));
+
+  for (let i = 0; i < 50; i++) {
+    const adj = ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)];
+    const noun = NOUNS[Math.floor(Math.random() * NOUNS.length)];
+    const candidate = `${adj} ${noun}`;
+    if (!taken.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+
+  const base = `${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]} ${NOUNS[Math.floor(Math.random() * NOUNS.length)]}`;
+  let suffix = 2;
+  while (taken.has(`${base} ${suffix}`.toLowerCase())) {
+    suffix++;
+  }
+  return `${base} ${suffix}`;
+};
+
 const props = defineProps({
   isOpen: {
     type: Boolean,
     default: false
+  },
+  existingNames: {
+    type: Array,
+    default: () => []
   }
 });
 
@@ -208,6 +247,7 @@ const emit = defineEmits(['close', 'create']);
 
 const inputRef = ref(null);
 const projectName = ref('');
+const defaultProjectName = ref('');
 const projectDescription = ref('');
 const activeMenu = ref('all');
 const searchQuery = ref('');
@@ -246,6 +286,7 @@ watch(() => props.isOpen, async (isOpen) => {
     searchQuery.value = '';
     selectedTemplateId.value = 'empty';
     projectName.value = '';
+    defaultProjectName.value = generateProjectName(props.existingNames);
     projectDescription.value = '';
 
     await nextTick();
@@ -269,10 +310,11 @@ const handleCancel = () => {
 };
 
 const handleConfirm = () => {
-  if (!projectName.value.trim()) return;
+  const finalName = projectName.value.trim() || defaultProjectName.value;
+  if (!finalName) return;
 
   emit('create', {
-    name: projectName.value.trim(),
+    name: finalName,
     description: projectDescription.value.trim(),
     templateId: selectedTemplateId.value
   });

@@ -1,8 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { validateProjectData } from '@core/Script/ScriptValidator.js';
+import { validateProjectData, validateScriptGraph } from '@core/Script/ScriptValidator.js';
 import { findBlueprintByType } from '@nodes/library/blueprints/index.js';
+import {
+  GROUP_NODE_WIDTH,
+  estimateNodeHeight,
+  computeGroupBounds,
+  computeCollapsedCardBounds
+} from '@nodes/graph/composables/useGroupFrames.js';
 import RenderUtils from '@core/Renderer/Scene/RenderUtils.js';
 import Entity from '@core/Core/Entity.js';
 import VariableManager from '@core/Script/VariableManager.js';
@@ -207,7 +213,7 @@ describe('Project Templates Registry & Helpers', () => {
       expect(() => createNodeFromBlueprint('doesNotExistNode')).toThrow(/Unknown blueprint/i);
     });
 
-    it('creates normalized shape and text entities and defaults visual group collapsed to false', () => {
+    it('creates normalized shape and text entities and defaults visual group collapsed to true', () => {
       const shape = createShapeEntity({
         scriptId: 'player_box',
         x: 100,
@@ -230,7 +236,7 @@ describe('Project Templates Registry & Helpers', () => {
 
       const group = createVisualGroup({ title: 'Movement', nodeIds: ['n1'] });
       expect(group.color).toBe('#52525b');
-      expect(group.collapsed).toBe(false);
+      expect(group.collapsed).toBe(true);
     });
   });
 
@@ -326,28 +332,85 @@ describe('Project Templates Registry & Helpers', () => {
       }
 
       const usedNodeTypes = new Set();
+      for (const gv of payload.project.globalVariables || []) {
+        expect(gv.isExposed, `globalVariable '${gv.name}' should be exposed`).toBe(true);
+      }
+
       for (const script of payload.scripts) {
         const nodes = script.nodes || [];
         const groups = script.groups || [];
-        expect(groups.length).toBeGreaterThan(0);
+        for (const lv of script.localVariables || []) {
+          expect(lv.isExposed, `localVariable '${lv.name}' in ${script.scriptId} should be exposed`).toBe(true);
+        }
 
+        for (const group of groups) {
+          expect(group.collapsed).toBe(true);
+          expect((group.nodeIds || []).length, `Group '${group.title}' in ${script.scriptId} must have >1 node`).toBeGreaterThan(1);
+        }
+
+        const rectsOverlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
         const groupedIds = new Set();
         for (const group of groups) {
-          expect(group.collapsed).toBe(false);
-          for (const nid of group.nodeIds || []) {
-            groupedIds.add(nid);
+          for (const nid of group.nodeIds || []) groupedIds.add(nid);
+        }
+
+        // Compact near-(0, 0) anchor check
+        if (nodes.length > 0) {
+          expect(Math.min(...nodes.map((n) => n.position.x)), `${script.scriptId} minX`).toBe(48);
+          expect(Math.min(...nodes.map((n) => n.position.y)), `${script.scriptId} minY`).toBe(48);
+        }
+
+        // Zero overlap between collapsed group cards and standalone ungrouped nodes
+        const visibleBoxes = groups.map((g) => computeCollapsedCardBounds(g, nodes)).filter(Boolean);
+        for (const node of nodes) {
+          if (!groupedIds.has(node.id)) {
+            visibleBoxes.push({ x: node.position.x, y: node.position.y, w: GROUP_NODE_WIDTH, h: estimateNodeHeight(node) });
+          }
+        }
+        for (let i = 0; i < visibleBoxes.length; i++) {
+          for (let j = i + 1; j < visibleBoxes.length; j++) {
+            expect(rectsOverlap(visibleBoxes[i], visibleBoxes[j]), `Collapsed cards/standalone nodes overlap in ${script.scriptId}`).toBe(false);
+          }
+        }
+
+        // Zero intra-group node overlap when expanding any group
+        for (const group of groups) {
+          const members = nodes.filter((n) => (group.nodeIds || []).includes(n.id));
+          for (let i = 0; i < members.length; i++) {
+            const a = { x: members[i].position.x, y: members[i].position.y, w: GROUP_NODE_WIDTH, h: estimateNodeHeight(members[i]) };
+            for (let j = i + 1; j < members.length; j++) {
+              const b = { x: members[j].position.x, y: members[j].position.y, w: GROUP_NODE_WIDTH, h: estimateNodeHeight(members[j]) };
+              expect(rectsOverlap(a, b), `Nodes '${members[i].type}' and '${members[j].type}' overlap inside group '${group.title}' (${script.scriptId})`).toBe(false);
+            }
           }
         }
 
         for (const node of nodes) {
           expect(node.type).not.toBe('customScript');
+          expect(node.type).not.toBe('stringFormat');
+          expect(node.type).not.toBe('variableGet');
+          expect(['mathAdd', 'mathSubtract', 'mathMultiply']).not.toContain(node.type);
           expect(DEPRECATED_NODE_TYPES.has(node.type)).toBe(false);
-          expect(groupedIds.has(node.id)).toBe(true);
           expect(node.position.x).toBeGreaterThanOrEqual(48);
           expect(node.position.y).toBeGreaterThanOrEqual(48);
           expect(node.position.x % 24).toBe(0);
           expect(node.position.y % 24).toBe(0);
           usedNodeTypes.add(node.type);
+        }
+
+        // Per-scene validation matching GraphPanel.vue
+        const attachedScenes = payload.scenes.filter((s) =>
+          (s.entities || []).some((e) =>
+            (e.components?.ScriptController?.data || []).some((entry) => entry.assetId === script.id)
+          )
+        );
+        for (const scene of attachedScenes) {
+          const sceneReport = validateScriptGraph(script, {
+            variables: payload.project.globalVariables || [],
+            sceneEntities: scene.entities
+          });
+          expect(sceneReport.errors, `${script.scriptId} errors in ${scene.scriptId}`).toEqual([]);
+          expect(sceneReport.warnings, `${script.scriptId} warnings in ${scene.scriptId}`).toEqual([]);
         }
       }
 
@@ -361,7 +424,7 @@ describe('Project Templates Registry & Helpers', () => {
           scripts: payload.scripts,
           scenes: payload.scenes
         },
-        { checkOverlap: true }
+        { checkOverlap: false }
       );
 
       expect(report.totalErrors).toBe(0);

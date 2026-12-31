@@ -7,7 +7,13 @@ import {
   createScriptGroup
 } from '@scripts/scriptSchema.js';
 import { findBlueprintByType } from '@nodes/library/blueprints/index.js';
+import { DEFAULT_RUNTIME_RESOURCES } from '@core/Schema/resourceSettings.js';
 import { GenerateUUID } from '@utils/utils.js';
+import {
+  estimateNodeHeight,
+  GROUP_NODE_WIDTH,
+  computeCollapsedCardBounds
+} from '@nodes/graph/composables/useGroupFrames.js';
 
 export const GREYBOX_COLORS = Object.freeze({
   background: '#f8fafc',
@@ -311,6 +317,58 @@ export const createNodeFromBlueprint = (type, options = {}) => {
     y: snapGrid(options.position?.y ?? 48)
   };
 
+  if (
+    (type === 'variableGet' || type === 'variableSet') &&
+    !options.rootData?.code &&
+    Array.isArray(mergedData.items) &&
+    mergedData.items.some((it) => it?.variableId)
+  ) {
+    const typeColors = {
+      number: '#64B5F6',
+      string: '#F48FB1',
+      boolean: '#E57373',
+      list: '#4DD0E1',
+      map: '#FF8A65',
+      any: '#B0BEC5'
+    };
+    const isGet = type === 'variableGet';
+    const scope = String(mergedData.scope || 'Local').toLowerCase() === 'global' ? 'Global' : 'Local';
+    const fnName = isGet
+      ? (scope === 'Global' ? 'getGlobal' : 'getLocal')
+      : (scope === 'Global' ? 'setGlobal' : 'setLocal');
+    const nextInputs = isGet ? [] : [{ id: 'execIn', dataType: 'execution', color: '#FFFFFF' }];
+    const nextOutputs = isGet ? [] : [{ id: 'execOut', dataType: 'execution', color: '#FFFFFF' }];
+    const lines = [];
+
+    mergedData.items.forEach((it, idx) => {
+      const dataType = String(it?.dataType || 'any').toLowerCase();
+      const color = typeColors[dataType] || '#B0BEC5';
+      const varKey = it?.variableId;
+      if (isGet) {
+        const outId = idx === 0 ? 'value' : `value${idx}`;
+        nextOutputs.push({ id: outId, label: varKey || `Var ${idx + 1}`, dataType, color });
+        lines.push(varKey ? `outputs.${outId} = context.${fnName}('${varKey}');` : `outputs.${outId} = null;`);
+      } else {
+        const inId = idx === 0 ? 'value' : `value${idx}`;
+        const outId = idx === 0 ? 'valueOut' : `valueOut${idx}`;
+        nextInputs.push({ id: inId, label: varKey || `Var ${idx + 1}`, dataType, color });
+        nextOutputs.push({ id: outId, label: varKey || `Var ${idx + 1}`, dataType, color });
+        if (mergedData.values[inId] === undefined && it?.value !== undefined && it?.value !== null) {
+          mergedData.values[inId] = it.value;
+        }
+        lines.push(`const val${idx} = inputs.${inId};`);
+        if (varKey) lines.push(`context.${fnName}('${varKey}', val${idx});`);
+        lines.push(`outputs.${outId} = val${idx};`);
+      }
+    });
+
+    if (!isGet) lines.push('outputs.execOut = true;');
+    lines.push('return;');
+    inputs.splice(0, inputs.length, ...nextInputs);
+    outputs.splice(0, outputs.length, ...nextOutputs);
+    mergedData.code = lines.join('\n');
+  }
+
   return createScriptNode({
     id: options.id || GenerateUUID(),
     type: blueprint.type || type,
@@ -344,7 +402,7 @@ export const createVisualGroup = ({
   title,
   nodeIds = [],
   color = '#52525b',
-  collapsed = false
+  collapsed = true
 } = {}) =>
   createScriptGroup({
     id,
@@ -354,7 +412,103 @@ export const createVisualGroup = ({
     collapsed
   });
 
-export const createScriptTemplate = (config = {}) => scriptSchema(config);
+const normalizeTemplateScriptLayout = (nodes = [], groups = []) => {
+  if (!Array.isArray(nodes) || nodes.length === 0) {
+    return;
+  }
+
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const groupedIds = new Set();
+  const gapX = 48;
+  const gapY = 36;
+  const colPitchX = 264; // 220px collapsed card + 44px gap (matches experiment games)
+  const rowGapY = 24;
+  const maxCols = 3;
+
+  const items = [];
+  for (const group of (groups || [])) {
+    const members = (group.nodeIds || []).map((id) => nodeById.get(id)).filter(Boolean);
+    if (members.length === 0) continue;
+    members.forEach((n) => groupedIds.add(n.id));
+    items.push({ kind: 'group', group, members });
+  }
+  for (const node of nodes) {
+    if (!groupedIds.has(node.id)) {
+      items.push({ kind: 'node', members: [node] });
+    }
+  }
+
+  let col = 0;
+  let rowY = 48; // card.y = rowY - 48 => 0
+  let rowMaxH = 0;
+
+  const resolveIntraGroupOverlaps = (members, baseX, baseY) => {
+    let minX = Infinity;
+    let minY = Infinity;
+    for (const node of members) {
+      if (node.position.x < minX) minX = node.position.x;
+      if (node.position.y < minY) minY = node.position.y;
+    }
+
+    for (const node of members) {
+      node.position.x = snapGrid(baseX + (node.position.x - minX));
+      node.position.y = snapGrid(baseY + (node.position.y - minY));
+    }
+
+    if (members.length <= 1) return;
+
+    members.sort((a, b) => (a.position.y - b.position.y) || (a.position.x - b.position.x));
+    const placed = [];
+    for (const node of members) {
+      const h = estimateNodeHeight(node);
+      let y = node.position.y;
+      let moved = true;
+      while (moved) {
+        moved = false;
+        for (const p of placed) {
+          const overlapX = node.position.x < p.x + GROUP_NODE_WIDTH + gapX && node.position.x + GROUP_NODE_WIDTH + gapX > p.x;
+          const overlapY = y < p.y + p.h + gapY && y + h + gapY > p.y;
+          if (overlapX && overlapY) {
+            y = snapGrid(p.y + p.h + gapY);
+            moved = true;
+          }
+        }
+      }
+      node.position.y = y;
+      placed.push({ x: node.position.x, y, h });
+    }
+  };
+
+  for (const item of items) {
+    const slotX = snapGrid(48 + col * colPitchX);
+    const slotY = snapGrid(rowY);
+
+    resolveIntraGroupOverlaps(item.members, slotX, slotY);
+
+    const itemH = item.kind === 'group'
+      ? (computeCollapsedCardBounds(item.group, item.members)?.h || 96)
+      : estimateNodeHeight(item.members[0]) + 48;
+
+    if (itemH > rowMaxH) rowMaxH = itemH;
+
+    col++;
+    if (col >= maxCols) {
+      col = 0;
+      rowY = snapGrid(rowY + rowMaxH + rowGapY);
+      rowMaxH = 0;
+    }
+  }
+};
+
+export const createScriptTemplate = (config = {}) => {
+  const script = scriptSchema({
+    ...config,
+    localVariables: (config.localVariables || []).map((v) => ({ ...v, isExposed: true }))
+  });
+  script.groups = (script.groups || []).filter((g) => Array.isArray(g.nodeIds) && g.nodeIds.length > 1);
+  normalizeTemplateScriptLayout(script.nodes, script.groups);
+  return script;
+};
 
 export const createProjectPayload = ({
   projectId,
@@ -375,14 +529,22 @@ export const createProjectPayload = ({
     id: projectId,
     projectId,
     name: projectName,
+    gameTitle: '',
     description,
+    version: '1.0.0',
+    appIcon: null,
     createdAt: now,
     updatedAt: now,
     settings: {
       initialSceneId,
       tickRate: 60,
+      autoSave: { enabled: false, interval: 10 },
       grid: { visible: false, snap: true, width: 32, height: 32, color: '#cbd5e1', opacity: 0.5 },
       debug: { active: true, position: 'top-right', width: 360, height: 220, maxLogs: 50 },
+      world: { active: true, visible: true },
+      colliders: { solid: true, trigger: true, hitbox: true, hurtbox: true },
+      codeEditor: { zoom: 100 },
+      defaultFilterMode: 'pixelated',
       ...settings,
       ui: {
         width: 1920,
@@ -399,9 +561,19 @@ export const createProjectPayload = ({
         zoom: 1,
         lerp: 0.1,
         ...(settings.camera || {})
+      },
+      audio: {
+        master: { volume: 100, isMute: false, ...(settings.audio?.master || {}) },
+        background: { volume: 100, isMute: false, ...(settings.audio?.background || {}) },
+        sfx: { volume: 100, isMute: false, ...(settings.audio?.sfx || {}) },
+        voice: { volume: 100, isMute: false, ...(settings.audio?.voice || {}) }
+      },
+      resources: {
+        ...DEFAULT_RUNTIME_RESOURCES,
+        ...(settings.resources || {})
       }
     },
-    globalVariables,
+    globalVariables: globalVariables.map((v) => ({ ...v, isExposed: true })),
     tags,
     scenes: scenes.map((s) => s.id)
   };

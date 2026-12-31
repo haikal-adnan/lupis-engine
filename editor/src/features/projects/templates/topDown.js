@@ -17,6 +17,7 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
   const sceneId = 'scene_main_' + ts;
   const playerScriptId = 'script_topDownPlayer_' + ts;
   const projectileScriptId = 'script_projectile_' + ts;
+  const hudScriptId = 'script_topDownHud_' + ts;
 
   const pInitVel = createNodeFromBlueprint('applyImpulse', {
     position: { x: 48, y: 48 },
@@ -50,8 +51,7 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
       createEdge(pDestroyEnemy.id, 'execOut', pDestroySelf.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Initial Velocity', nodeIds: [pInitVel.id], collapsed: false }),
-      createVisualGroup({ title: 'Hit Enemy', nodeIds: [pHitEnemy.id, pDestroyEnemy.id, pDestroySelf.id], collapsed: false })
+      createVisualGroup({ title: 'Hit Enemy', nodeIds: [pHitEnemy.id, pDestroyEnemy.id, pDestroySelf.id], collapsed: true })
     ]
   });
 
@@ -96,10 +96,8 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
     values: { upKey: 'w', downKey: 's', rightKey: 'd', leftKey: 'a' }
   });
   const norm = createNodeFromBlueprint('vectorNormalize', { position: { x: 336, y: 240 }, values: { x: 0, y: 0 } });
-  const mulX = createNodeFromBlueprint('mathMultiply', { position: { x: 624, y: 240 }, values: { v0: 0, v1: 300 } });
-  const mulY = createNodeFromBlueprint('mathMultiply', { position: { x: 624, y: 336 }, values: { v0: 0, v1: 300 } });
   const moveNode = createNodeFromBlueprint('moveAndSlide', {
-    position: { x: 912, y: 240 },
+    position: { x: 624, y: 240 },
     values: { targetEntity: 'self', velocityX: 0, velocityY: 0, oneWayTag: '' }
   });
 
@@ -113,7 +111,7 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
   });
   const spawnProj = createNodeFromBlueprint('entitySpawn', {
     position: { x: 912, y: 480 },
-    values: { prefabName: 'projectilePrefab', x: 0, y: 0, layerId: 'worldLayer', zIndex: 2, customId: '' }
+    values: { prefabName: 'projectilePrefab', x: 0, y: 0, layerId: 'actorLayer', zIndex: 2, customId: '' }
   });
 
   const enemyTrigger = createNodeFromBlueprint('triggerZone', {
@@ -121,16 +119,15 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'self', tag: 'Enemy' }
   });
-  const getHp = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 840 },
+  const clampHp = createNodeFromBlueprint('mathClamp', {
+    position: { x: 336, y: 840 },
     rootData: {
-      scope: 'Global',
-      variableId: 'hp',
-      items: [{ variableId: 'hp', value: 100, dataType: 'number' }]
-    }
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'hp' },
+      variableModifiers: { value: { type: 'subtract', value: 20 } }
+    },
+    values: { value: 100, min: 0, max: 100 }
   });
-  const subHp = createNodeFromBlueprint('mathSubtract', { position: { x: 336, y: 840 }, values: { v0: 100, v1: 20 } });
-  const clampHp = createNodeFromBlueprint('mathClamp', { position: { x: 624, y: 840 }, values: { value: 100, min: 0, max: 100 } });
   const setHp = createNodeFromBlueprint('variableSet', {
     position: { x: 336, y: 744 },
     rootData: {
@@ -144,6 +141,21 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
     values: { targetEntity: 'hpBarFill', value: 100, maxValue: 100, maxWidth: 240 }
   });
 
+  const hudScript = createScriptTemplate({
+    id: hudScriptId,
+    projectId,
+    scriptId: 'topDownHudScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [camInit, hpInit],
+    edges: [
+      createEdge(camInit.id, 'execOut', hpInit.id, 'execIn')
+    ],
+    groups: [
+      createVisualGroup({ title: 'Camera & HP Init', nodeIds: [camInit.id, hpInit.id], collapsed: true })
+    ]
+  });
+
   const playerScript = createScriptTemplate({
     id: playerScriptId,
     projectId,
@@ -151,21 +163,16 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
     type: 'component',
     localVariables: [],
     nodes: [
-      camInit, hpInit,
-      axis, norm, mulX, mulY, moveNode,
+      axis, norm, moveNode,
       keyShoot, branchShoot, shootCooldown, playerTransform, spawnProj,
-      enemyTrigger, getHp, subHp, clampHp, setHp, updateHpBar
+      enemyTrigger, clampHp, setHp, updateHpBar
     ],
     edges: [
-      createEdge(camInit.id, 'execOut', hpInit.id, 'execIn'),
-
       createEdge(axis.id, 'execOut', moveNode.id, 'execIn'),
       createEdge(axis.id, 'axisX', norm.id, 'x'),
       createEdge(axis.id, 'axisY', norm.id, 'y'),
-      createEdge(norm.id, 'x', mulX.id, 'v0'),
-      createEdge(norm.id, 'y', mulY.id, 'v0'),
-      createEdge(mulX.id, 'result', moveNode.id, 'velocityX'),
-      createEdge(mulY.id, 'result', moveNode.id, 'velocityY'),
+      createEdge(norm.id, 'x', moveNode.id, 'velocityX', { type: 'multiply', value: 300 }),
+      createEdge(norm.id, 'y', moveNode.id, 'velocityY', { type: 'multiply', value: 300 }),
 
       createEdge(keyShoot.id, 'isDown', branchShoot.id, 'condition'),
       createEdge(branchShoot.id, 'onTrue', shootCooldown.id, 'execIn'),
@@ -173,26 +180,25 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
       createEdge(playerTransform.id, 'x', spawnProj.id, 'x'),
       createEdge(playerTransform.id, 'y', spawnProj.id, 'y'),
 
-      createEdge(getHp.id, 'value', subHp.id, 'v0'),
-      createEdge(subHp.id, 'result', clampHp.id, 'value'),
       createEdge(clampHp.id, 'result', setHp.id, 'value'),
       createEdge(enemyTrigger.id, 'onEnter', setHp.id, 'execIn'),
       createEdge(setHp.id, 'execOut', updateHpBar.id, 'execIn'),
       createEdge(setHp.id, 'valueOut', updateHpBar.id, 'value')
     ],
     groups: [
-      createVisualGroup({ title: 'Camera & HP Init', nodeIds: [camInit.id, hpInit.id], collapsed: false }),
-      createVisualGroup({ title: '8-Way Movement', nodeIds: [axis.id, norm.id, mulX.id, mulY.id, moveNode.id], collapsed: false }),
-      createVisualGroup({ title: 'Shoot Projectile', nodeIds: [keyShoot.id, branchShoot.id, shootCooldown.id, playerTransform.id, spawnProj.id], collapsed: false }),
-      createVisualGroup({ title: 'Enemy Damage', nodeIds: [enemyTrigger.id, getHp.id, subHp.id, clampHp.id, setHp.id, updateHpBar.id], collapsed: false })
+      createVisualGroup({ title: '8-Way Movement', nodeIds: [axis.id, norm.id, moveNode.id], collapsed: true }),
+      createVisualGroup({ title: 'Shoot Projectile', nodeIds: [keyShoot.id, branchShoot.id, shootCooldown.id, playerTransform.id, spawnProj.id], collapsed: true }),
+      createVisualGroup({ title: 'Enemy Damage', nodeIds: [enemyTrigger.id, clampHp.id, setHp.id, updateHpBar.id], collapsed: true })
     ]
   });
 
-  const makeSolid = (id, sId, x, y, width, height) =>
+  const makeSolid = (id, sId, parentId, x, y, width, height) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_arena',
+      parentId,
       x,
       y,
       width,
@@ -202,11 +208,13 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
       components: { Collider: { data: [{ type: 'solid', width, height, enabled: true }] } }
     });
 
-  const makeEnemy = (id, sId, x, y) =>
+  const makeEnemy = (id, sId, parentId, x, y) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_enemies',
+      parentId,
       x,
       y,
       width: 48,
@@ -218,11 +226,24 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
     });
 
   const entities = [
-    createBackgroundEntity({ type: 'world' }),
+    createBackgroundEntity({ type: 'world', layerId: 'layer_world_bg' }),
+    createShapeEntity({
+      id: 'entHudController',
+      scriptId: 'hudController',
+      type: 'world',
+      layerId: 'layer_world_actors',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      visible: false,
+      components: { ScriptController: { data: [{ assetId: hudScriptId, active: true }] } }
+    }),
     createShapeEntity({
       id: 'entPlayer',
       scriptId: 'player',
       type: 'world',
+      layerId: 'layer_world_actors',
       shapeType: 'circle',
       x: 640,
       y: 540,
@@ -237,16 +258,54 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
         ScriptController: { data: [{ assetId: playerScriptId, active: true }] }
       }
     }),
-    makeSolid('entWallTop', 'wallTop', 960, 120, 1400, 32),
-    makeSolid('entWallBottom', 'wallBottom', 960, 960, 1400, 32),
-    makeSolid('entWallLeft', 'wallLeft', 260, 540, 32, 840),
-    makeSolid('entWallRight', 'wallRight', 1660, 540, 32, 840),
-    makeEnemy('entEnemy1', 'enemy1', 1120, 460),
-    makeEnemy('entEnemy2', 'enemy2', 1240, 620),
+    createShapeEntity({
+      id: 'entWallsGroup',
+      scriptId: 'wallsGroup',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeSolid('entWallTop', 'wallTop', 'entWallsGroup', 960, 120, 1400, 32),
+    makeSolid('entWallBottom', 'wallBottom', 'entWallsGroup', 960, 960, 1400, 32),
+    makeSolid('entWallLeft', 'wallLeft', 'entWallsGroup', 260, 540, 32, 840),
+    makeSolid('entWallRight', 'wallRight', 'entWallsGroup', 1660, 540, 32, 840),
+    createShapeEntity({
+      id: 'entEnemiesGroup',
+      scriptId: 'enemiesGroup',
+      type: 'world',
+      layerId: 'layer_world_enemies',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeEnemy('entEnemy1', 'enemy1', 'entEnemiesGroup', 1120, 460),
+    makeEnemy('entEnemy2', 'enemy2', 'entEnemiesGroup', 1240, 620),
+    createShapeEntity({
+      id: 'entHudGroup',
+      scriptId: 'hudGroup',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createShapeEntity({
       id: 'entHpBarBg',
       scriptId: 'hpBarBg',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: -780,
       y: -476,
       width: 240,
@@ -258,6 +317,7 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
       id: 'entHpBarFill',
       scriptId: 'hpBarFill',
       type: 'ui',
+      layerId: 'layer_ui_hud',
       parentId: 'entHpBarBg',
       x: 0,
       y: 0,
@@ -272,6 +332,8 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
       id: 'entHudInfo',
       scriptId: 'hudInfo',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: 0,
       y: -484,
       width: 520,
@@ -288,8 +350,15 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_arena', scriptId: 'arenaLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_world_enemies', scriptId: 'enemyLayer', zIndex: 1, visible: true, locked: false },
+        { id: 'layer_world_actors', scriptId: 'actorLayer', zIndex: 2, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -304,7 +373,7 @@ export function buildTopDownTemplate({ projectId, projectName, description = '' 
     tags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Solid'],
     scenes: [mainScene],
     prefabs: [projectilePrefab],
-    scripts: [playerScript, projectileScript],
+    scripts: [playerScript, projectileScript, hudScript],
     folders: []
   });
 }

@@ -407,148 +407,119 @@ return;`
 `const format = inputs.format;
 const v0 = inputs.v0;
 const v1 = inputs.v1;
-
-let rawFmt = format;
 const altKey = 'te' + 'xt';
-if (!rawFmt && Object.prototype.hasOwnProperty.call(inputs, altKey)) {
-  rawFmt = inputs[altKey];
-}
-const formatStr = String(rawFmt ? rawFmt : (Boolean(format || format === '') ? format : 'Score: {v0} / {v1}'));
+const rawFmt = (format !== undefined && format !== null)
+  ? format
+  : (Object.prototype.hasOwnProperty.call(inputs, altKey) ? inputs[altKey] : 'Score: {v0} / {v1}');
+const formatStr = String(rawFmt);
+const _ctx = typeof context !== 'undefined' ? context : null;
 
-function resolveToken(token) {
-  const trimmed = token.trim();
+function _resolvePath(root, subPath) {
+  if (!subPath) return root;
+  const parts = subPath.replace(/\\[(\\d+)\\]/g, '.$1').split('.').map(p => p.trim()).filter(Boolean);
+  let cur = root;
+  for (let i = 0; i < parts.length; i++) {
+    if (cur === null || cur === undefined) return undefined;
+    const key = parts[i];
+    if (cur instanceof Map) {
+      cur = cur.has(key) ? cur.get(key) : (cur.has(Number(key)) ? cur.get(Number(key)) : undefined);
+    } else if (typeof cur === 'object') {
+      cur = cur[key];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+function _formatVal(val) {
+  if (val === undefined || val === null) return '';
+  if (val instanceof Map) { try { return JSON.stringify(Object.fromEntries(val)); } catch (_) { return String(val); } }
+  if (val instanceof Set) { try { return JSON.stringify(Array.from(val)); } catch (_) { return String(val); } }
+  if (typeof val === 'object') { try { return JSON.stringify(val); } catch (_) { return String(val); } }
+  return String(val);
+}
+
+function _readScoped(scope, rootVar) {
+  if (!_ctx || !rootVar) return { found: false };
+  try {
+    if (scope === 'local') {
+      if (_ctx.local && typeof _ctx.local.get === 'function') {
+        const v = _ctx.local.get(rootVar);
+        if (v !== undefined) return { found: true, val: v };
+      }
+      if (typeof _ctx.hasLocal === 'function') {
+        if (_ctx.hasLocal(rootVar)) return { found: true, val: _ctx.getLocal(rootVar) };
+      } else if (typeof _ctx.getLocal === 'function') {
+        const v = _ctx.getLocal(rootVar);
+        if (v !== undefined && v !== null) return { found: true, val: v };
+      }
+      if (_ctx.state && (rootVar in _ctx.state)) return { found: true, val: _ctx.state[rootVar] };
+    } else if (scope === 'global') {
+      if (_ctx.global && typeof _ctx.global.get === 'function') {
+        const v = _ctx.global.get(rootVar);
+        if (v !== undefined) return { found: true, val: v };
+      }
+      if (_ctx.game && _ctx.game.variables && typeof _ctx.game.variables.hasGlobal === 'function') {
+        if (_ctx.game.variables.hasGlobal(rootVar)) return { found: true, val: _ctx.game.variables.getGlobal(rootVar) };
+      } else if (typeof _ctx.getGlobal === 'function') {
+        const v = _ctx.getGlobal(rootVar);
+        if (v !== undefined && v !== null) return { found: true, val: v };
+      }
+    }
+  } catch (_) {}
+  return { found: false };
+}
+
+outputs.result = formatStr.replace(/\\{([^{}]+)\\}/g, (match, path) => {
+  const trimmed = path.trim();
   const scopeMatch = trimmed.match(/^(local|global)(?:[:.]|\\(([^)]+)\\))(.*)$/i);
   if (scopeMatch) {
     const scope = scopeMatch[1].toLowerCase();
-    const fullVar = (scopeMatch[2] ? scopeMatch[2] + (scopeMatch[3] || '') : (scopeMatch[3] || '')).replace(/^[:.]/, '').trim();
-    const subParts = fullVar.split('.');
-    const rootVar = subParts[0].trim();
-    let val = '';
-    let found = false;
-
-    if (scope === 'local') {
-      if (context.local && typeof context.local.get === 'function') {
-        const lVal = context.local.get(rootVar);
-        if (Boolean(lVal || lVal === 0 || lVal === false)) {
-          val = lVal;
-          found = true;
-        }
-      }
-      if (!found && typeof context.getLocal === 'function') {
-        const lVal = context.getLocal(rootVar);
-        if (Boolean(lVal || lVal === 0 || lVal === false)) {
-          val = lVal;
-          found = true;
-        }
-      }
-      if (!found && context.state && (rootVar in context.state)) {
-        val = context.state[rootVar];
-        found = true;
-      }
-      if (!found && typeof context.hasVariable === 'function' && context.hasVariable(rootVar)) {
-        val = context.getVariable(rootVar);
-        found = true;
-      }
-    } else if (scope === 'global') {
-      if (context.global && typeof context.global.get === 'function') {
-        const gVal = context.global.get(rootVar);
-        if (Boolean(gVal || gVal === 0 || gVal === false)) {
-          val = gVal;
-          found = true;
-        }
-      }
-      if (!found && typeof context.getGlobal === 'function') {
-        const gVal = context.getGlobal(rootVar);
-        if (Boolean(gVal || gVal === 0 || gVal === false)) {
-          val = gVal;
-          found = true;
-        }
-      }
-      if (!found && typeof context.hasVariable === 'function' && context.hasVariable(rootVar)) {
-        val = context.getVariable(rootVar);
-        found = true;
-      }
-    }
-
-    if (found) {
-      for (let i = 1; i < subParts.length; i++) {
-        if (val && typeof val === 'object') {
-          val = val[subParts[i].trim()];
-        }
-      }
-      return { found: true, val };
-    }
-    return { found: false, val: '' };
+    const combined = (scopeMatch[2] ? scopeMatch[2] + (scopeMatch[3] || '') : (scopeMatch[3] || '')).replace(/^[:.]/, '').trim();
+    if (!combined) return match;
+    const normalized = combined.replace(/\\[(\\d+)\\]/g, '.$1');
+    const dotIdx = normalized.indexOf('.');
+    const rootVar = (dotIdx === -1 ? normalized : normalized.slice(0, dotIdx)).trim();
+    const subPath = dotIdx === -1 ? '' : normalized.slice(dotIdx + 1).trim();
+    const res = _readScoped(scope, rootVar);
+    if (!res.found) return match;
+    return _formatVal(subPath ? _resolvePath(res.val, subPath) : res.val);
   }
 
-  const parts = trimmed.split('.');
-  const rootKey = parts[0].trim();
+  const normalized = trimmed.replace(/\\[(\\d+)\\]/g, '.$1');
+  const dotIdx = normalized.indexOf('.');
+  const rootKey = (dotIdx === -1 ? normalized : normalized.slice(0, dotIdx)).trim();
+  const subPath = dotIdx === -1 ? '' : normalized.slice(dotIdx + 1).trim();
 
-  let val = '';
   let found = false;
-
+  let val;
   if (Object.prototype.hasOwnProperty.call(inputs, rootKey)) {
     val = inputs[rootKey];
     found = true;
   } else if (Object.prototype.hasOwnProperty.call(inputs, 'v' + rootKey)) {
     val = inputs['v' + rootKey];
     found = true;
-  } else if (context.state && (rootKey in context.state)) {
-    val = context.state[rootKey];
-    found = true;
-  } else if (context.local && typeof context.local.get === 'function') {
-    const lVal = context.local.get(rootKey);
-    if (Boolean(lVal || lVal === 0 || lVal === false)) {
-      val = lVal;
+  } else {
+    const localRes = _readScoped('local', rootKey);
+    if (localRes.found) {
+      val = localRes.val;
       found = true;
-    }
-  } else if (context.global && typeof context.global.get === 'function') {
-    const gVal = context.global.get(rootKey);
-    if (Boolean(gVal || gVal === 0 || gVal === false)) {
-      val = gVal;
-      found = true;
-    }
-  } else if (typeof context.getLocal === 'function') {
-    const lVal = context.getLocal(rootKey);
-    if (Boolean(lVal || lVal === 0 || lVal === false)) {
-      val = lVal;
-      found = true;
-    }
-  } else if (typeof context.getGlobal === 'function') {
-    const gVal = context.getGlobal(rootKey);
-    if (Boolean(gVal || gVal === 0 || gVal === false)) {
-      val = gVal;
-      found = true;
-    }
-  } else if (typeof context.hasVariable === 'function' && context.hasVariable(rootKey)) {
-    val = context.getVariable(rootKey);
-    found = true;
-  }
-
-  if (!found) {
-    return { found: false, val: '' };
-  }
-
-  for (let i = 1; i < parts.length; i++) {
-    if (val && typeof val === 'object') {
-      val = val[parts[i].trim()];
+    } else {
+      const globalRes = _readScoped('global', rootKey);
+      if (globalRes.found) {
+        val = globalRes.val;
+        found = true;
+      } else if (_ctx && typeof _ctx.hasVariable === 'function' && _ctx.hasVariable(rootKey)) {
+        val = _ctx.getVariable(rootKey);
+        found = true;
+      }
     }
   }
 
-  return { found: true, val };
-}
-
-const formatted = formatStr.replace(/\\{([^{}]+)\\}/g, (match, path) => {
-  const res = resolveToken(path.trim());
-  if (res.found) {
-    const val = res.val;
-    const hasVal = Boolean(val || val === 0 || val === false);
-    return (val && typeof val === 'object') ? JSON.stringify(val) : String(hasVal ? val : '');
-  }
-  return match;
+  if (!found) return match;
+  return _formatVal(subPath ? _resolvePath(val, subPath) : val);
 });
-
-outputs.result = formatted;
 return;`
         }
       } 

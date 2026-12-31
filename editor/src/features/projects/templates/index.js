@@ -45,7 +45,6 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'uiBarSetFill',
       'setShape',
       'setText',
-      'stringFormat',
       'actionEmitSignal',
       'eventOnSignal',
       'storageGet',
@@ -53,7 +52,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'uiNotification'
     ],
     tags: ['ui', 'button', 'switch', 'slider', 'storage', 'signal'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildUIButtonTemplate
   },
   {
@@ -68,13 +67,11 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'moveAndSlide',
       'actionCameraFollow',
       'setTransform',
-      'mathMultiply',
       'mathRound',
-      'stringFormat',
       'setText'
     ],
     tags: ['analog', 'joystick', 'mobile', 'touch', 'movement', 'camera'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildVirtualAnalogTemplate
   },
   {
@@ -94,11 +91,10 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'actionFadeScreen',
       'stateMachineGuard',
       'mouseEntityInteract',
-      'setText',
-      'stringFormat'
+      'setText'
     ],
     tags: ['menu', 'scene', 'pause', 'gameover', 'flow', 'ui'],
-    scriptCount: 2,
+    scriptCount: 3,
     build: buildMenuSceneFlowTemplate
   },
   {
@@ -121,7 +117,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'setText'
     ],
     tags: ['keyboard', 'wasd', 'camera', 'zoom', 'shake', 'movement'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildKeyboardCameraTemplate
   },
   {
@@ -139,12 +135,11 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'tweenMoveTo',
       'triggerZone',
       'setShape',
-      'stringFormat',
       'setText',
       'logicBranch'
     ],
     tags: ['pointer', 'mouse', 'drag', 'drop', 'snap', 'grid'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildPointerDragTemplate
   },
   {
@@ -168,7 +163,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'setText'
     ],
     tags: ['physics', 'raycast', 'sensor', 'collider', 'impulse', 'sandbox'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildPhysicsPlaygroundTemplate
   },
   {
@@ -192,7 +187,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'setText'
     ],
     tags: ['grid', 'puzzle', 'prefab', 'list', 'loop', 'spawner'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildPuzzleGridTemplate
   },
   {
@@ -219,7 +214,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'setText'
     ],
     tags: ['platformer', 'jump', 'gravity', 'oneway', 'coin', 'genre'],
-    scriptCount: 2,
+    scriptCount: 3,
     build: buildPlatformerTemplate
   },
   {
@@ -243,7 +238,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'mathClamp'
     ],
     tags: ['topdown', 'adventure', 'shoot', 'hp', 'prefab', 'genre'],
-    scriptCount: 2,
+    scriptCount: 3,
     build: buildTopDownTemplate
   },
   {
@@ -267,7 +262,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'uiNotification'
     ],
     tags: ['visual-novel', 'dialogue', 'typewriter', 'story', 'save', 'genre'],
-    scriptCount: 1,
+    scriptCount: 2,
     build: buildVisualNovelTemplate
   },
   {
@@ -295,7 +290,7 @@ export const PROJECT_TEMPLATES = Object.freeze([
       'setText'
     ],
     tags: ['arcade', 'shooter', 'spawner', 'bullet', 'highscore', 'genre'],
-    scriptCount: 3,
+    scriptCount: 4,
     build: buildArcadeShooterTemplate
   }
 ]);

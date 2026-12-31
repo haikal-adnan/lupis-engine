@@ -232,7 +232,7 @@ __exports.default = EventManager;
 };
 // === Module: Script/ScriptRunner.js ===
 __reg.m["Script/ScriptRunner.js"] = function(__require, __exports, __module) {
-const { applyModifiers } = __require("Script/ValueModifier.js");
+const { applyModifiers, interpolateScopedVariables } = __require("Script/ValueModifier.js");
 const { ScriptAssertionError } = __require("Script/ContextSystem.js");
 const __imp_0 = __require("Util/LupisPackageHelper.js"); const LupisPackageHelper = __imp_0.default !== undefined ? __imp_0.default : __imp_0;
 const { formatScriptPrefix } = __require("Util/ScriptContextUtils.js");
@@ -529,16 +529,42 @@ class ScriptRunner {
 
     _resolveModifierVariable = (varId) => this.getVariable(varId);
 
+    _resolveScopedVariable = (scope, varName) => {
+        if (!varName) return { found: false };
+        if (scope === 'local') {
+            return this.hasLocalVariable(varName)
+                ? { found: true, value: this.getLocalVariable(varName) }
+                : { found: false };
+        }
+        if (scope === 'global') {
+            return this.game?.variables?.hasGlobal?.(varName)
+                ? { found: true, value: this.game.variables.getGlobal(varName) }
+                : { found: false };
+        }
+        return { found: false };
+    };
+
+    _shouldInterpolatePort(port) {
+        const type = String(port?.dataType || '').toLowerCase();
+        return type === 'string' || type === 'text' || type === 'any' || type === '';
+    }
+
     _resolveExecInSignal(node) {
         const mode = node.data?.valueModes?.execInSignal || 'input';
+        let signal;
         if (mode === 'variable') {
             const boundVar = node.data?.variableBindings?.execInSignal;
             if (!boundVar) return '';
             const rawVar = this.getVariable(boundVar);
             const modifier = node.data?.variableModifiers?.execInSignal;
-            return applyModifiers(rawVar, modifier, this._resolveModifierVariable);
+            signal = applyModifiers(rawVar, modifier, this._resolveModifierVariable, this._resolveScopedVariable);
+        } else {
+            signal = node.data?.execInSignal ?? '';
         }
-        return node.data?.execInSignal ?? '';
+        if (typeof signal === 'string' && signal.includes('{')) {
+            return interpolateScopedVariables(signal, this._resolveScopedVariable);
+        }
+        return signal;
     }
 
     needsUpdate() {
@@ -760,7 +786,7 @@ class ScriptRunner {
                         val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                         const modifier = port.source.modifier || port.source.modifiers || edgeInfo.modifier;
                         if (modifier) {
-                            val = applyModifiers(val, modifier, this._resolveModifierVariable);
+                            val = applyModifiers(val, modifier, this._resolveModifierVariable, this._resolveScopedVariable);
                         }
                     }
                 } else if (port.source.kind === 'literal') {
@@ -769,7 +795,7 @@ class ScriptRunner {
                     const rawVar = port.source.scope === 'global'
                         ? this.game.variables.getGlobal(port.source.variableId)
                         : this.getLocalVariable(port.source.variableId);
-                    val = applyModifiers(rawVar, port.source.modifiers, this._resolveModifierVariable);
+                    val = applyModifiers(rawVar, port.source.modifiers, this._resolveModifierVariable, this._resolveScopedVariable);
                 }
             } else {
                 const edgeInfo = this.dataIndex.get(`${node.id}:${portId}`);
@@ -777,7 +803,7 @@ class ScriptRunner {
                     const sourceNode = this.nodeMap.get(edgeInfo.sourceNodeId);
                     val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                     if (edgeInfo.modifier) {
-                        val = applyModifiers(val, edgeInfo.modifier, this._resolveModifierVariable);
+                        val = applyModifiers(val, edgeInfo.modifier, this._resolveModifierVariable, this._resolveScopedVariable);
                     }
                 }
 
@@ -790,7 +816,7 @@ class ScriptRunner {
                         if (boundVar) {
                             const rawVar = this.getVariable(boundVar);
                             const modifier = node.data?.variableModifiers?.[portId];
-                            val = applyModifiers(rawVar, modifier, this._resolveModifierVariable);
+                            val = applyModifiers(rawVar, modifier, this._resolveModifierVariable, this._resolveScopedVariable);
                         }
                     }
                 }
@@ -803,6 +829,10 @@ class ScriptRunner {
                         val = port.defaultValue;
                     }
                 }
+            }
+
+            if (typeof val === 'string' && val.includes('{') && this._shouldInterpolatePort(port)) {
+                val = interpolateScopedVariables(val, this._resolveScopedVariable);
             }
 
             rawInputs[portId] = val;
@@ -1176,8 +1206,84 @@ __exports.default = ScriptSystem;
 };
 // === Module: Script/ValueModifier.js ===
 __reg.m["Script/ValueModifier.js"] = function(__require, __exports, __module) {
+const INLINE_VAR_TOKEN_RE = /\{([^{}]+)\}/g;
+const SCOPED_VAR_EXPR_RE = /^(local|global)(?:[:.]|\(([^)]+)\))(.*)$/i;
+const HAS_INLINE_VAR_RE = /\{\s*(local|global)(?:[:.]|\([^)]+\))/i;
+
+function hasInlineVariableToken(value) {
+  return typeof value === 'string' && HAS_INLINE_VAR_RE.test(value);
+}
+
+function resolveScopedPath(root, subPath) {
+  if (!subPath) return root;
+  const parts = subPath.replace(/\[(\d+)\]/g, '.$1').split('.').map(p => p.trim()).filter(Boolean);
+  let cur = root;
+  for (let i = 0; i < parts.length; i++) {
+    if (cur === null || cur === undefined) return undefined;
+    const key = parts[i];
+    if (cur instanceof Map) {
+      if (cur.has(key)) {
+        cur = cur.get(key);
+      } else {
+        const numKey = Number(key);
+        cur = cur.has(numKey) ? cur.get(numKey) : undefined;
+      }
+    } else if (typeof cur === 'object') {
+      cur = cur[key];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+function formatInlineValue(val) {
+  if (val === undefined || val === null) return '';
+  if (val instanceof Map) {
+    try { return JSON.stringify(Object.fromEntries(val)); } catch (_) { return String(val); }
+  }
+  if (val instanceof Set) {
+    try { return JSON.stringify(Array.from(val)); } catch (_) { return String(val); }
+  }
+  if (typeof val === 'object') {
+    try { return JSON.stringify(val); } catch (_) { return String(val); }
+  }
+  return String(val);
+}
+
+// Replaces {local(...)}, {local:...}, {local....}, {global(...)}, {global:...}, {global....} inline
+function interpolateScopedVariables(str, resolveScoped) {
+  if (typeof str !== 'string' || !str.includes('{') || typeof resolveScoped !== 'function') {
+    return str;
+  }
+
+  return str.replace(INLINE_VAR_TOKEN_RE, (match, rawExpr) => {
+    const trimmed = rawExpr.trim();
+    const scopeMatch = trimmed.match(SCOPED_VAR_EXPR_RE);
+    if (!scopeMatch) return match;
+
+    const scope = scopeMatch[1].toLowerCase();
+    const combined = (scopeMatch[2] ? scopeMatch[2] + (scopeMatch[3] || '') : (scopeMatch[3] || ''))
+      .replace(/^[:.]/, '')
+      .trim();
+    if (!combined) return match;
+
+    const normalized = combined.replace(/\[(\d+)\]/g, '.$1');
+    const dotIdx = normalized.indexOf('.');
+    const rootVar = (dotIdx === -1 ? normalized : normalized.slice(0, dotIdx)).trim();
+    const subPath = dotIdx === -1 ? '' : normalized.slice(dotIdx + 1).trim();
+    if (!rootVar) return match;
+
+    const resolved = resolveScoped(scope, rootVar);
+    if (!resolved || !resolved.found) return match;
+
+    const finalVal = subPath ? resolveScopedPath(resolved.value, subPath) : resolved.value;
+    return formatInlineValue(finalVal);
+  });
+}
+
 // Transforms an input value via arithmetic, string, logic, array, or template formatters
-function applyModifier(rawVal, modifier, resolveVariable = null) {
+function applyModifier(rawVal, modifier, resolveVariable = null, resolveScoped = null) {
   if (!modifier) return rawVal;
 
   let val = rawVal;
@@ -1258,25 +1364,32 @@ function applyModifier(rawVal, modifier, resolveVariable = null) {
       .replace(/\{value\.upper\}/g, strVal.toUpperCase())
       .replace(/\{value\.lower\}/g, strVal.toLowerCase())
       .replace(/\{value\}/g, strVal);
+    if (typeof resolveScoped === 'function' && val.includes('{')) {
+      val = interpolateScopedVariables(val, resolveScoped);
+    }
   }
 
   return val;
 }
 
 // Sequentially applies an array or single modifier to an input value
-function applyModifiers(rawVal, modifiers, resolveVariable = null) {
+function applyModifiers(rawVal, modifiers, resolveVariable = null, resolveScoped = null) {
   if (!modifiers) return rawVal;
   if (Array.isArray(modifiers)) {
-    return modifiers.reduce((acc, mod) => applyModifier(acc, mod, resolveVariable), rawVal);
+    return modifiers.reduce((acc, mod) => applyModifier(acc, mod, resolveVariable, resolveScoped), rawVal);
   }
-  return applyModifier(rawVal, modifiers, resolveVariable);
+  return applyModifier(rawVal, modifiers, resolveVariable, resolveScoped);
 }
 
 __exports.default = {
   applyModifier,
-  applyModifiers
+  applyModifiers,
+  hasInlineVariableToken,
+  interpolateScopedVariables
 };
 
+__exports.hasInlineVariableToken = hasInlineVariableToken;
+__exports.interpolateScopedVariables = interpolateScopedVariables;
 __exports.applyModifier = applyModifier;
 __exports.applyModifiers = applyModifiers;
 };

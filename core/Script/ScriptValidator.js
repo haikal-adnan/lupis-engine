@@ -1,3 +1,5 @@
+import { hasInlineVariableToken } from './ValueModifier.js';
+
 // Shared pure static validator for blueprint scripts (used by editor canvas and headless CLI)
 function normalizeVarType(raw) {
   const t = String(raw || '').toLowerCase();
@@ -146,7 +148,7 @@ export function validateScriptGraph(script, options = {}) {
         !connectedInputs.has(`${node.id}:targetEntity`)
       ) {
         const val = String(data.values?.targetEntity ?? '').trim();
-        if (val && val !== 'self' && !entityIds.has(val)) {
+        if (val && val !== 'self' && !hasInlineVariableToken(val) && !entityIds.has(val)) {
           addIssue(issues, byNodeId, {
             severity: 'warn',
             code: 'TARGET_ENTITY_NOT_FOUND',

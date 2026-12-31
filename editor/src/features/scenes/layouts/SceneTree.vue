@@ -5,6 +5,7 @@
       title="World" 
       test-id="hierarchy-section-world"
       :defaultOpen="true" 
+      :showMenu="!tilemapOnly"
       class="border-b border-border/50"
       data-section="world"
       role="region"
@@ -69,6 +70,7 @@
             :flat-has-children="row.hasChildren"
             :selected-ids="selectedIds"
             :selected-id-set="selectedIdSet"
+            :tilemap-only="tilemapOnly"
             @toggle="toggleNode"
             @select="$emit('select',$event)"
             @contextmenu="$emit('contextmenu',$event)"
@@ -90,6 +92,7 @@
       title="User Interface" 
       test-id="hierarchy-section-ui"
       :defaultOpen="true"
+      :showMenu="!tilemapOnly"
       data-section="ui"
       role="region"
       aria-label="User Interface"
@@ -166,6 +169,7 @@
             :flat-has-children="row.hasChildren"
             :selected-ids="selectedIds"
             :selected-id-set="selectedIdSet"
+            :tilemap-only="tilemapOnly"
             @toggle="toggleNode"
             @select="$emit('select',$event)"
             @contextmenu="$emit('contextmenu',$event)"
@@ -207,7 +211,8 @@ const VIRTUAL_THRESHOLD = 60;
 
 const props = defineProps({
   data: { type: Object, default: () => ({ worldTree: [], uiTree: [] }) },
-  selectedIds: { type: Array, default: () => [] }
+  selectedIds: { type: Array, default: () => [] },
+  tilemapOnly: { type: Boolean, default: false }
 });
 
 const emit = defineEmits(['select', 'contextmenu', 'drop']);

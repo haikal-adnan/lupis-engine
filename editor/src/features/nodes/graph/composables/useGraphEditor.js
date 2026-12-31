@@ -1561,7 +1561,12 @@ export function useGraphEditor() {
     cameraDirty = false
     const list = nodes.value || []
     if (!list.length) {
-      store.updateCamera({ x: 0, y: 0, scale: 1 })
+      const emptyRect = getCachedRect()
+      store.updateCamera({
+        x: emptyRect && emptyRect.width > 0 ? Math.round(emptyRect.width * 0.5) : 0,
+        y: emptyRect && emptyRect.height > 0 ? Math.round(emptyRect.height * 0.5) : 0,
+        scale: 1
+      })
       return
     }
     const rect = getCachedRect() || { width: 800, height: 600 }

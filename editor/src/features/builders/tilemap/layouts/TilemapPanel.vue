@@ -4,7 +4,6 @@
       <div class="p-2 space-y-1">
         <TilemapToolbar />
         <TilemapPreview />
-        <TilemapPalette />
       </div>
     </ScrollArea>
   </div>
@@ -15,7 +14,7 @@ import {
   ScrollArea
 } from '@components/components.js';
 
-import { TilemapToolbar, TilemapPreview, TilemapPalette, useTilemapLogic } from '@builders/builders.js'
+import { TilemapToolbar, TilemapPreview, useTilemapLogic } from '@builders/builders.js'
 
 useTilemapLogic({ bindGlobalListeners: true });
 

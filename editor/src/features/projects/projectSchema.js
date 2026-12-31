@@ -18,6 +18,7 @@ export const projectSchema = (data = {}) => {
     thumbnailUrl: data.thumbnailUrl || null,
     appIcon: data.appIcon || null,
     snapshotUrl: data.snapshotUrl || null,
+    pendingInitialSnapshot: Boolean(data.pendingInitialSnapshot),
     
     settings: {
       initialSceneId: data.settings?.initialSceneId || firstSceneId,

@@ -248,6 +248,17 @@ const initializeCanvas = async () => {
             workspaceStore.engine.bus.on("entity:modified", handleEntityModified);
             engineBridge.updateTheme(isDark.value);
             syncMobileEditorToEngine();
+
+            if (projectStore.project?.pendingInitialSnapshot && !projectStore.project?.thumbnailUrl) {
+                const captureOnce = () => {
+                    projectStore.captureInitialTemplateSnapshot(gameCanvas.value);
+                };
+                if (typeof requestAnimationFrame === 'function') {
+                    requestAnimationFrame(() => requestAnimationFrame(captureOnce));
+                } else {
+                    captureOnce();
+                }
+            }
         }
 
     } catch (err) {
@@ -389,7 +400,7 @@ const syncMobileEditorToEngine = () => {
     const g = workspaceStore.engine?.game;
     if (!g) return;
     if (g.cameraController) {
-        g.cameraController.panToolActive = activeMobileTool.value === 'pan';
+        g.cameraController.panToolActive = showFloatingToolbar.value && activeMobileTool.value === 'pan';
     }
     if (g.transform) {
         const nextMode = !showFloatingToolbar.value

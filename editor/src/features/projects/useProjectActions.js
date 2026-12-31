@@ -155,6 +155,10 @@ export function useProjectActions() {
       description
     });
 
+    if (templateId && templateId !== 'empty') {
+      payload.project.pendingInitialSnapshot = true;
+    }
+
     const scenes = payload.scenes || [];
     const prefabs = payload.prefabs || [];
     const scripts = payload.scripts || [];

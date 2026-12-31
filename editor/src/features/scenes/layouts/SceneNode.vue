@@ -36,11 +36,13 @@
       :data-locked="locked ? 'true' : 'false'"
       :data-visible="visible ? 'true' : 'false'"
       :aria-selected="isSelected ? 'true' : 'false'"
-      :aria-disabled="isInactive ? 'true' : 'false'"
+      :aria-disabled="isInactive || isDisabledInMode ? 'true' : 'false'"
       :class="[
         isSelected
           ? 'bg-blue-600/15 text-foreground dark:bg-blue-600/20 dark:text-white'
-          : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+          : (isDisabledInMode
+            ? 'text-muted-foreground opacity-40 cursor-not-allowed'
+            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'),
         isDragOver && dragPosition === 'inside'
           ? 'ring-2 ring-blue-500 ring-inset z-10'
           : ''
@@ -48,7 +50,7 @@
       :style="{ paddingLeft: `${indentation}px` }"
       @click.stop="handleSelect($event)"
       @contextmenu.prevent="handleContextMenu"
-      draggable="true"
+      :draggable="!isDisabledInMode"
       @dragstart="onDragStart"
       @dragenter.prevent.stop="onDragOver"
       @dragover.prevent.stop="onDragOver"
@@ -104,6 +106,7 @@
       </span>
 
       <div 
+        v-if="!isDisabledInMode"
         class="sticky right-1 ml-auto shrink-0 flex items-center gap-0.5 z-20 px-1 py-0.5 rounded"
         :class="[
           (locked || !visible || isSelected)
@@ -176,6 +179,7 @@
           :depth="depth + 1"
           :selected-ids="selectedIds"
           :selected-id-set="selectedIdSet"
+          :tilemap-only="tilemapOnly"
           @select="$emit('select',$event)"
           @contextmenu="(p) => $emit('contextmenu', p)"
           @node-drop="(p) => $emit('node-drop', p)"
@@ -202,7 +206,8 @@ const props = defineProps({
   selectedIdSet: { type: Object, default: null },
   flat: { type: Boolean, default: false },
   flatIsOpen: { type: Boolean, default: true },
-  flatHasChildren: { type: Boolean, default: false }
+  flatHasChildren: { type: Boolean, default: false },
+  tilemapOnly: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['select', 'contextmenu', 'node-drop', 'toggle'])
@@ -217,6 +222,8 @@ const isOpenState = computed(() => (props.flat ? props.flatIsOpen : isOpen.value
 const isLayer = computed(() => props.node.type === 'layer')
 
 const isPrefab = computed(() => !!props.node.prefabId)
+const isSelectableInMode = computed(() => isLayer.value || (!isPrefab.value && Boolean(props.node.hasTilemap)))
+const isDisabledInMode = computed(() => props.tilemapOnly && !isSelectableInMode.value)
 
 const sortedChildren = computed(() => {
   if (props.flat || !props.node.children) return []
@@ -292,13 +299,17 @@ const toggle = () => {
 }
 
 const handleSelect = (event) => {
+  if (isDisabledInMode.value) return
   emit('select', { 
     id: props.node.id, 
     event: event 
   })
 }
 
-const handleContextMenu = (e) => emit('contextmenu', { event: e, node: props.node })
+const handleContextMenu = (e) => {
+  if (isDisabledInMode.value) return
+  emit('contextmenu', { event: e, node: props.node })
+}
 
 const openMobileActionMenu = (e) => {
   const rect = e.currentTarget.getBoundingClientRect()

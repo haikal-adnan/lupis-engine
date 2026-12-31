@@ -13,7 +13,8 @@ import {
 export function buildVisualNovelTemplate({ projectId, projectName, description = '' }) {
   const ts = Date.now();
   const sceneId = 'scene_main_' + ts;
-  const scriptId = 'script_vnStory_' + ts;
+  const dialogueScriptId = 'script_vnDialogue_' + ts;
+  const interactionScriptId = 'script_vnInteraction_' + ts;
 
   const storyLinesDefault = [
     'Welcome to the Visual Novel starter template.',
@@ -30,7 +31,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
     position: { x: 48, y: 48 },
     rootData: {
       execInMode: 'onSceneStart',
-      scope: 'Local',
+      scope: 'Global',
       variableId: 'lineIndex',
       items: [{ variableId: 'lineIndex', value: 0, dataType: 'number' }]
     }
@@ -39,62 +40,58 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
     position: { x: 336, y: 48 },
     values: { mode: 'fade_in', duration: 0.35, color: GREYBOX_COLORS.background }
   });
-  const getLinesInit = createNodeFromBlueprint('variableGet', {
-    position: { x: 336, y: 144 },
+  const pickLineInit = createNodeFromBlueprint('listGet', {
+    position: { x: 624, y: 144 },
     rootData: {
-      scope: 'Local',
-      variableId: 'storyLines',
-      items: [{ variableId: 'storyLines', value: storyLinesDefault, dataType: 'list' }]
-    }
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'storyLines' }
+    },
+    values: { index: 0 }
   });
-  const pickLineInit = createNodeFromBlueprint('listGet', { position: { x: 624, y: 144 }, values: { index: 0 } });
   const typewriterInit = createNodeFromBlueprint('logicTypewriter', {
     position: { x: 912, y: 48 },
     values: { targetEntity: 'dialogText', text: '', speed: 45 }
   });
 
   const onTap = createNodeFromBlueprint('eventPointerTap', { position: { x: 48, y: 312 } });
-  const getIndexAdv = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 408 },
+  const wrapIndex = createNodeFromBlueprint('mathMod', {
+    position: { x: 336, y: 408 },
     rootData: {
-      scope: 'Local',
-      variableId: 'lineIndex',
-      items: [{ variableId: 'lineIndex', value: 0, dataType: 'number' }]
-    }
+      valueModes: { a: 'variable' },
+      variableBindings: { a: 'lineIndex' },
+      variableModifiers: { a: { type: 'add', value: 1 } }
+    },
+    values: { a: 0, b: 3 }
   });
-  const incIndex = createNodeFromBlueprint('mathAdd', { position: { x: 336, y: 408 }, values: { v0: 0, v1: 1 } });
-  const wrapIndex = createNodeFromBlueprint('mathMod', { position: { x: 624, y: 408 }, values: { a: 0, b: 3 } });
   const setIndexAdv = createNodeFromBlueprint('variableSet', {
     position: { x: 336, y: 312 },
     rootData: {
-      scope: 'Local',
+      scope: 'Global',
       variableId: 'lineIndex',
       items: [{ variableId: 'lineIndex', value: 0, dataType: 'number' }]
     }
   });
-  const getSpeakers = createNodeFromBlueprint('variableGet', {
+  const pickSpeaker = createNodeFromBlueprint('listGet', {
     position: { x: 624, y: 504 },
     rootData: {
-      scope: 'Local',
-      variableId: 'speakers',
-      items: [{ variableId: 'speakers', value: speakersDefault, dataType: 'list' }]
-    }
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'speakers' }
+    },
+    values: { index: 0 }
   });
-  const pickSpeaker = createNodeFromBlueprint('listGet', { position: { x: 912, y: 504 }, values: { index: 0 } });
   const setSpeakerText = createNodeFromBlueprint('setText', {
     position: { x: 912, y: 312 },
     addInputs: ['value'],
     values: { targetEntity: 'speakerText' }
   });
-  const getLinesAdv = createNodeFromBlueprint('variableGet', {
+  const pickLineAdv = createNodeFromBlueprint('listGet', {
     position: { x: 912, y: 408 },
     rootData: {
-      scope: 'Local',
-      variableId: 'storyLines',
-      items: [{ variableId: 'storyLines', value: storyLinesDefault, dataType: 'list' }]
-    }
+      valueModes: { list: 'variable' },
+      variableBindings: { list: 'storyLines' }
+    },
+    values: { index: 0 }
   });
-  const pickLineAdv = createNodeFromBlueprint('listGet', { position: { x: 1200, y: 408 }, values: { index: 0 } });
   const typewriterAdv = createNodeFromBlueprint('logicTypewriter', {
     position: { x: 1200, y: 312 },
     values: { targetEntity: 'dialogText', text: '', speed: 45 }
@@ -143,16 +140,12 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'btnSave', useRaycast: true, useColliderBounds: false }
   });
-  const getSaveIdx = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 1032 },
-    rootData: {
-      scope: 'Local',
-      variableId: 'lineIndex',
-      items: [{ variableId: 'lineIndex', value: 0, dataType: 'number' }]
-    }
-  });
   const saveStorage = createNodeFromBlueprint('storageSet', {
     position: { x: 336, y: 936 },
+    rootData: {
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'lineIndex' }
+    },
     values: { key: 'vn_line_index', value: 0 }
   });
   const notifySaved = createNodeFromBlueprint('uiNotification', {
@@ -160,45 +153,61 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
     values: { source: 'Visual Novel', message: 'Progress saved' }
   });
 
-  const script = createScriptTemplate({
-    id: scriptId,
+  const dialogueScript = createScriptTemplate({
+    id: dialogueScriptId,
     projectId,
-    scriptId: 'vnStoryScript',
+    scriptId: 'vnDialogueScript',
     type: 'component',
     localVariables: [
-      { id: 'lineIndex', name: 'lineIndex', type: 'number', isExposed: false, defaultValue: 0 },
-      { id: 'storyLines', name: 'storyLines', type: 'list', isExposed: false, defaultValue: storyLinesDefault },
-      { id: 'speakers', name: 'speakers', type: 'list', isExposed: false, defaultValue: speakersDefault }
+      { id: 'storyLines', name: 'storyLines', type: 'list', isExposed: true, defaultValue: storyLinesDefault },
+      { id: 'speakers', name: 'speakers', type: 'list', isExposed: true, defaultValue: speakersDefault }
     ],
     nodes: [
-      loadLine, setLineInit, fadeIn, getLinesInit, pickLineInit, typewriterInit,
-      onTap, getIndexAdv, incIndex, wrapIndex, setIndexAdv, getSpeakers, pickSpeaker,
-      setSpeakerText, getLinesAdv, pickLineAdv, typewriterAdv,
-      choiceA, focusLeft, dimRight, setTextA,
-      choiceB, focusRight, dimLeft, setTextB,
-      saveBtn, getSaveIdx, saveStorage, notifySaved
+      loadLine, setLineInit, fadeIn, pickLineInit, typewriterInit,
+      onTap, wrapIndex, setIndexAdv, pickSpeaker,
+      setSpeakerText, pickLineAdv, typewriterAdv
     ],
     edges: [
       createEdge(loadLine.id, 'value', setLineInit.id, 'value'),
       createEdge(setLineInit.id, 'execOut', fadeIn.id, 'execIn'),
-      createEdge(getLinesInit.id, 'value', pickLineInit.id, 'list'),
       createEdge(setLineInit.id, 'valueOut', pickLineInit.id, 'index'),
       createEdge(fadeIn.id, 'execOut', typewriterInit.id, 'execIn'),
       createEdge(pickLineInit.id, 'item', typewriterInit.id, 'text'),
 
-      createEdge(getIndexAdv.id, 'value', incIndex.id, 'v0'),
-      createEdge(incIndex.id, 'result', wrapIndex.id, 'a'),
       createEdge(wrapIndex.id, 'result', setIndexAdv.id, 'value'),
       createEdge(onTap.id, 'onClick', setIndexAdv.id, 'execIn'),
-      createEdge(getSpeakers.id, 'value', pickSpeaker.id, 'list'),
       createEdge(setIndexAdv.id, 'valueOut', pickSpeaker.id, 'index'),
       createEdge(setIndexAdv.id, 'execOut', setSpeakerText.id, 'execIn'),
       createEdge(pickSpeaker.id, 'item', setSpeakerText.id, 'value'),
-      createEdge(getLinesAdv.id, 'value', pickLineAdv.id, 'list'),
       createEdge(setIndexAdv.id, 'valueOut', pickLineAdv.id, 'index'),
       createEdge(setSpeakerText.id, 'execOut', typewriterAdv.id, 'execIn'),
-      createEdge(pickLineAdv.id, 'item', typewriterAdv.id, 'text'),
+      createEdge(pickLineAdv.id, 'item', typewriterAdv.id, 'text')
+    ],
+    groups: [
+      createVisualGroup({ title: 'Init & Load Progress', nodeIds: [loadLine.id, setLineInit.id, fadeIn.id, pickLineInit.id, typewriterInit.id], collapsed: true }),
+      createVisualGroup({
+        title: 'Click to Advance Dialog',
+        nodeIds: [
+          onTap.id, wrapIndex.id, setIndexAdv.id,
+          pickSpeaker.id, setSpeakerText.id, pickLineAdv.id, typewriterAdv.id
+        ],
+        collapsed: true
+      })
+    ]
+  });
 
+  const interactionScript = createScriptTemplate({
+    id: interactionScriptId,
+    projectId,
+    scriptId: 'vnInteractionScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [
+      choiceA, focusLeft, dimRight, setTextA,
+      choiceB, focusRight, dimLeft, setTextB,
+      saveBtn, saveStorage, notifySaved
+    ],
+    edges: [
       createEdge(choiceA.id, 'onDown', focusLeft.id, 'execIn'),
       createEdge(focusLeft.id, 'execOut', dimRight.id, 'execIn'),
       createEdge(dimRight.id, 'execOut', setTextA.id, 'execIn'),
@@ -207,21 +216,11 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       createEdge(dimLeft.id, 'execOut', setTextB.id, 'execIn'),
 
       createEdge(saveBtn.id, 'onDown', saveStorage.id, 'execIn'),
-      createEdge(getSaveIdx.id, 'value', saveStorage.id, 'value'),
       createEdge(saveStorage.id, 'execOut', notifySaved.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Init & Load Progress', nodeIds: [loadLine.id, setLineInit.id, fadeIn.id, getLinesInit.id, pickLineInit.id, typewriterInit.id], collapsed: false }),
-      createVisualGroup({
-        title: 'Click to Advance Dialog',
-        nodeIds: [
-          onTap.id, getIndexAdv.id, incIndex.id, wrapIndex.id, setIndexAdv.id,
-          getSpeakers.id, pickSpeaker.id, setSpeakerText.id, getLinesAdv.id, pickLineAdv.id, typewriterAdv.id
-        ],
-        collapsed: false
-      }),
-      createVisualGroup({ title: 'Branching Choices', nodeIds: [choiceA.id, focusLeft.id, dimRight.id, setTextA.id, choiceB.id, focusRight.id, dimLeft.id, setTextB.id], collapsed: false }),
-      createVisualGroup({ title: 'Save Progress', nodeIds: [saveBtn.id, getSaveIdx.id, saveStorage.id, notifySaved.id], collapsed: false })
+      createVisualGroup({ title: 'Branching Choices', nodeIds: [choiceA.id, focusLeft.id, dimRight.id, setTextA.id, choiceB.id, focusRight.id, dimLeft.id, setTextB.id], collapsed: true }),
+      createVisualGroup({ title: 'Save Progress', nodeIds: [saveBtn.id, saveStorage.id, notifySaved.id], collapsed: true })
     ]
   });
 
@@ -230,6 +229,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entBgPanel',
       scriptId: 'bgPanel',
       type: 'ui',
+      layerId: 'layer_ui_bg',
       x: 0,
       y: 0,
       width: 1920,
@@ -238,9 +238,23 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       color: GREYBOX_COLORS.background
     }),
     createShapeEntity({
+      id: 'entCharactersGroup',
+      scriptId: 'charactersGroup',
+      type: 'ui',
+      layerId: 'layer_ui_characters',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    createShapeEntity({
       id: 'entCharLeft',
       scriptId: 'charLeft',
       type: 'ui',
+      layerId: 'layer_ui_characters',
+      parentId: 'entCharactersGroup',
       x: -440,
       y: 20,
       width: 180,
@@ -252,6 +266,8 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entCharRight',
       scriptId: 'charRight',
       type: 'ui',
+      layerId: 'layer_ui_characters',
+      parentId: 'entCharactersGroup',
       x: 440,
       y: 20,
       width: 180,
@@ -264,6 +280,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entDialogBox',
       scriptId: 'dialogBox',
       type: 'ui',
+      layerId: 'layer_ui_dialog',
       x: 0,
       y: 320,
       width: 1520,
@@ -277,6 +294,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entSpeakerText',
       scriptId: 'speakerText',
       type: 'ui',
+      layerId: 'layer_ui_dialog',
       parentId: 'entDialogBox',
       x: -620,
       y: -80,
@@ -292,6 +310,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entDialogText',
       scriptId: 'dialogText',
       type: 'ui',
+      layerId: 'layer_ui_dialog',
       parentId: 'entDialogBox',
       x: 0,
       y: 0,
@@ -305,9 +324,23 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       align: 'left'
     }),
     createShapeEntity({
+      id: 'entChoicesGroup',
+      scriptId: 'choicesGroup',
+      type: 'ui',
+      layerId: 'layer_ui_controls',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    createShapeEntity({
       id: 'entChoiceABtn',
       scriptId: 'choiceABtn',
       type: 'ui',
+      layerId: 'layer_ui_controls',
+      parentId: 'entChoicesGroup',
       x: 0,
       y: -100,
       width: 360,
@@ -321,6 +354,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entChoiceALabel',
       scriptId: 'choiceALabel',
       type: 'ui',
+      layerId: 'layer_ui_controls',
       parentId: 'entChoiceABtn',
       x: 0,
       y: 0,
@@ -337,6 +371,8 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entChoiceBBtn',
       scriptId: 'choiceBBtn',
       type: 'ui',
+      layerId: 'layer_ui_controls',
+      parentId: 'entChoicesGroup',
       x: 0,
       y: -28,
       width: 360,
@@ -350,6 +386,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entChoiceBLabel',
       scriptId: 'choiceBLabel',
       type: 'ui',
+      layerId: 'layer_ui_controls',
       parentId: 'entChoiceBBtn',
       x: 0,
       y: 0,
@@ -366,6 +403,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entBtnSave',
       scriptId: 'btnSave',
       type: 'ui',
+      layerId: 'layer_ui_controls',
       x: 780,
       y: -476,
       width: 140,
@@ -377,6 +415,7 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entBtnSaveLabel',
       scriptId: 'btnSaveLabel',
       type: 'ui',
+      layerId: 'layer_ui_controls',
       parentId: 'entBtnSave',
       x: 0,
       y: 0,
@@ -393,12 +432,20 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: 'entVnController',
       scriptId: 'vnController',
       type: 'world',
+      layerId: 'layer_world_controller',
       x: 0,
       y: 0,
       width: 16,
       height: 16,
       visible: false,
-      components: { ScriptController: { data: [{ assetId: scriptId, active: true }] } }
+      components: {
+        ScriptController: {
+          data: [
+            { assetId: dialogueScriptId, active: true },
+            { assetId: interactionScriptId, active: true }
+          ]
+        }
+      }
     })
   ];
 
@@ -407,8 +454,15 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_controller', scriptId: 'controllerLayer', zIndex: 0, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_bg', scriptId: 'uiBgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_ui_characters', scriptId: 'characterLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_ui_dialog', scriptId: 'dialogLayer', zIndex: 5, visible: true, locked: false },
+        { id: 'layer_ui_controls', scriptId: 'controlsLayer', zIndex: 10, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -419,10 +473,13 @@ export function buildVisualNovelTemplate({ projectId, projectName, description =
     projectName,
     description,
     settings: { initialSceneId: sceneId },
+    globalVariables: [
+      { id: 'lineIndex', name: 'lineIndex', type: 'number', defaultValue: 0 }
+    ],
     tags: ['Untagged', 'UI'],
     scenes: [mainScene],
     prefabs: [],
-    scripts: [script],
+    scripts: [dialogueScript, interactionScript],
     folders: []
   });
 }

@@ -1,4 +1,4 @@
-import { applyModifiers } from './ValueModifier.js';
+import { applyModifiers, interpolateScopedVariables } from './ValueModifier.js';
 import { ScriptAssertionError } from './ContextSystem.js';
 import LupisPackageHelper from '../Util/LupisPackageHelper.js';
 import { formatScriptPrefix } from '../Util/ScriptContextUtils.js';
@@ -295,16 +295,42 @@ export default class ScriptRunner {
 
     _resolveModifierVariable = (varId) => this.getVariable(varId);
 
+    _resolveScopedVariable = (scope, varName) => {
+        if (!varName) return { found: false };
+        if (scope === 'local') {
+            return this.hasLocalVariable(varName)
+                ? { found: true, value: this.getLocalVariable(varName) }
+                : { found: false };
+        }
+        if (scope === 'global') {
+            return this.game?.variables?.hasGlobal?.(varName)
+                ? { found: true, value: this.game.variables.getGlobal(varName) }
+                : { found: false };
+        }
+        return { found: false };
+    };
+
+    _shouldInterpolatePort(port) {
+        const type = String(port?.dataType || '').toLowerCase();
+        return type === 'string' || type === 'text' || type === 'any' || type === '';
+    }
+
     _resolveExecInSignal(node) {
         const mode = node.data?.valueModes?.execInSignal || 'input';
+        let signal;
         if (mode === 'variable') {
             const boundVar = node.data?.variableBindings?.execInSignal;
             if (!boundVar) return '';
             const rawVar = this.getVariable(boundVar);
             const modifier = node.data?.variableModifiers?.execInSignal;
-            return applyModifiers(rawVar, modifier, this._resolveModifierVariable);
+            signal = applyModifiers(rawVar, modifier, this._resolveModifierVariable, this._resolveScopedVariable);
+        } else {
+            signal = node.data?.execInSignal ?? '';
         }
-        return node.data?.execInSignal ?? '';
+        if (typeof signal === 'string' && signal.includes('{')) {
+            return interpolateScopedVariables(signal, this._resolveScopedVariable);
+        }
+        return signal;
     }
 
     needsUpdate() {
@@ -526,7 +552,7 @@ export default class ScriptRunner {
                         val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                         const modifier = port.source.modifier || port.source.modifiers || edgeInfo.modifier;
                         if (modifier) {
-                            val = applyModifiers(val, modifier, this._resolveModifierVariable);
+                            val = applyModifiers(val, modifier, this._resolveModifierVariable, this._resolveScopedVariable);
                         }
                     }
                 } else if (port.source.kind === 'literal') {
@@ -535,7 +561,7 @@ export default class ScriptRunner {
                     const rawVar = port.source.scope === 'global'
                         ? this.game.variables.getGlobal(port.source.variableId)
                         : this.getLocalVariable(port.source.variableId);
-                    val = applyModifiers(rawVar, port.source.modifiers, this._resolveModifierVariable);
+                    val = applyModifiers(rawVar, port.source.modifiers, this._resolveModifierVariable, this._resolveScopedVariable);
                 }
             } else {
                 const edgeInfo = this.dataIndex.get(`${node.id}:${portId}`);
@@ -543,7 +569,7 @@ export default class ScriptRunner {
                     const sourceNode = this.nodeMap.get(edgeInfo.sourceNodeId);
                     val = this._getNodeOutputValue(sourceNode, edgeInfo.sourcePortId);
                     if (edgeInfo.modifier) {
-                        val = applyModifiers(val, edgeInfo.modifier, this._resolveModifierVariable);
+                        val = applyModifiers(val, edgeInfo.modifier, this._resolveModifierVariable, this._resolveScopedVariable);
                     }
                 }
 
@@ -556,7 +582,7 @@ export default class ScriptRunner {
                         if (boundVar) {
                             const rawVar = this.getVariable(boundVar);
                             const modifier = node.data?.variableModifiers?.[portId];
-                            val = applyModifiers(rawVar, modifier, this._resolveModifierVariable);
+                            val = applyModifiers(rawVar, modifier, this._resolveModifierVariable, this._resolveScopedVariable);
                         }
                     }
                 }
@@ -569,6 +595,10 @@ export default class ScriptRunner {
                         val = port.defaultValue;
                     }
                 }
+            }
+
+            if (typeof val === 'string' && val.includes('{') && this._shouldInterpolatePort(port)) {
+                val = interpolateScopedVariables(val, this._resolveScopedVariable);
             }
 
             rawInputs[portId] = val;

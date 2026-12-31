@@ -103,7 +103,7 @@ class RendererManager {
             const pWorld = this._updateWorldProjection(camera);
             
             const { activeTabId, tabs } = world._editors || {};
-            const activeTab = tabs?.find(t => t.id === activeTabId);
+            const activeTab = tabs?.find(t => String(t.id) === String(activeTabId));
             
             const isEditor = Config.ENGINE_MODE === "editor";
             const isUIMode = isEditor && activeTab?.type === 'ui';
@@ -227,7 +227,13 @@ class RendererManager {
             game.transform.active = true;
             game.selection.filter = (entity, layer) => !isUILayer(layer) && isLayerInteractable(layer);
         } else {
-            game.selection.filter = null;
+            if (game.selection) {
+                game.selection.active = false;
+                game.selection.filter = null;
+            }
+            if (game.transform) {
+                game.transform.active = false;
+            }
         }
     }
 
@@ -2738,7 +2744,8 @@ class RenderUtils {
         const targetId = String(id);
         if (world._frameCacheActive) {
             if (world._usePermanentEntityMap && world.entityMap) {
-                return world.entityMap.get(targetId) || null;
+                const mapped = world.entityMap.get(targetId);
+                if (mapped) return mapped;
             }
             if (world._frameEntityMap) {
                 return world._frameEntityMap.get(targetId) || null;
@@ -3444,11 +3451,11 @@ class TilemapRenderer {
             grid: HexToVec4("#ffffff14"),
             border: HexToVec4("#00ffff"),
             validGhost: HexToVec4("#00ff00"),
-            invalidGhost: HexToVec4("#ff0000"),
-            invalidGhostFill: HexToVec4("#ff000040"),
+            invalidGhost: HexToVec4("#ff2d2d"),
+            invalidGhostFill: HexToVec4("#ff2d2d52"),
             picker: HexToVec4("#ffff00"),
             selectionBlue: HexToVec4("#008cff"),
-            selectionBlueFill: HexToVec4("#008cff33")
+            selectionBlueFill: HexToVec4("#008cff4d")
         };
 
         // Reusable structures for zero-allocation quad rendering
@@ -3461,6 +3468,11 @@ class TilemapRenderer {
         this._reusableSource = { x: 0, y: 0, w: 0, h: 0 };
         this._reusableOptions = { opacity: 1, filterMode: 'pixelated' };
         this._reusableRange = { minX: 0, maxX: 0, minY: 0, maxY: 0, isCulled: false };
+    }
+
+    _getDPR() {
+        const dpr = Number(this.game?.renderer?._getEffectiveDPR?.());
+        return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
     }
 
     _calculateRenderData(entity, tm, world) {
@@ -3695,7 +3707,7 @@ class TilemapRenderer {
         if (tilesetCols <= 0) return;
 
         const baseOpacity = (tm.opacity ?? 1) * (entity.opacity ?? 1) * externalOpacity;
-        const dragState = editors?.dragState;
+        const dragState = rData.isEditing ? editors?.dragState : null;
         const filterMode = tm.filterMode || "pixelated";
 
         const scaledTileW = rData.tileW * rData.scaleX;
@@ -3871,7 +3883,8 @@ class TilemapRenderer {
         }
 
         const activeTab = editors.tabs?.find(t => String(t.id) === String(editors.activeTabId));
-        if (activeTab?.type === 'tilemap') {
+        const isTilemapTab = activeTab ? activeTab.type === 'tilemap' : rData.isEditing;
+        if (isTilemapTab) {
             const camScale = Math.max(0.001, cam.scale || 1);
             const bounds = TilemapMath.getBounds(tm);
             const boundsLocalX = bounds.minX * scaledTileW;
@@ -3893,14 +3906,7 @@ class TilemapRenderer {
             );
         }
 
-        if (editors.marqueeSelection) {
-            const ms = editors.marqueeSelection;
-            const isEraser = editors.activeTool === 'eraser';
-            const borderCol = isEraser ? this.colors.invalidGhost : this.colors.selectionBlue;
-            const fillCol = isEraser ? this.colors.invalidGhostFill : this.colors.selectionBlueFill;
-
-            this._renderMarquee(rData, ms, borderCol, fillCol, proj);
-        }
+        this.shape?.flush();
 
         const activeTool = editors.activeTool;
         const selection = editors.tileSelection;
@@ -3911,55 +3917,93 @@ class TilemapRenderer {
         const gridY = gridPos ? gridPos.y : -1;
         const isHoverValid = gridPos !== null;
 
-        if (editors.dragState && isHoverValid && asset) {
+        if (editors.dragState && isHoverValid) {
             const ds = editors.dragState;
-            const tilesetCols = Math.floor(asset.width / rData.tileW);
             const drawGridX = gridX - (ds.offX || 0);
             const drawGridY = gridY - (ds.offY || 0);
 
-            const filterMode = tm.filterMode || "pixelated";
-            const src = this._reusableSource;
-            src.w = rData.tileW;
-            src.h = rData.tileH;
-            const opt = this._reusableOptions;
-            opt.opacity = 0.8;
-            opt.filterMode = filterMode;
+            if (asset) {
+                const tilesetCols = Math.floor(asset.width / rData.tileW);
+                const filterMode = tm.filterMode || "pixelated";
+                const src = this._reusableSource;
+                src.w = rData.tileW;
+                src.h = rData.tileH;
+                const opt = this._reusableOptions;
+                opt.opacity = 0.8;
+                opt.filterMode = filterMode;
 
-            for (let dy = 0; dy < ds.h; dy++) {
-                for (let dx = 0; dx < ds.w; dx++) {
-                    const tileId = ds.data[dy * ds.w + dx];
-                    if (!tileId || tileId <= 0) continue;
-                    const tx = drawGridX + dx;
-                    const ty = drawGridY + dy;
+                for (let dy = 0; dy < ds.h; dy++) {
+                    for (let dx = 0; dx < ds.w; dx++) {
+                        const tileId = ds.data[dy * ds.w + dx];
+                        if (!tileId || tileId <= 0) continue;
+                        const tx = drawGridX + dx;
+                        const ty = drawGridY + dy;
 
-                    const actualIndex = tileId - 1;
-                    src.x = (actualIndex % tilesetCols) * rData.tileW;
-                    src.y = Math.floor(actualIndex / tilesetCols) * rData.tileH;
+                        const actualIndex = tileId - 1;
+                        src.x = (actualIndex % tilesetCols) * rData.tileW;
+                        src.y = Math.floor(actualIndex / tilesetCols) * rData.tileH;
 
-                    const vertices = this._setTileQuadVertices(rData, scaledTileW, scaledTileH, cosR, sinR, tx, ty);
+                        const vertices = this._setTileQuadVertices(rData, scaledTileW, scaledTileH, cosR, sinR, tx, ty);
 
-                    this.image.drawQuad(
-                        asset,
-                        src,
-                        vertices,
-                        opt,
-                        proj
-                    );
+                        this.image.drawQuad(
+                            asset,
+                            src,
+                            vertices,
+                            opt,
+                            proj
+                        );
+                    }
                 }
+                this.image?.flush();
             }
-            this.image?.flush();
-            this._renderHighlightRect(rData, drawGridX, drawGridY, ds.w, ds.h, this.colors.selectionBlue, proj, 2);
+            this._renderMarquee(
+                rData,
+                { x: drawGridX, y: drawGridY, w: ds.w, h: ds.h },
+                this.colors.selectionBlue,
+                this.colors.selectionBlueFill,
+                proj
+            );
         } else if (isHoverValid && !editors.marqueeSelection) {
-            if ((activeTool === 'brush' || activeTool === 'bucket') && selection && asset) {
+            const isCtrlDown = Boolean(
+                this.game?.input?.keyboard?.isDown?.('Control') ||
+                this.game?.input?.keyboard?.isDown?.('Meta') ||
+                this.game?.input?.keyboard?.ctrl
+            );
+            const isMarqueeMode = Boolean(isCtrlDown || editors.tilemapContext?.marqueeMode);
+            if (activeTool === 'eraser') {
+                this._renderMarquee(
+                    rData,
+                    { x: gridX, y: gridY, w: 1, h: 1 },
+                    this.colors.invalidGhost,
+                    this.colors.invalidGhostFill,
+                    proj
+                );
+            } else if (isMarqueeMode) {
+                this._renderMarquee(
+                    rData,
+                    { x: gridX, y: gridY, w: 1, h: 1 },
+                    this.colors.selectionBlue,
+                    this.colors.selectionBlueFill,
+                    proj
+                );
+            } else if ((activeTool === 'brush' || activeTool === 'bucket') && selection && asset) {
                 this._renderGhost(rData, tm, asset, selection, proj, gridX, gridY);
-            } else if (activeTool === 'eraser') {
-                this._renderHighlightRect(rData, gridX, gridY, 1, 1, this.colors.invalidGhost, proj);
             } else if (activeTool === 'eyedropper') {
                 this._renderHighlightRect(rData, gridX, gridY, 1, 1, this.colors.picker, proj);
             } else if (activeTool === 'select') {
-                this._renderHighlightRect(rData, gridX, gridY, 1, 1, this.colors.selectionBlue, proj, 1);
+                this._renderHighlightRect(rData, gridX, gridY, 1, 1, this.colors.selectionBlue, proj, 2.5);
             }
         }
+
+        if (editors.marqueeSelection) {
+            const ms = editors.marqueeSelection;
+            const isEraser = editors.activeTool === 'eraser';
+            const borderCol = isEraser ? this.colors.invalidGhost : this.colors.selectionBlue;
+            const fillCol = isEraser ? this.colors.invalidGhostFill : this.colors.selectionBlueFill;
+
+            this._renderMarquee(rData, ms, borderCol, fillCol, proj);
+        }
+
         this.shape?.flush();
     }
 
@@ -3983,16 +4027,11 @@ class TilemapRenderer {
         const dstY = rData.tfY + rotatedY;
 
         const camScale = Math.max(0.001, this.game?.camera?.scale || 1);
+        const borderThickness = (3 * this._getDPR()) / camScale;
 
         this.shape.drawParametricShape(
             "rectangle", dstX, dstY, highlightW, highlightH,
-            [0, 0, 0, 0], colorFill, true, 1 / camScale, 0, 4,
-            proj, rData.rotation, 1, 1, 0, 0, false, false
-        );
-
-        this.shape.drawParametricShape(
-            "rectangle", dstX, dstY, highlightW, highlightH,
-            [0, 0, 0, 0], colorBorder, false, 2 / camScale, 0, 4,
+            colorFill, colorBorder, true, borderThickness, 0, 4,
             proj, rData.rotation, 1, 1, 0, 0, false, false
         );
     }
@@ -4037,7 +4076,7 @@ class TilemapRenderer {
 
     _renderHighlightRect(rData, gridX, gridY, w, h, color, proj, thickness = 2) {
         const camScale = Math.max(0.001, this.game?.camera?.scale || 1);
-        const finalThickness = thickness / camScale;
+        const finalThickness = (thickness * this._getDPR()) / camScale;
 
         const scaledTileW = rData.tileW * rData.scaleX;
         const scaledTileH = rData.tileH * rData.scaleY;
@@ -4246,8 +4285,10 @@ class WorldRenderer {
         }
 
         const { activeTabId, tabs, tilemapContext } = world?._editors || {};
-        const activeTab = tabs?.find(t => t.id === activeTabId);
-        const isIsolationMode = activeTab?.type === "tilemap";
+        const activeTab = tabs?.find(t => String(t.id) === String(activeTabId));
+        const isIsolationMode = activeTab
+            ? activeTab.type === "tilemap"
+            : (Boolean(activeTabId) && String(activeTabId) !== "scene" && Boolean(RenderUtils.findEntityById(world, activeTabId)?.components?.Tilemap));
 
         if (world?._editors) {
             world._editors.isIsolationMode = isIsolationMode;
@@ -4306,7 +4347,7 @@ class WorldRenderer {
 
                 let entityVisualOpacity = layerOpacity; 
 
-                if (isIsolationMode && e.id !== activeTabId) {
+                if (isIsolationMode && String(e.id) !== String(activeTabId)) {
                     if (tilemapContext && !tilemapContext.showOthers) continue;
                     if (tilemapContext) entityVisualOpacity *= tilemapContext.opacity; 
                 }

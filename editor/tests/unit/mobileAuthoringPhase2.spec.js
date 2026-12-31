@@ -136,7 +136,8 @@ describe('Mobile Authoring Phase 2 — Group Menu, Clipboard Menu & Tool Normali
     expect(pasteNodes).toHaveBeenCalledTimes(1);
   });
 
-  it('normalizes activeMobileTool from move/resize to pan when entering diagram tab', async () => {
+  it('normalizes activeMobileTool from move/resize to pan when entering diagram tab in mobile mode', async () => {
+    mobile.mobilePrefs.authoringMobileMode = 'active';
     workspaceStore.tabs = [
       { id: 'scene', name: 'Scene', type: 'scene' },
       { id: 'script_p2', name: 'Script', type: 'diagram' }
@@ -179,5 +180,42 @@ describe('Mobile Authoring Phase 2 — Group Menu, Clipboard Menu & Tool Normali
     expect(mobile.activeMobileTool.value).toBe('connect');
 
     wrapper.unmount();
+  });
+
+  it('does not switch to pan tool or grabbing cursor on desktop when opening diagram tab', async () => {
+    mobile.mobilePrefs.authoringMobileMode = 'disable';
+    workspaceStore.tabs = [
+      { id: 'scene', name: 'Scene', type: 'scene' },
+      { id: 'script_p2', name: 'Script', type: 'diagram' }
+    ];
+    workspaceStore.activeTabId = 'scene';
+    mobile.setMobileTool('move');
+
+    const editorWrapper = mount(EditorView, {
+      global: {
+        stubs: {
+          EditorLayout: { template: '<div><slot name="canvas" /></div>' },
+          TopBar: true,
+          LeftPanel: true,
+          RightPanel: true,
+          BottomBar: true,
+          BottomOverlay: true,
+          AppLoading: true
+        }
+      }
+    });
+
+    workspaceStore.activeTabId = 'script_p2';
+    await editorWrapper.vm.$nextTick();
+    expect(mobile.activeMobileTool.value).toBe('move');
+    editorWrapper.unmount();
+
+    // Even if activeMobileTool was left as pan, desktop GraphPanel keeps cursor-default
+    mobile.setMobileTool('pan');
+    const graphWrapper = mount(GraphPanel, { attachTo: document.body });
+    const panel = graphWrapper.find('[data-testid="graph-canvas-panel"]');
+    expect(panel.classes()).toContain('cursor-default');
+    expect(panel.classes()).not.toContain('cursor-grabbing');
+    graphWrapper.unmount();
   });
 });

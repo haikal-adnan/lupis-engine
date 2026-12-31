@@ -203,6 +203,16 @@ export function useAssetMenu(selectedIdRef, triggerUploadCb, logicActions) {
         }
       }
 
+      if (currentTabType === 'tilemap' && isTexture) {
+        const tilemapEntity = sceneStore.activeScene?.entities?.find(
+          e => String(e.id) === String(workspaceStore.activeTab?.id)
+        )
+        if (tilemapEntity?.components?.Tilemap) {
+          items.push({ label: 'Apply to Tilemap', icon: Stamp, action: () => applyAsset(targetItem, tilemapEntity.id, 'Tilemap') })
+          hasAddedAppliers = true
+        }
+      }
+
       if (currentTabType === 'animator' && isTexture && activeClipId.value) {
         items.push({ 
           label: 'Apply to Selected Clip', 

@@ -23,6 +23,7 @@
           <SceneTree 
             :data="filteredData" 
             :selected-ids="sceneStore.selectedEntityIds"
+            :tilemap-only="isTilemapMode"
             @select="handleSelect"
             @contextmenu="handleContextMenu"
             @drop="handleDrop"
@@ -41,8 +42,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { usePrompt, useClipboard, useMobileEditor } from '@composables/composables.js'
+import { useWorkspaceStore } from '@workspaces/workspaces.js'
 import { bus } from '@core/Util/EventBus.js'
 
 import { 
@@ -64,9 +66,11 @@ import {
 import { engineBridge } from "@engines/engines.js";
 import { usePrefabActions } from '@prefabs/prefabs.js';
 
+const workspaceStore = useWorkspaceStore()
 const sceneStore = useSceneStore()
 const entityActions = useEntityActions()
 const layerActions = useLayerActions()
+const isTilemapMode = computed(() => workspaceStore.activeTab?.type === 'tilemap')
 const { prompt } = usePrompt() 
 const { treeData, moveEntity } = useHierarchyLogic()
 const { searchQuery, filteredData } = useHierarchyFilter(treeData)
@@ -101,7 +105,18 @@ const handlers = {
        layerActions.updateLayerZIndex(layerId, newZ)
     }
   },
-  createEntity: (...args) => entityActions.createEntity(...args),
+  createEntity: (...args) => {
+    const newEntity = entityActions.createEntity(...args)
+    if (isTilemapMode.value && newEntity?.components?.Tilemap && !newEntity.prefabId) {
+      workspaceStore.replaceActiveTab({
+        id: newEntity.id,
+        name: newEntity.scriptId || 'Tilemap',
+        type: 'tilemap',
+        fixed: false
+      })
+    }
+    return newEntity
+  },
   renameEntity: async (entityId) => {
     const entity = sceneStore.getEntityById(entityId)
     if (!entity) return
@@ -143,6 +158,35 @@ const { contextMenu, openMenu, closeMenu } = useHierarchyMenu(handlers)
 const handleSelect = (payload) => {
   const nodeId = typeof payload === 'object' && payload.id ? payload.id : payload;
   const event = typeof payload === 'object' ? payload.event : null;
+
+  if (isTilemapMode.value) {
+    const isLayer = sceneStore.activeLayers.some(l => l.id === nodeId);
+    if (isLayer) {
+      sceneStore.selectedEntityIds = [nodeId];
+      engineBridge.clearSelection();
+      engineBridge.selectEntity([nodeId]);
+      if (showFloatingToolbar.value && autoContextMenu.value && event) {
+        const layerNode = sceneStore.activeLayers.find(l => l.id === nodeId);
+        if (layerNode) {
+          setTimeout(() => openMenu(event, { ...layerNode, type: 'layer' }), 0);
+        }
+      }
+      return;
+    }
+
+    const entity = sceneStore.getEntityById(nodeId);
+    if (!entity || !entity.components?.Tilemap || entity.prefabId) return;
+
+    workspaceStore.replaceActiveTab({
+      id: entity.id,
+      name: entity.scriptId || 'Tilemap',
+      type: 'tilemap',
+      fixed: false
+    });
+    sceneStore.selectedEntityIds = [entity.id];
+    engineBridge.selectEntity([entity.id]);
+    return;
+  }
   
   const isLayer = sceneStore.activeLayers.some(l => l.id === nodeId);
 
@@ -202,6 +246,7 @@ const onExternalSelect = (entities) => {
 }
 
 const onExternalDeselect = () => {
+  if (isTilemapMode.value) return;
   if (sceneStore.selectedEntityIds.length === 0) return;
   const currentId = sceneStore.selectedEntityIds[0];
   const entity = sceneStore.getEntityById(currentId);
@@ -223,6 +268,7 @@ const getAllDescendantIds = (parentId, allEntities) => {
 };
 
 const handleKeyDown = (e) => {
+  if (isTilemapMode.value) return;
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   if (e.ctrlKey || e.metaKey) {
     switch(e.key.toLowerCase()) {
@@ -254,6 +300,18 @@ onBeforeUnmount(() => {
 })
 
 const handleContextMenu = ({ event, node }) => {
+  if (isTilemapMode.value) {
+    if (!node) return;
+    const isLayer = node.type === 'layer';
+    const isTilemap = !isLayer && !node.prefabId && Boolean(node.hasTilemap);
+    if (!isLayer && !isTilemap) return;
+
+    if ((isTilemap && String(workspaceStore.activeTab?.id) !== String(node.id)) || !sceneStore.selectedEntityIds.includes(node.id)) {
+      handleSelect(node.id);
+    }
+    openMenu(event, node);
+    return;
+  }
   if (node && !sceneStore.selectedEntityIds.includes(node.id)) {
     handleSelect(node.id)
   }
@@ -261,6 +319,12 @@ const handleContextMenu = ({ event, node }) => {
 }
 
 const handleDrop = ({ draggedId, targetNode, position }) => {
+  if (isTilemapMode.value) {
+    const isLayer = sceneStore.activeLayers.some(l => l.id === draggedId);
+    const entity = isLayer ? null : sceneStore.getEntityById(draggedId);
+    const isTilemap = Boolean(entity && entity.components?.Tilemap && !entity.prefabId);
+    if (!isLayer && !isTilemap) return;
+  }
   moveEntity(draggedId, targetNode, position)
 }
 </script>

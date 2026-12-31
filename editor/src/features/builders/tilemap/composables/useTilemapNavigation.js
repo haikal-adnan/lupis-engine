@@ -12,8 +12,23 @@ export function useTilemapNavigation() {
   const lastPtrX = ref(0);
   const lastPtrY = ref(0);
 
-  const resetView = () => {
+  const resetView = (imgEventOrEl) => {
     viewScale.value = 1;
+    const viewport = viewportRef.value;
+    const imgEl = (imgEventOrEl?.target instanceof HTMLImageElement ? imgEventOrEl.target : null)
+      || (imgEventOrEl instanceof HTMLImageElement ? imgEventOrEl : null)
+      || viewport?.querySelector?.('img');
+
+    if (viewport && imgEl && imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+      const vw = viewport.clientWidth;
+      const vh = viewport.clientHeight;
+      if (vw > 0 && vh > 0) {
+        viewX.value = (vw - imgEl.naturalWidth) / 2;
+        viewY.value = (vh - imgEl.naturalHeight) / 2;
+        return;
+      }
+    }
+
     viewX.value = 20;
     viewY.value = 20;
   };

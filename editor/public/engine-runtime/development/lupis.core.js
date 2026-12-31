@@ -549,6 +549,21 @@ class World {
                 this.entityMap.set(String(e.id), e);
             }
         }
+        const allLayers = [...(this.layersWorld || []), ...(this.layersUI || [])];
+        for (let i = 0; i < allLayers.length; i++) {
+            const ents = allLayers[i]?.entities;
+            if (!Array.isArray(ents)) continue;
+            for (let j = 0; j < ents.length; j++) {
+                const e = ents[j];
+                if (e && e.id !== undefined && e.id !== null) {
+                    const key = String(e.id);
+                    if (!this.entityMap.has(key)) {
+                        this.entityMap.set(key, e);
+                        this.entities.push(e);
+                    }
+                }
+            }
+        }
     }
 
     syncUILayerIds() {
@@ -2175,6 +2190,20 @@ class AudioSystem {
     isMuted(type) {
         const bus = this.buses[type];
         return bus ? bus.isMute : false;
+    }
+
+    applyDefaults(audioSettings) {
+        if (!audioSettings || typeof audioSettings !== 'object') return;
+        for (const busName of ['master', 'background', 'sfx', 'voice']) {
+            const cfg = audioSettings[busName];
+            if (!cfg || typeof cfg !== 'object') continue;
+            if (cfg.volume !== undefined && !Number.isNaN(Number(cfg.volume))) {
+                this.setVolume(busName, Number(cfg.volume));
+            }
+            if (cfg.isMute !== undefined) {
+                this.setMute(busName, Boolean(cfg.isMute));
+            }
+        }
     }
 
     setMasterVolume(val) { this.setVolume('master', val); }
@@ -5825,7 +5854,7 @@ class SceneSystem {
 
         if (this.game.camera) {
             if (Config.ENGINE_MODE === "runtime") {
-                const camSettings = world.settings?.camera;
+                const camSettings = targetSceneData.settings?.camera || world.settings?.camera;
                 const camX = (camSettings?.x !== undefined && camSettings?.x !== null && !isNaN(camSettings.x))
                     ? Number(camSettings.x)
                     : rw / 2;

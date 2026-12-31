@@ -15,7 +15,8 @@ import {
 export function buildArcadeShooterTemplate({ projectId, projectName, description = '' }) {
   const ts = Date.now();
   const sceneId = 'scene_main_' + ts;
-  const controllerScriptId = 'script_shooterController_' + ts;
+  const playerScriptId = 'script_shooterPlayer_' + ts;
+  const spawnerScriptId = 'script_waveSpawner_' + ts;
   const bulletScriptId = 'script_bullet_' + ts;
   const enemyScriptId = 'script_enemy_' + ts;
 
@@ -33,28 +34,21 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     position: { x: 336, y: 240 },
     values: { targetEntity: 'self', destroyParent: false }
   });
-  const bGetScore = createNodeFromBlueprint('variableGet', {
-    position: { x: 336, y: 336 },
-    rootData: {
-      scope: 'Global',
-      variableId: 'score',
-      items: [{ variableId: 'score', value: 0, dataType: 'number' }]
-    }
-  });
-  const bAddScore = createNodeFromBlueprint('mathAdd', { position: { x: 624, y: 336 }, values: { v0: 0, v1: 10 } });
   const bSetScore = createNodeFromBlueprint('variableSet', {
     position: { x: 624, y: 240 },
     rootData: {
       scope: 'Global',
       variableId: 'score',
-      items: [{ variableId: 'score', value: 0, dataType: 'number' }]
+      items: [{ variableId: 'score', value: 0, dataType: 'number' }],
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'score' },
+      variableModifiers: { value: { type: 'add', value: 10 } }
     }
   });
-  const bFmtScore = createNodeFromBlueprint('stringFormat', { position: { x: 912, y: 336 }, values: { format: 'Score: {v0}' } });
   const bUpdateScore = createNodeFromBlueprint('setText', {
     position: { x: 912, y: 240 },
     addInputs: ['value'],
-    values: { targetEntity: 'hudScore' }
+    values: { targetEntity: 'hudScore', value: 'Score: {global(score)}' }
   });
   const bDestroySelf = createNodeFromBlueprint('entityDestroy', {
     position: { x: 1200, y: 240 },
@@ -67,24 +61,19 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     scriptId: 'bulletScript',
     type: 'component',
     localVariables: [],
-    nodes: [bVel, bHit, bDestroyEnemy, bGetScore, bAddScore, bSetScore, bFmtScore, bUpdateScore, bDestroySelf],
+    nodes: [bVel, bHit, bDestroyEnemy, bSetScore, bUpdateScore, bDestroySelf],
     edges: [
       createEdge(bHit.id, 'onEnter', bDestroyEnemy.id, 'execIn'),
       createEdge(bHit.id, 'otherEntity', bDestroyEnemy.id, 'targetEntity'),
-      createEdge(bGetScore.id, 'value', bAddScore.id, 'v0'),
-      createEdge(bAddScore.id, 'result', bSetScore.id, 'value'),
       createEdge(bDestroyEnemy.id, 'execOut', bSetScore.id, 'execIn'),
       createEdge(bSetScore.id, 'execOut', bUpdateScore.id, 'execIn'),
-      createEdge(bSetScore.id, 'valueOut', bFmtScore.id, 'v0'),
-      createEdge(bFmtScore.id, 'result', bUpdateScore.id, 'value'),
       createEdge(bUpdateScore.id, 'execOut', bDestroySelf.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Bullet Launch', nodeIds: [bVel.id], collapsed: false }),
       createVisualGroup({
         title: 'Bullet Hit & Score',
-        nodeIds: [bHit.id, bDestroyEnemy.id, bGetScore.id, bAddScore.id, bSetScore.id, bFmtScore.id, bUpdateScore.id, bDestroySelf.id],
-        collapsed: false
+        nodeIds: [bHit.id, bDestroyEnemy.id, bSetScore.id, bUpdateScore.id, bDestroySelf.id],
+        collapsed: true
       })
     ]
   });
@@ -99,16 +88,12 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'self', tag: 'Player' }
   });
-  const eGetScore = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 336 },
-    rootData: {
-      scope: 'Global',
-      variableId: 'score',
-      items: [{ variableId: 'score', value: 0, dataType: 'number' }]
-    }
-  });
   const eSaveBest = createNodeFromBlueprint('storageSet', {
     position: { x: 336, y: 240 },
+    rootData: {
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'score' }
+    },
     values: { key: 'arcade_high_score', value: 0 }
   });
   const eClearEnemies = createNodeFromBlueprint('entityDestroyByTag', { position: { x: 624, y: 240 }, values: { tag: 'Enemy' } });
@@ -124,20 +109,18 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     scriptId: 'enemyScript',
     type: 'component',
     localVariables: [],
-    nodes: [eVel, eHitPlayer, eGetScore, eSaveBest, eClearEnemies, eNotify, eRestart],
+    nodes: [eVel, eHitPlayer, eSaveBest, eClearEnemies, eNotify, eRestart],
     edges: [
       createEdge(eHitPlayer.id, 'onEnter', eSaveBest.id, 'execIn'),
-      createEdge(eGetScore.id, 'value', eSaveBest.id, 'value'),
       createEdge(eSaveBest.id, 'execOut', eClearEnemies.id, 'execIn'),
       createEdge(eClearEnemies.id, 'execOut', eNotify.id, 'execIn'),
       createEdge(eNotify.id, 'execOut', eRestart.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Enemy Descent', nodeIds: [eVel.id], collapsed: false }),
       createVisualGroup({
         title: 'Player Collision & Game Over',
-        nodeIds: [eHitPlayer.id, eGetScore.id, eSaveBest.id, eClearEnemies.id, eNotify.id, eRestart.id],
-        collapsed: false
+        nodeIds: [eHitPlayer.id, eSaveBest.id, eClearEnemies.id, eNotify.id, eRestart.id],
+        collapsed: true
       })
     ]
   });
@@ -203,11 +186,10 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
       items: [{ variableId: 'highScore', value: 0, dataType: 'number' }]
     }
   });
-  const fmtBest = createNodeFromBlueprint('stringFormat', { position: { x: 336, y: 144 }, values: { format: 'Best: {v0}' } });
   const hudBestSet = createNodeFromBlueprint('setText', {
     position: { x: 336, y: 48 },
     addInputs: ['value'],
-    values: { targetEntity: 'hudBest' }
+    values: { targetEntity: 'hudBest', value: 'Best: {global(highScore)}' }
   });
 
   const axis = createNodeFromBlueprint('calculateAxis2d', {
@@ -215,9 +197,8 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     rootData: { execInMode: 'onTick' },
     values: { upKey: 'w', downKey: 's', rightKey: 'd', leftKey: 'a' }
   });
-  const mulX = createNodeFromBlueprint('mathMultiply', { position: { x: 336, y: 312 }, values: { v0: 0, v1: 420 } });
   const moveShip = createNodeFromBlueprint('moveAndSlide', {
-    position: { x: 624, y: 312 },
+    position: { x: 336, y: 312 },
     values: { targetEntity: 'self', velocityX: 0, velocityY: 0, oneWayTag: '' }
   });
 
@@ -231,7 +212,7 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
   });
   const spawnBullet = createNodeFromBlueprint('entitySpawn', {
     position: { x: 912, y: 504 },
-    values: { prefabName: 'bulletPrefab', x: 0, y: 0, layerId: 'worldLayer', zIndex: 2, customId: '' }
+    values: { prefabName: 'bulletPrefab', x: 0, y: 0, layerId: 'actorLayer', zIndex: 2, customId: '' }
   });
 
   const spawnTimer = createNodeFromBlueprint('logicTimer', {
@@ -242,53 +223,65 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
   const randX = createNodeFromBlueprint('randomSmart', { position: { x: 48, y: 864 }, values: { min: 320, max: 1600 } });
   const spawnEnemy = createNodeFromBlueprint('entitySpawn', {
     position: { x: 336, y: 768 },
-    values: { prefabName: 'enemyPrefab', x: 960, y: 80, layerId: 'worldLayer', zIndex: 2, customId: '' }
+    values: { prefabName: 'enemyPrefab', x: 960, y: 80, layerId: 'actorLayer', zIndex: 2, customId: '' }
   });
 
-  const controllerScript = createScriptTemplate({
-    id: controllerScriptId,
+  const playerScript = createScriptTemplate({
+    id: playerScriptId,
     projectId,
-    scriptId: 'shooterControllerScript',
+    scriptId: 'shooterPlayerScript',
     type: 'component',
     localVariables: [],
     nodes: [
-      loadBest, setBestVar, fmtBest, hudBestSet,
-      axis, mulX, moveShip,
-      keyFire, branchFire, fireCooldown, shipPos, spawnBullet,
-      spawnTimer, randX, spawnEnemy
+      axis, moveShip,
+      keyFire, branchFire, fireCooldown, shipPos, spawnBullet
     ],
     edges: [
-      createEdge(loadBest.id, 'value', setBestVar.id, 'value'),
-      createEdge(setBestVar.id, 'valueOut', fmtBest.id, 'v0'),
-      createEdge(setBestVar.id, 'execOut', hudBestSet.id, 'execIn'),
-      createEdge(fmtBest.id, 'result', hudBestSet.id, 'value'),
-
       createEdge(axis.id, 'execOut', moveShip.id, 'execIn'),
-      createEdge(axis.id, 'axisX', mulX.id, 'v0'),
-      createEdge(mulX.id, 'result', moveShip.id, 'velocityX'),
+      createEdge(axis.id, 'axisX', moveShip.id, 'velocityX', { type: 'multiply', value: 420 }),
 
       createEdge(keyFire.id, 'isDown', branchFire.id, 'condition'),
       createEdge(branchFire.id, 'onTrue', fireCooldown.id, 'execIn'),
       createEdge(fireCooldown.id, 'onReady', spawnBullet.id, 'execIn'),
       createEdge(shipPos.id, 'x', spawnBullet.id, 'x'),
-      createEdge(shipPos.id, 'y', spawnBullet.id, 'y'),
+      createEdge(shipPos.id, 'y', spawnBullet.id, 'y')
+    ],
+    groups: [
+      createVisualGroup({ title: 'Ship Movement', nodeIds: [axis.id, moveShip.id], collapsed: true }),
+      createVisualGroup({ title: 'Fire Bullet', nodeIds: [keyFire.id, branchFire.id, fireCooldown.id, shipPos.id, spawnBullet.id], collapsed: true })
+    ]
+  });
+
+  const spawnerScript = createScriptTemplate({
+    id: spawnerScriptId,
+    projectId,
+    scriptId: 'waveSpawnerScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [
+      loadBest, setBestVar, hudBestSet,
+      spawnTimer, randX, spawnEnemy
+    ],
+    edges: [
+      createEdge(loadBest.id, 'value', setBestVar.id, 'value'),
+      createEdge(setBestVar.id, 'execOut', hudBestSet.id, 'execIn'),
 
       createEdge(spawnTimer.id, 'onComplete', spawnEnemy.id, 'execIn'),
       createEdge(randX.id, 'result', spawnEnemy.id, 'x')
     ],
     groups: [
-      createVisualGroup({ title: 'Load High Score', nodeIds: [loadBest.id, setBestVar.id, fmtBest.id, hudBestSet.id], collapsed: false }),
-      createVisualGroup({ title: 'Ship Movement', nodeIds: [axis.id, mulX.id, moveShip.id], collapsed: false }),
-      createVisualGroup({ title: 'Fire Bullet', nodeIds: [keyFire.id, branchFire.id, fireCooldown.id, shipPos.id, spawnBullet.id], collapsed: false }),
-      createVisualGroup({ title: 'Enemy Spawner', nodeIds: [spawnTimer.id, randX.id, spawnEnemy.id], collapsed: false })
+      createVisualGroup({ title: 'Load High Score', nodeIds: [loadBest.id, setBestVar.id, hudBestSet.id], collapsed: true }),
+      createVisualGroup({ title: 'Enemy Spawner', nodeIds: [spawnTimer.id, randX.id, spawnEnemy.id], collapsed: true })
     ]
   });
 
-  const makeWall = (id, sId, x) =>
+  const makeWall = (id, sId, parentId, x) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_arena',
+      parentId,
       x,
       y: 540,
       width: 32,
@@ -299,11 +292,26 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     });
 
   const entities = [
-    createBackgroundEntity({ type: 'world' }),
+    createBackgroundEntity({ type: 'world', layerId: 'layer_world_bg' }),
+    createShapeEntity({
+      id: 'entSpawnerController',
+      scriptId: 'spawnerController',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      visible: false,
+      components: {
+        ScriptController: { data: [{ assetId: spawnerScriptId, active: true }] }
+      }
+    }),
     createShapeEntity({
       id: 'entShip',
       scriptId: 'ship',
       type: 'world',
+      layerId: 'layer_world_actors',
       x: 960,
       y: 940,
       width: 56,
@@ -314,15 +322,41 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
       components: {
         Physics: { enabled: true, motionMode: 'topdown', type: 'dynamic', gravityScale: 0, drag: 6 },
         Collider: { data: [{ type: 'solid', width: 56, height: 36, enabled: true }] },
-        ScriptController: { data: [{ assetId: controllerScriptId, active: true }] }
+        ScriptController: { data: [{ assetId: playerScriptId, active: true }] }
       }
     }),
-    makeWall('entWallLeft', 'wallLeft', 260),
-    makeWall('entWallRight', 'wallRight', 1660),
+    createShapeEntity({
+      id: 'entWallsGroup',
+      scriptId: 'wallsGroup',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeWall('entWallLeft', 'wallLeft', 'entWallsGroup', 260),
+    makeWall('entWallRight', 'wallRight', 'entWallsGroup', 1660),
+    createShapeEntity({
+      id: 'entHudGroup',
+      scriptId: 'hudGroup',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createTextEntity({
       id: 'entHudScore',
       scriptId: 'hudScore',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: -780,
       y: -484,
       width: 240,
@@ -336,6 +370,8 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
       id: 'entHudBest',
       scriptId: 'hudBest',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: -780,
       y: -444,
       width: 240,
@@ -349,6 +385,8 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
       id: 'entHudHint',
       scriptId: 'hudHint',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: 0,
       y: -484,
       width: 520,
@@ -365,8 +403,14 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_arena', scriptId: 'arenaLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_world_actors', scriptId: 'actorLayer', zIndex: 1, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -384,7 +428,7 @@ export function buildArcadeShooterTemplate({ projectId, projectName, description
     tags: ['Untagged', 'Player', 'Enemy', 'Bullet', 'Solid'],
     scenes: [mainScene],
     prefabs: [bulletPrefab, enemyPrefab],
-    scripts: [controllerScript, bulletScript, enemyScript],
+    scripts: [playerScript, spawnerScript, bulletScript, enemyScript],
     folders: []
   });
 }

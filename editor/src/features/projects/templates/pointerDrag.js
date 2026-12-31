@@ -12,8 +12,10 @@ import {
 } from './templateHelpers.js';
 
 export function buildPointerDragTemplate({ projectId, projectName, description = '' }) {
-  const sceneId = 'scene_main_' + Date.now();
-  const scriptId = 'script_draggableItem_' + Date.now();
+  const ts = Date.now();
+  const sceneId = 'scene_main_' + ts;
+  const dragScriptId = 'script_draggableItem_' + ts;
+  const zoneScriptId = 'script_dropZone_' + ts;
 
   const interact = createNodeFromBlueprint('mouseEntityInteract', {
     position: { x: 48, y: 48 },
@@ -49,17 +51,13 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
     values: { targetEntity: 'self', color: GREYBOX_COLORS.player }
   });
 
-  const getDragging = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 312 },
-    rootData: {
-      scope: 'Local',
-      variableId: 'isDragging',
-      items: [{ variableId: 'isDragging', value: false, dataType: 'boolean' }]
-    }
-  });
   const branchFollow = createNodeFromBlueprint('logicBranch', {
     position: { x: 336, y: 312 },
-    rootData: { execInMode: 'onTick' }
+    rootData: {
+      execInMode: 'onTick',
+      valueModes: { condition: 'variable' },
+      variableBindings: { condition: 'isDragging' }
+    }
   });
   const pointerPos = createNodeFromBlueprint('getPointerPosition', { position: { x: 336, y: 408 } });
   const setPos = createNodeFromBlueprint('setTransform', {
@@ -75,25 +73,32 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
     position: { x: 624, y: 576 },
     values: { targetEntity: 'self', x: 0, y: 0, duration: 0.12 }
   });
-  const fmtSnap = createNodeFromBlueprint('stringFormat', {
-    position: { x: 624, y: 672 },
-    values: { format: 'Snapped: ({v0}, {v1})' }
+  const setSnapVars = createNodeFromBlueprint('variableSet', {
+    position: { x: 912, y: 576 },
+    rootData: {
+      scope: 'Local',
+      variableId: 'snapX',
+      items: [
+        { variableId: 'snapX', value: 0, dataType: 'number' },
+        { variableId: 'snapY', value: 0, dataType: 'number' }
+      ]
+    }
   });
   const updateSnapHud = createNodeFromBlueprint('setText', {
-    position: { x: 912, y: 576 },
+    position: { x: 1200, y: 576 },
     addInputs: ['value'],
-    values: { targetEntity: 'statusText' }
+    values: { targetEntity: 'statusText', value: 'Snapped: ({local(snapX)}, {local(snapY)})' }
   });
 
   const dropTrigger = createNodeFromBlueprint('triggerZone', {
     position: { x: 48, y: 840 },
     rootData: { execInMode: 'onTick' },
-    values: { targetEntity: 'self', tag: 'dropZone' }
+    values: { targetEntity: 'self', tag: 'Draggable' }
   });
   const zoneOn = createNodeFromBlueprint('setShape', {
     position: { x: 336, y: 840 },
     addInputs: ['opacity'],
-    values: { targetEntity: 'dropZone', opacity: 1 }
+    values: { targetEntity: 'self', opacity: 1 }
   });
   const hudPlaced = createNodeFromBlueprint('setText', {
     position: { x: 624, y: 840 },
@@ -103,22 +108,23 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
   const zoneOff = createNodeFromBlueprint('setShape', {
     position: { x: 336, y: 936 },
     addInputs: ['opacity'],
-    values: { targetEntity: 'dropZone', opacity: 0.5 }
+    values: { targetEntity: 'self', opacity: 0.5 }
   });
 
-  const script = createScriptTemplate({
-    id: scriptId,
+  const dragScript = createScriptTemplate({
+    id: dragScriptId,
     projectId,
     scriptId: 'draggableItemScript',
     type: 'component',
     localVariables: [
-      { id: 'isDragging', name: 'isDragging', type: 'boolean', isExposed: false, defaultValue: false }
+      { id: 'isDragging', name: 'isDragging', type: 'boolean', isExposed: true, defaultValue: false },
+      { id: 'snapX', name: 'snapX', type: 'number', isExposed: true, defaultValue: 0 },
+      { id: 'snapY', name: 'snapY', type: 'number', isExposed: true, defaultValue: 0 }
     ],
     nodes: [
       interact, setDragTrue, tintActive, setDragFalse, tintIdle,
-      getDragging, branchFollow, pointerPos, setPos,
-      releasePointer, snapX, snapY, tweenSnap, fmtSnap, updateSnapHud,
-      dropTrigger, zoneOn, hudPlaced, zoneOff
+      branchFollow, pointerPos, setPos,
+      releasePointer, snapX, snapY, tweenSnap, setSnapVars, updateSnapHud
     ],
     edges: [
       createEdge(interact.id, 'onDown', setDragTrue.id, 'execIn'),
@@ -126,7 +132,6 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       createEdge(interact.id, 'onUp', setDragFalse.id, 'execIn'),
       createEdge(setDragFalse.id, 'execOut', tintIdle.id, 'execIn'),
 
-      createEdge(getDragging.id, 'value', branchFollow.id, 'condition'),
       createEdge(branchFollow.id, 'onTrue', setPos.id, 'execIn'),
       createEdge(pointerPos.id, 'worldX', setPos.id, 'x'),
       createEdge(pointerPos.id, 'worldY', setPos.id, 'y'),
@@ -136,28 +141,42 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       createEdge(releasePointer.id, 'worldY', snapY.id, 'value'),
       createEdge(snapX.id, 'result', tweenSnap.id, 'x'),
       createEdge(snapY.id, 'result', tweenSnap.id, 'y'),
-      createEdge(snapX.id, 'result', fmtSnap.id, 'v0'),
-      createEdge(snapY.id, 'result', fmtSnap.id, 'v1'),
-      createEdge(tweenSnap.id, 'execOut', updateSnapHud.id, 'execIn'),
-      createEdge(fmtSnap.id, 'result', updateSnapHud.id, 'value'),
+      createEdge(snapX.id, 'result', setSnapVars.id, 'value'),
+      createEdge(snapY.id, 'result', setSnapVars.id, 'value1'),
+      createEdge(tweenSnap.id, 'execOut', setSnapVars.id, 'execIn'),
+      createEdge(setSnapVars.id, 'execOut', updateSnapHud.id, 'execIn')
+    ],
+    groups: [
+      createVisualGroup({ title: 'Pointer Interact', nodeIds: [interact.id, setDragTrue.id, tintActive.id, setDragFalse.id, tintIdle.id], collapsed: true }),
+      createVisualGroup({ title: 'Follow Pointer', nodeIds: [branchFollow.id, pointerPos.id, setPos.id], collapsed: true }),
+      createVisualGroup({ title: 'Snap on Release', nodeIds: [releasePointer.id, snapX.id, snapY.id, tweenSnap.id, setSnapVars.id, updateSnapHud.id], collapsed: true })
+    ]
+  });
 
+  const zoneScript = createScriptTemplate({
+    id: zoneScriptId,
+    projectId,
+    scriptId: 'dropZoneScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [dropTrigger, zoneOn, hudPlaced, zoneOff],
+    edges: [
       createEdge(dropTrigger.id, 'onEnter', zoneOn.id, 'execIn'),
       createEdge(zoneOn.id, 'execOut', hudPlaced.id, 'execIn'),
       createEdge(dropTrigger.id, 'onExit', zoneOff.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Pointer Interact', nodeIds: [interact.id, setDragTrue.id, tintActive.id, setDragFalse.id, tintIdle.id], collapsed: false }),
-      createVisualGroup({ title: 'Follow Pointer', nodeIds: [getDragging.id, branchFollow.id, pointerPos.id, setPos.id], collapsed: false }),
-      createVisualGroup({ title: 'Snap on Release', nodeIds: [releasePointer.id, snapX.id, snapY.id, tweenSnap.id, fmtSnap.id, updateSnapHud.id], collapsed: false }),
-      createVisualGroup({ title: 'Drop Zone Detection', nodeIds: [dropTrigger.id, zoneOn.id, hudPlaced.id, zoneOff.id], collapsed: false })
+      createVisualGroup({ title: 'Drop Zone Detection', nodeIds: [dropTrigger.id, zoneOn.id, hudPlaced.id, zoneOff.id], collapsed: true })
     ]
   });
 
-  const makeDraggableBox = (id, sId, x, y) =>
+  const makeDraggableBox = (id, sId, parentId, x, y) =>
     createShapeEntity({
       id,
       scriptId: sId,
       type: 'world',
+      layerId: 'layer_world_items',
+      parentId,
       x,
       y,
       width: 64,
@@ -167,18 +186,31 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       tags: ['Draggable'],
       components: {
         Collider: { data: [{ type: 'trigger', width: 64, height: 64, enabled: true }] },
-        ScriptController: { data: [{ assetId: scriptId, active: true }] }
+        ScriptController: { data: [{ assetId: dragScriptId, active: true }] }
       }
     });
 
   const entities = [
-    createBackgroundEntity({ type: 'world' }),
-    makeDraggableBox('entDragBox1', 'dragBox1', 640, 448),
-    makeDraggableBox('entDragBox2', 'dragBox2', 640, 640),
+    createBackgroundEntity({ type: 'world', layerId: 'layer_world_bg' }),
+    createShapeEntity({
+      id: 'entDraggableGroup',
+      scriptId: 'draggableGroup',
+      type: 'world',
+      layerId: 'layer_world_items',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeDraggableBox('entDragBox1', 'dragBox1', 'entDraggableGroup', 640, 448),
+    makeDraggableBox('entDragBox2', 'dragBox2', 'entDraggableGroup', 640, 640),
     createShapeEntity({
       id: 'entDropZone',
       scriptId: 'dropZone',
       type: 'world',
+      layerId: 'layer_world_zones',
       x: 1280,
       y: 540,
       width: 192,
@@ -191,13 +223,15 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       outlineColor: GREYBOX_COLORS.goal,
       tags: ['dropZone'],
       components: {
-        Collider: { data: [{ type: 'trigger', width: 192, height: 192, enabled: true }] }
+        Collider: { data: [{ type: 'trigger', width: 192, height: 192, enabled: true }] },
+        ScriptController: { data: [{ assetId: zoneScriptId, active: true }] }
       }
     }),
     createTextEntity({
       id: 'entDropLabel',
       scriptId: 'dropLabel',
       type: 'world',
+      layerId: 'layer_world_zones',
       parentId: 'entDropZone',
       x: 0,
       y: -124,
@@ -208,10 +242,24 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       color: GREYBOX_COLORS.goal,
       align: 'center'
     }),
+    createShapeEntity({
+      id: 'entHudGroup',
+      scriptId: 'hudGroup',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createTextEntity({
       id: 'entStatusText',
       scriptId: 'statusText',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: 0,
       y: -460,
       width: 480,
@@ -228,8 +276,14 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_zones', scriptId: 'zonesLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_world_items', scriptId: 'itemsLayer', zIndex: 1, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -243,7 +297,7 @@ export function buildPointerDragTemplate({ projectId, projectName, description =
     tags: ['Untagged', 'Draggable', 'dropZone'],
     scenes: [mainScene],
     prefabs: [],
-    scripts: [script],
+    scripts: [dragScript, zoneScript],
     folders: []
   });
 }

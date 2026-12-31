@@ -45,11 +45,12 @@ export function useTab() {
     },
 
     tilemap: {
-      left: null,
+      left: markRaw(SceneHierarchy),
+      leftTitle: 'Hierarchy',
       right: markRaw(TilemapPanel),
-      rightTitle: 'Tile Palette',
+      rightTitle: 'Tilemap',
       center: markRaw(CanvasView),
-      showBottom: false,
+      showBottom: true,
       overlay: {
         showCoords: true,
         showGrid: false,

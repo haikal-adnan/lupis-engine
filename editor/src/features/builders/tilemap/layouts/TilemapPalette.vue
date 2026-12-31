@@ -1,40 +1,44 @@
 <template>
-  <PropertySection title="Tile Palette" :icon="Grid" :showMenu="false">
+  <div class="w-full h-full flex flex-col bg-background overflow-hidden select-none">
     
-    <div class="flex gap-1 p-1 border-b border-border bg-muted/10">
-      <IconButton 
-        :active="effectiveMode === 'select'" 
-        tooltip="Select Tile (V)"
-        @click="setPaletteMode('select')"
-      >
-        <MousePointer2 class="w-4 h-4" />
-      </IconButton>
+    <div class="h-9 shrink-0 flex items-center justify-between gap-2 px-2 border-b border-border bg-muted/10">
+      <div class="flex items-center gap-1">
+        <IconButton 
+          :active="effectiveMode === 'select'" 
+          tooltip="Select Tile (V)"
+          @click="setPaletteMode('select')"
+        >
+          <MousePointer2 class="w-4 h-4" />
+        </IconButton>
 
-      <IconButton 
-        :active="effectiveMode === 'pan'" 
-        tooltip="Pan View (Space)"
-        @click="setPaletteMode('pan')"
-      >
-        <Hand class="w-4 h-4" />
-      </IconButton>
+        <IconButton 
+          :active="effectiveMode === 'pan'" 
+          tooltip="Pan View (Space)"
+          @click="setPaletteMode('pan')"
+        >
+          <Hand class="w-4 h-4" />
+        </IconButton>
 
-      <div class="h-4 w-[1px] bg-border my-auto mx-0.5"></div>
+        <div class="h-4 w-[1px] bg-border my-auto mx-0.5"></div>
 
-      <IconButton 
-        :active="showPaletteGrid" 
-        :tooltip="showPaletteGrid ? 'Hide Grid' : 'Show Grid'"
-        @click="togglePaletteGrid"
-      >
-        <Grid3x3 class="w-4 h-4" />
-      </IconButton>
+        <IconButton 
+          :active="showPaletteGrid" 
+          :tooltip="showPaletteGrid ? 'Hide Grid' : 'Show Grid'"
+          @click="togglePaletteGrid"
+        >
+          <Grid3x3 class="w-4 h-4" />
+        </IconButton>
+      </div>
+
+      <BaseButton variant="outline" class="h-6 text-[10px] px-2" @click="handleReset">Reset View</BaseButton>
     </div>
 
     <div 
       ref="viewportRef"
-      class="relative w-full aspect-square bg-muted/20 border-b border-border overflow-hidden outline-none touch-none"
+      class="relative flex-1 min-h-0 w-full bg-muted/20 overflow-hidden outline-none touch-none"
       :class="cursorClass"
-      @wheel.prevent="handleWheel"
-      @pointerdown="onPointerDown"
+      @wheel.prevent="onUserWheel"
+      @pointerdown="onUserPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
@@ -49,7 +53,7 @@
           v-if="currentTextureUrl" 
           :src="currentTextureUrl" 
           class="block max-w-none select-none pointer-events-none" 
-          @load="resetView" 
+          @load="onImageLoad" 
         />
         <div v-else class="flex items-center justify-center w-full h-full text-xs text-muted-foreground">
           No Texture Selected
@@ -73,17 +77,14 @@
       </div>
     </div>
 
-    <PropertyRow label="View Control">
-        <BaseButton variant="outline" class="h-6 text-[10px] w-full" @click="resetView">Reset View</BaseButton>
-    </PropertyRow>
-
-  </PropertySection>
+  </div>
 </template>
 
 <script setup>
-import { Grid, Hand, MousePointer2, Grid3x3 } from 'lucide-vue-next';
+import { onMounted, onBeforeUnmount } from 'vue';
+import { Hand, MousePointer2, Grid3x3 } from 'lucide-vue-next';
 import { useTilemapLogic } from '@builders/builders.js';
-import { PropertySection, PropertyRow, BaseButton, IconButton } from '@components/components.js';
+import { BaseButton, IconButton } from '@components/components.js';
 
 const { 
   currentTextureUrl, viewportRef, viewScale, containerStyle,
@@ -92,6 +93,46 @@ const {
   isHovering, resetView, handleWheel, setPaletteMode,
   onPointerDown, onPointerMove, onPointerUp, onPointerLeave 
 } = useTilemapLogic();
+
+let ro = null;
+let autoCenter = true;
+
+const centerIfAuto = () => {
+  if (!autoCenter) return;
+  resetView();
+};
+
+const handleReset = () => {
+  autoCenter = true;
+  resetView();
+};
+
+const onImageLoad = (e) => {
+  autoCenter = true;
+  resetView(e);
+};
+
+const onUserPointerDown = (e) => {
+  autoCenter = false;
+  onPointerDown(e);
+};
+
+const onUserWheel = (e) => {
+  autoCenter = false;
+  handleWheel(e);
+};
+
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined' && viewportRef.value) {
+    ro = new ResizeObserver(centerIfAuto);
+    ro.observe(viewportRef.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  ro?.disconnect();
+  ro = null;
+});
 </script>
 
 <style scoped>

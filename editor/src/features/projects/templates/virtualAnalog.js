@@ -12,8 +12,10 @@ import {
 } from './templateHelpers.js';
 
 export function buildVirtualAnalogTemplate({ projectId, projectName, description = '' }) {
-  const sceneId = 'scene_main_' + Date.now();
-  const scriptId = 'script_analogController_' + Date.now();
+  const ts = Date.now();
+  const sceneId = 'scene_main_' + ts;
+  const controllerScriptId = 'script_analogController_' + ts;
+  const cameraScriptId = 'script_analogCamera_' + ts;
 
   const cameraFollow = createNodeFromBlueprint('actionCameraFollow', {
     position: { x: 48, y: 48 },
@@ -33,16 +35,8 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
       isInteractive: true
     }
   });
-  const mulX = createNodeFromBlueprint('mathMultiply', {
-    position: { x: 336, y: 240 },
-    values: { v0: 0, v1: 320 }
-  });
-  const mulY = createNodeFromBlueprint('mathMultiply', {
-    position: { x: 336, y: 336 },
-    values: { v0: 0, v1: 320 }
-  });
   const moveNode = createNodeFromBlueprint('moveAndSlide', {
-    position: { x: 624, y: 240 },
+    position: { x: 336, y: 240 },
     values: { targetEntity: 'self', velocityX: 0, velocityY: 0, oneWayTag: '' }
   });
 
@@ -51,62 +45,72 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
     addInputs: ['rotation'],
     values: { targetEntity: 'self', rotation: 0 }
   });
-  const mulSpeed = createNodeFromBlueprint('mathMultiply', {
-    position: { x: 336, y: 576 },
-    values: { v0: 0, v1: 100 }
-  });
   const roundSpeed = createNodeFromBlueprint('mathRound', {
-    position: { x: 624, y: 576 },
+    position: { x: 336, y: 576 },
     values: { value: 0 }
   });
-  const fmtSpeed = createNodeFromBlueprint('stringFormat', {
-    position: { x: 912, y: 576 },
-    values: { format: 'Speed: {v0}%' }
+  const setSpeedPct = createNodeFromBlueprint('variableSet', {
+    position: { x: 624, y: 480 },
+    rootData: {
+      scope: 'Local',
+      variableId: 'speedPct',
+      items: [{ variableId: 'speedPct', value: 0, dataType: 'number' }]
+    }
   });
   const updateHud = createNodeFromBlueprint('setText', {
     position: { x: 912, y: 480 },
     addInputs: ['value'],
-    values: { targetEntity: 'hudReadout' }
+    values: { targetEntity: 'hudReadout', value: 'Speed: {local(speedPct)}%' }
   });
 
-  const script = createScriptTemplate({
-    id: scriptId,
+  const cameraScript = createScriptTemplate({
+    id: cameraScriptId,
+    projectId,
+    scriptId: 'analogCameraScript',
+    type: 'component',
+    localVariables: [],
+    nodes: [cameraFollow],
+    edges: [],
+    groups: []
+  });
+
+  const controllerScript = createScriptTemplate({
+    id: controllerScriptId,
     projectId,
     scriptId: 'analogControllerScript',
     type: 'component',
-    localVariables: [],
+    localVariables: [
+      { id: 'speedPct', name: 'speedPct', type: 'number', isExposed: true, defaultValue: 0 }
+    ],
     nodes: [
-      cameraFollow,
-      analog, mulX, mulY, moveNode,
-      setRotation, mulSpeed, roundSpeed, fmtSpeed, updateHud
+      analog, moveNode,
+      setRotation, roundSpeed, setSpeedPct, updateHud
     ],
     edges: [
       createEdge(analog.id, 'execOut', moveNode.id, 'execIn'),
-      createEdge(analog.id, 'axisX', mulX.id, 'v0'),
-      createEdge(analog.id, 'axisY', mulY.id, 'v0'),
-      createEdge(mulX.id, 'result', moveNode.id, 'velocityX'),
-      createEdge(mulY.id, 'result', moveNode.id, 'velocityY'),
+      createEdge(analog.id, 'axisX', moveNode.id, 'velocityX', { type: 'multiply', value: 320 }),
+      createEdge(analog.id, 'axisY', moveNode.id, 'velocityY', { type: 'multiply', value: 320 }),
 
       createEdge(analog.id, 'onChange', setRotation.id, 'execIn'),
       createEdge(analog.id, 'angle', setRotation.id, 'rotation'),
-      createEdge(setRotation.id, 'execOut', updateHud.id, 'execIn'),
-      createEdge(analog.id, 'magnitude', mulSpeed.id, 'v0'),
-      createEdge(mulSpeed.id, 'result', roundSpeed.id, 'value'),
-      createEdge(roundSpeed.id, 'result', fmtSpeed.id, 'v0'),
-      createEdge(fmtSpeed.id, 'result', updateHud.id, 'value')
+      createEdge(setRotation.id, 'execOut', setSpeedPct.id, 'execIn'),
+      createEdge(analog.id, 'magnitude', roundSpeed.id, 'value', { type: 'multiply', value: 100 }),
+      createEdge(roundSpeed.id, 'result', setSpeedPct.id, 'value'),
+      createEdge(setSpeedPct.id, 'execOut', updateHud.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Camera Follow', nodeIds: [cameraFollow.id], collapsed: false }),
-      createVisualGroup({ title: 'Virtual Analog Movement', nodeIds: [analog.id, mulX.id, mulY.id, moveNode.id], collapsed: false }),
-      createVisualGroup({ title: 'Facing & HUD Readout', nodeIds: [setRotation.id, mulSpeed.id, roundSpeed.id, fmtSpeed.id, updateHud.id], collapsed: false })
+      createVisualGroup({ title: 'Virtual Analog Movement', nodeIds: [analog.id, moveNode.id], collapsed: true }),
+      createVisualGroup({ title: 'Facing & HUD Readout', nodeIds: [setRotation.id, roundSpeed.id, setSpeedPct.id, updateHud.id], collapsed: true })
     ]
   });
 
-  const makeSolidBlock = (id, scriptIdVal, x, y, width, height) =>
+  const makeSolidBlock = (id, scriptIdVal, parentId, x, y, width, height) =>
     createShapeEntity({
       id,
       scriptId: scriptIdVal,
       type: 'world',
+      layerId: 'layer_world_arena',
+      parentId,
       x,
       y,
       width,
@@ -119,11 +123,26 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
     });
 
   const entities = [
-    createBackgroundEntity({ type: 'world' }),
+    createBackgroundEntity({ type: 'world', layerId: 'layer_world_bg' }),
+    createShapeEntity({
+      id: 'entCameraRig',
+      scriptId: 'cameraRig',
+      type: 'world',
+      layerId: 'layer_world_actors',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      visible: false,
+      components: {
+        ScriptController: { data: [{ assetId: cameraScriptId, active: true }] }
+      }
+    }),
     createShapeEntity({
       id: 'entPlayer',
       scriptId: 'player',
       type: 'world',
+      layerId: 'layer_world_actors',
       shapeType: 'circle',
       x: 960,
       y: 540,
@@ -135,19 +154,44 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
       components: {
         Physics: { enabled: true, motionMode: 'topdown', type: 'dynamic', gravityScale: 0, drag: 6 },
         Collider: { data: [{ type: 'solid', width: 48, height: 48, enabled: true }] },
-        ScriptController: { data: [{ assetId: scriptId, active: true }] }
+        ScriptController: { data: [{ assetId: controllerScriptId, active: true }] }
       }
     }),
-    makeSolidBlock('entWallTop', 'wallTop', 960, 120, 1400, 32),
-    makeSolidBlock('entWallBottom', 'wallBottom', 960, 960, 1400, 32),
-    makeSolidBlock('entWallLeft', 'wallLeft', 260, 540, 32, 840),
-    makeSolidBlock('entWallRight', 'wallRight', 1660, 540, 32, 840),
-    makeSolidBlock('entPillar1', 'pillar1', 720, 420, 96, 96),
-    makeSolidBlock('entPillar2', 'pillar2', 1220, 640, 96, 96),
+    createShapeEntity({
+      id: 'entWallsGroup',
+      scriptId: 'wallsGroup',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeSolidBlock('entWallTop', 'wallTop', 'entWallsGroup', 960, 120, 1400, 32),
+    makeSolidBlock('entWallBottom', 'wallBottom', 'entWallsGroup', 960, 960, 1400, 32),
+    makeSolidBlock('entWallLeft', 'wallLeft', 'entWallsGroup', 260, 540, 32, 840),
+    makeSolidBlock('entWallRight', 'wallRight', 'entWallsGroup', 1660, 540, 32, 840),
+    createShapeEntity({
+      id: 'entObstaclesGroup',
+      scriptId: 'obstaclesGroup',
+      type: 'world',
+      layerId: 'layer_world_arena',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    makeSolidBlock('entPillar1', 'pillar1', 'entObstaclesGroup', 720, 420, 96, 96),
+    makeSolidBlock('entPillar2', 'pillar2', 'entObstaclesGroup', 1220, 640, 96, 96),
     createShapeEntity({
       id: 'entAnalogBase',
       scriptId: 'analogBase',
       type: 'ui',
+      layerId: 'layer_ui_controls',
       shapeType: 'circle',
       x: -740,
       y: 320,
@@ -163,6 +207,7 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
       id: 'entAnalogKnob',
       scriptId: 'analogKnob',
       type: 'ui',
+      layerId: 'layer_ui_controls',
       parentId: 'entAnalogBase',
       shapeType: 'circle',
       x: 0,
@@ -172,10 +217,24 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
       zIndex: 2,
       color: GREYBOX_COLORS.player
     }),
+    createShapeEntity({
+      id: 'entHudGroup',
+      scriptId: 'hudGroup',
+      type: 'ui',
+      layerId: 'layer_ui_hud',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
     createTextEntity({
       id: 'entHudReadout',
       scriptId: 'hudReadout',
       type: 'ui',
+      layerId: 'layer_ui_hud',
+      parentId: 'entHudGroup',
       x: -720,
       y: -476,
       width: 260,
@@ -193,8 +252,15 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
       id: sceneId,
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_arena', scriptId: 'arenaLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_world_actors', scriptId: 'actorLayer', zIndex: 1, visible: true, locked: false }
+      ],
+      layersUI: [
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_ui_controls', scriptId: 'controlsLayer', zIndex: 10, visible: true, locked: false }
+      ],
       entities
     },
     projectId
@@ -208,7 +274,7 @@ export function buildVirtualAnalogTemplate({ projectId, projectName, description
     tags: ['Untagged', 'Player', 'Solid'],
     scenes: [mainScene],
     prefabs: [],
-    scripts: [script],
+    scripts: [controllerScript, cameraScript],
     folders: []
   });
 }

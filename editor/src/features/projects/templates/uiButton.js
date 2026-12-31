@@ -12,8 +12,10 @@ import {
 } from './templateHelpers.js';
 
 export function buildUIButtonTemplate({ projectId, projectName, description = '' }) {
-  const sceneId = 'scene_main_' + Date.now();
-  const scriptId = 'script_uiControls_' + Date.now();
+  const ts = Date.now();
+  const sceneId = 'scene_main_' + ts;
+  const progressScriptId = 'script_uiProgress_' + ts;
+  const widgetsScriptId = 'script_uiWidgets_' + ts;
 
   const loadStorage = createNodeFromBlueprint('storageGet', {
     position: { x: 48, y: 48 },
@@ -32,14 +34,10 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     position: { x: 624, y: 48 },
     values: { targetEntity: 'progressFill', value: 0, maxValue: 100, maxWidth: 400 }
   });
-  const initCounterFmt = createNodeFromBlueprint('stringFormat', {
-    position: { x: 624, y: 144 },
-    values: { format: 'Progress: {v0} / 100' }
-  });
   const initCounterText = createNodeFromBlueprint('setText', {
     position: { x: 912, y: 48 },
     addInputs: ['value'],
-    values: { targetEntity: 'counterText' }
+    values: { targetEntity: 'counterText', value: 'Progress: {local(progress)} / 100' }
   });
 
   const btnEffect = createNodeFromBlueprint('uiButtonScaleEffect', {
@@ -47,20 +45,13 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     rootData: { execInMode: 'onTick' },
     values: { targetEntity: 'actionBtn', useRaycast: true, scaleNormal: 1, scaleHover: 1.05, scalePressed: 0.95, lerpSpeed: 0.25 }
   });
-  const getProgress = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 384 },
-    rootData: {
-      scope: 'Local',
-      variableId: 'progress',
-      items: [{ variableId: 'progress', value: null, dataType: 'number' }]
-    }
-  });
-  const addStep = createNodeFromBlueprint('mathAdd', {
-    position: { x: 336, y: 384 },
-    values: { v0: 0, v1: 10 }
-  });
   const clampProgress = createNodeFromBlueprint('mathClamp', {
-    position: { x: 624, y: 384 },
+    position: { x: 336, y: 384 },
+    rootData: {
+      valueModes: { value: 'variable' },
+      variableBindings: { value: 'progress' },
+      variableModifiers: { value: { type: 'add', value: 10 } }
+    },
     values: { value: 0, min: 0, max: 100 }
   });
   const setProgressVar = createNodeFromBlueprint('variableSet', {
@@ -83,14 +74,10 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     position: { x: 1200, y: 288 },
     values: { signalName: 'progressUpdated', value: 0 }
   });
-  const counterFmt = createNodeFromBlueprint('stringFormat', {
-    position: { x: 1200, y: 384 },
-    values: { format: 'Progress: {v0} / 100' }
-  });
   const updateCounterText = createNodeFromBlueprint('setText', {
     position: { x: 1488, y: 288 },
     addInputs: ['value'],
-    values: { targetEntity: 'counterText' }
+    values: { targetEntity: 'counterText', value: 'Progress: {local(progress)} / 100' }
   });
 
   const onProgressSignal = createNodeFromBlueprint('eventOnSignal', {
@@ -147,42 +134,40 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       reverse: false
     }
   });
-  const sliderFmt = createNodeFromBlueprint('stringFormat', {
-    position: { x: 336, y: 1032 },
-    values: { format: 'Slider: {v0}' }
+  const setSliderVal = createNodeFromBlueprint('variableSet', {
+    position: { x: 336, y: 936 },
+    rootData: {
+      scope: 'Local',
+      variableId: 'sliderValue',
+      items: [{ variableId: 'sliderValue', value: 50, dataType: 'number' }]
+    }
   });
   const sliderTextUpdate = createNodeFromBlueprint('setText', {
     position: { x: 624, y: 936 },
     addInputs: ['value'],
-    values: { targetEntity: 'sliderText' }
+    values: { targetEntity: 'sliderText', value: 'Slider: {local(sliderValue)}' }
   });
 
-  const script = createScriptTemplate({
-    id: scriptId,
+  const progressScript = createScriptTemplate({
+    id: progressScriptId,
     projectId,
-    scriptId: 'uiControlsScript',
+    scriptId: 'uiProgressScript',
     type: 'component',
     localVariables: [
-      { id: 'progress', name: 'progress', type: 'number', isExposed: false, defaultValue: 0 }
+      { id: 'progress', name: 'progress', type: 'number', isExposed: true, defaultValue: 0 }
     ],
     nodes: [
-      loadStorage, initProgressVar, initBarFill, initCounterFmt, initCounterText,
-      btnEffect, getProgress, addStep, clampProgress, setProgressVar, updateBarFill,
-      saveProgress, emitUpdated, counterFmt, updateCounterText,
-      onProgressSignal, notifyUpdated,
-      toggleSwitch, panelColorOn, panelColorOff,
-      sliderNode, sliderFmt, sliderTextUpdate
+      loadStorage, initProgressVar, initBarFill, initCounterText,
+      btnEffect, clampProgress, setProgressVar, updateBarFill,
+      saveProgress, emitUpdated, updateCounterText,
+      onProgressSignal, notifyUpdated
     ],
     edges: [
       createEdge(loadStorage.id, 'value', initProgressVar.id, 'value'),
       createEdge(initProgressVar.id, 'execOut', initBarFill.id, 'execIn'),
       createEdge(initProgressVar.id, 'valueOut', initBarFill.id, 'value'),
       createEdge(initBarFill.id, 'execOut', initCounterText.id, 'execIn'),
-      createEdge(initProgressVar.id, 'valueOut', initCounterFmt.id, 'v0'),
-      createEdge(initCounterFmt.id, 'result', initCounterText.id, 'value'),
 
-      createEdge(getProgress.id, 'value', addStep.id, 'v0'),
-      createEdge(addStep.id, 'result', clampProgress.id, 'value'),
       createEdge(clampProgress.id, 'result', setProgressVar.id, 'value'),
       createEdge(btnEffect.id, 'onClick', setProgressVar.id, 'execIn'),
       createEdge(setProgressVar.id, 'execOut', updateBarFill.id, 'execIn'),
@@ -192,57 +177,73 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       createEdge(saveProgress.id, 'execOut', emitUpdated.id, 'execIn'),
       createEdge(setProgressVar.id, 'valueOut', emitUpdated.id, 'value'),
       createEdge(emitUpdated.id, 'execOut', updateCounterText.id, 'execIn'),
-      createEdge(setProgressVar.id, 'valueOut', counterFmt.id, 'v0'),
-      createEdge(counterFmt.id, 'result', updateCounterText.id, 'value'),
 
-      createEdge(onProgressSignal.id, 'execOut', notifyUpdated.id, 'execIn'),
-
-      createEdge(toggleSwitch.id, 'onOn', panelColorOn.id, 'execIn'),
-      createEdge(toggleSwitch.id, 'onOff', panelColorOff.id, 'execIn'),
-
-      createEdge(sliderNode.id, 'onChanged', sliderTextUpdate.id, 'execIn'),
-      createEdge(sliderNode.id, 'value', sliderFmt.id, 'v0'),
-      createEdge(sliderFmt.id, 'result', sliderTextUpdate.id, 'value')
+      createEdge(onProgressSignal.id, 'execOut', notifyUpdated.id, 'execIn')
     ],
     groups: [
       createVisualGroup({
         title: 'Load Saved Progress',
-        nodeIds: [loadStorage.id, initProgressVar.id, initBarFill.id, initCounterFmt.id, initCounterText.id],
-        collapsed: false
+        nodeIds: [loadStorage.id, initProgressVar.id, initBarFill.id, initCounterText.id],
+        collapsed: true
       }),
       createVisualGroup({
         title: 'Button Press & Progress',
         nodeIds: [
-          btnEffect.id, getProgress.id, addStep.id, clampProgress.id,
+          btnEffect.id, clampProgress.id,
           setProgressVar.id, updateBarFill.id, saveProgress.id,
-          emitUpdated.id, counterFmt.id, updateCounterText.id
+          emitUpdated.id, updateCounterText.id
         ],
-        collapsed: false
+        collapsed: true
       }),
       createVisualGroup({
         title: 'Signal Notification',
         nodeIds: [onProgressSignal.id, notifyUpdated.id],
-        collapsed: false
-      }),
+        collapsed: true
+      })
+    ]
+  });
+
+  const widgetsScript = createScriptTemplate({
+    id: widgetsScriptId,
+    projectId,
+    scriptId: 'uiWidgetsScript',
+    type: 'component',
+    localVariables: [
+      { id: 'sliderValue', name: 'sliderValue', type: 'number', isExposed: true, defaultValue: 50 }
+    ],
+    nodes: [
+      toggleSwitch, panelColorOn, panelColorOff,
+      sliderNode, setSliderVal, sliderTextUpdate
+    ],
+    edges: [
+      createEdge(toggleSwitch.id, 'onOn', panelColorOn.id, 'execIn'),
+      createEdge(toggleSwitch.id, 'onOff', panelColorOff.id, 'execIn'),
+
+      createEdge(sliderNode.id, 'onChanged', setSliderVal.id, 'execIn'),
+      createEdge(sliderNode.id, 'value', setSliderVal.id, 'value'),
+      createEdge(setSliderVal.id, 'execOut', sliderTextUpdate.id, 'execIn')
+    ],
+    groups: [
       createVisualGroup({
         title: 'Toggle Switch',
         nodeIds: [toggleSwitch.id, panelColorOn.id, panelColorOff.id],
-        collapsed: false
+        collapsed: true
       }),
       createVisualGroup({
         title: 'Slider Control',
-        nodeIds: [sliderNode.id, sliderFmt.id, sliderTextUpdate.id],
-        collapsed: false
+        nodeIds: [sliderNode.id, setSliderVal.id, sliderTextUpdate.id],
+        collapsed: true
       })
     ]
   });
 
   const entities = [
-    createBackgroundEntity({ type: 'ui' }),
+    createBackgroundEntity({ type: 'ui', layerId: 'layer_ui_bg' }),
     createShapeEntity({
       id: 'entPanelBg',
       scriptId: 'panelBg',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       x: 0,
       y: 0,
       width: 760,
@@ -256,6 +257,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entTitleText',
       scriptId: 'titleText',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entPanelBg',
       x: 0,
       y: -210,
@@ -271,6 +273,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entActionBtn',
       scriptId: 'actionBtn',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entPanelBg',
       x: 0,
       y: -120,
@@ -283,6 +286,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entActionBtnLabel',
       scriptId: 'actionBtnLabel',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entActionBtn',
       x: 0,
       y: 0,
@@ -296,10 +300,24 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       alignLine: 'middle'
     }),
     createShapeEntity({
+      id: 'entProgressGroup',
+      scriptId: 'progressGroup',
+      type: 'ui',
+      layerId: 'layer_ui_widgets',
+      parentId: 'entPanelBg',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    createShapeEntity({
       id: 'entProgressBg',
       scriptId: 'progressBg',
       type: 'ui',
-      parentId: 'entPanelBg',
+      layerId: 'layer_ui_widgets',
+      parentId: 'entProgressGroup',
       x: 0,
       y: -50,
       width: 400,
@@ -311,6 +329,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entProgressFill',
       scriptId: 'progressFill',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entProgressBg',
       x: 0,
       y: 0,
@@ -325,7 +344,8 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entCounterText',
       scriptId: 'counterText',
       type: 'ui',
-      parentId: 'entPanelBg',
+      layerId: 'layer_ui_widgets',
+      parentId: 'entProgressGroup',
       x: 0,
       y: -10,
       width: 360,
@@ -340,6 +360,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entSwitchTrack',
       scriptId: 'switchTrack',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entPanelBg',
       x: 0,
       y: 60,
@@ -352,6 +373,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entSwitchKnob',
       scriptId: 'switchKnob',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entSwitchTrack',
       shapeType: 'circle',
       x: -24,
@@ -365,6 +387,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entSwitchLabel',
       scriptId: 'switchLabel',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entSwitchTrack',
       x: 92,
       y: 0,
@@ -378,10 +401,24 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       alignLine: 'middle'
     }),
     createShapeEntity({
+      id: 'entSliderGroup',
+      scriptId: 'sliderGroup',
+      type: 'ui',
+      layerId: 'layer_ui_widgets',
+      parentId: 'entPanelBg',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      opacity: 0,
+      fillOpacity: 0
+    }),
+    createShapeEntity({
       id: 'entSliderBar',
       scriptId: 'sliderBar',
       type: 'ui',
-      parentId: 'entPanelBg',
+      layerId: 'layer_ui_widgets',
+      parentId: 'entSliderGroup',
       x: 0,
       y: 140,
       width: 320,
@@ -393,6 +430,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entSliderHandle',
       scriptId: 'sliderHandle',
       type: 'ui',
+      layerId: 'layer_ui_widgets',
       parentId: 'entSliderBar',
       shapeType: 'circle',
       x: 0,
@@ -406,7 +444,8 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entSliderText',
       scriptId: 'sliderText',
       type: 'ui',
-      parentId: 'entPanelBg',
+      layerId: 'layer_ui_widgets',
+      parentId: 'entSliderGroup',
       x: 0,
       y: 180,
       width: 240,
@@ -421,6 +460,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       id: 'entUiController',
       scriptId: 'uiController',
       type: 'world',
+      layerId: 'layer_world_controller',
       x: 0,
       y: 0,
       width: 16,
@@ -428,7 +468,10 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       visible: false,
       components: {
         ScriptController: {
-          data: [{ assetId: scriptId, active: true }]
+          data: [
+            { assetId: progressScriptId, active: true },
+            { assetId: widgetsScriptId, active: true }
+          ]
         }
       }
     })
@@ -440,10 +483,11 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
       scriptId: 'mainScene',
       settings: { backgroundColor: GREYBOX_COLORS.background },
       layersWorld: [
-        { id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }
+        { id: 'layer_world_controller', scriptId: 'controllerLayer', zIndex: 0, visible: true, locked: false }
       ],
       layersUI: [
-        { id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }
+        { id: 'layer_ui_bg', scriptId: 'uiBgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_ui_widgets', scriptId: 'uiWidgetsLayer', zIndex: 0, visible: true, locked: false }
       ],
       entities
     },
@@ -458,7 +502,7 @@ export function buildUIButtonTemplate({ projectId, projectName, description = ''
     tags: ['Untagged', 'UI'],
     scenes: [mainScene],
     prefabs: [],
-    scripts: [script],
+    scripts: [progressScript, widgetsScript],
     folders: []
   });
 }

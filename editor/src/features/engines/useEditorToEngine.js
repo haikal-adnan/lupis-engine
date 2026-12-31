@@ -120,6 +120,18 @@ export function useEditorToEngine(projectStore, sceneStore, assetStore, workspac
               }))
             });
             break;
+          case 'replaceActiveTab':
+            engineBridge.updateEditorState({
+              tabs: workspaceStore.tabs.map(t => ({
+                id: t.id,
+                name: t.name,
+                type: t.type,
+                fixed: !!t.fixed,
+                entityId: t.entityId
+              })),
+              activeTabId: workspaceStore.activeTabId
+            });
+            break;
           case 'setTool': engineBridge.updateEditorState({ activeTool: args[0] }); break;
           case 'setContextOpacity': engineBridge.updateEditorState({ tilemapContext: { opacity: args[0] } }); break;
           case 'toggleContextVisibility': engineBridge.updateEditorState({ tilemapContext: { showOthers: workspaceStore.tilemapContext.showOthers } }); break;

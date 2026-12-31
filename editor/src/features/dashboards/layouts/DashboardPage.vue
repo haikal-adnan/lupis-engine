@@ -521,6 +521,7 @@ const processImport = async (file) => {
     <!-- Popup Create Project -->
     <CreateNewProjectPop 
       :is-open="isCreatePopupOpen"
+      :existing-names="projects.map(p => p.name)"
       @close="isCreatePopupOpen = false"
       @create="handleCreateProject"
     />

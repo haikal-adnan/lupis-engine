@@ -10,7 +10,8 @@ const SHAPE_TOOLS = new Set(['hand', 'select', 'move', 'point', 'line', 'segment
 
 const ALLOWED_BOTTOM_TABS_BY_TYPE = {
   animator: ['timeline', 'assets'],
-  diagram: ['nodes', 'console']
+  diagram: ['nodes', 'console'],
+  tilemap: ['assets', 'palette']
 };
 
 export const getAllowedBottomTabs = (tabType) => {
@@ -261,6 +262,28 @@ export const useWorkspaceStore = defineStore('workspace', {
         });
         this.setActiveTab(tabData.id);
       }
+    },
+
+    replaceActiveTab(tabData) {
+      const currentTab = this.tabs.find(t => t.id === this.activeTabId);
+      if (!currentTab || currentTab.fixed) {
+        this.openTab(tabData);
+        return;
+      }
+      if (String(currentTab.id) === String(tabData.id)) return;
+
+      const existingIndex = this.tabs.findIndex(t => String(t.id) === String(tabData.id));
+      if (existingIndex !== -1) {
+        const currentIndex = this.tabs.findIndex(t => t.id === currentTab.id);
+        if (currentIndex !== -1) this.tabs.splice(currentIndex, 1);
+        this.activeTabId = tabData.id;
+      } else {
+        currentTab.id = tabData.id;
+        currentTab.name = tabData.name;
+        currentTab.type = tabData.type;
+        this.activeTabId = tabData.id;
+      }
+      this.clearTileSelection();
     },
 
     // Updates tile selection rect and switches tool to brush

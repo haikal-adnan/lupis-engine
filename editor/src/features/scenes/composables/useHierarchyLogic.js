@@ -44,6 +44,7 @@ export function useHierarchyLogic() {
         parentId: e.parentId || null,
         layerId: e.layerId,
         prefabId: e.prefabId || null,
+        hasTilemap: Boolean(e.components?.Tilemap),
         visible: e.visible,
         locked: e.locked,
         active: e.active,

@@ -5,7 +5,7 @@
     class="w-full h-full relative overflow-hidden font-sans select-none touch-none transition-colors duration-300"
     :class="[
       isDark ? 'bg-[#1e1e1e]' : 'bg-gray-50',
-      interaction.mode === 'pan' || activeMobileTool === 'pan' ? 'cursor-grabbing' : 'cursor-default'
+      interaction.mode === 'pan' || effectiveMobileTool === 'pan' ? 'cursor-grabbing' : 'cursor-default'
     ]"
     @pointerdown="handleCanvasPointerDown"
     @wheel.prevent="handleWheel"
@@ -296,7 +296,7 @@
           :is-dimmed="!graphPrefs.muteSelectionDimming && relatedIdSet ? !relatedIdSet.has(node.id) : false" 
           :is-dragging="interaction.mode === 'drag' && selectedNodeIdSet.has(node.id)"
           :pending-port="pendingPort"
-          :connect-mode="activeMobileTool === 'connect'"
+          :connect-mode="effectiveMobileTool === 'connect'"
           :is-port-compatible="isTypeCompatible"
           :large-touch="largeTouchActive"
           :is-exec-in-connected="connectedInputPortSet.has(`${node.id}:execIn`)"
@@ -387,6 +387,7 @@ const workspaceStore = useWorkspaceStore()
 
 const largeTouchActive = computed(() => Boolean(mobilePrefs.largeTouchHandles && (isPhoneDevice.value || showFloatingToolbar.value)))
 const isTouchMode = computed(() => Boolean(isPhoneDevice.value || showFloatingToolbar.value))
+const effectiveMobileTool = computed(() => showFloatingToolbar.value ? activeMobileTool.value : null)
 const pendingPort = ref(null)
 
 const validationByNodeId = computed(() => {
@@ -612,11 +613,11 @@ const toggleGroupCollapsed = (group) => {
 }
 
 const handleGroupHeaderPointerDown = (e, group) => {
-  if (activeMobileTool.value === 'pan') {
+  if (effectiveMobileTool.value === 'pan') {
     startPan(e)
     return
   }
-  if (activeMobileTool.value === 'connect') return
+  if (effectiveMobileTool.value === 'connect') return
   if (e.button === 0) {
     startDragGroupHeader(e, group)
   }
@@ -699,13 +700,13 @@ const handleCanvasPointerDown = (e) => {
     }
   }
 
-  if (e.button === 1 || activeMobileTool.value === 'pan') {
+  if (e.button === 1 || effectiveMobileTool.value === 'pan') {
     startPan(e)
     return
   }
 
   if (e.button === 0) {
-    if (pendingPort.value && activeMobileTool.value !== 'connect') {
+    if (pendingPort.value && effectiveMobileTool.value !== 'connect') {
       if (e.pointerType === 'touch') {
         canvasTapPendingClear = {
           pointerId: e.pointerId,
@@ -717,21 +718,21 @@ const handleCanvasPointerDown = (e) => {
         pendingPort.value = null
       }
     }
-    onCanvasMouseDown(e, { forceMarquee: activeMobileTool.value === 'marquee' })
+    onCanvasMouseDown(e, { forceMarquee: effectiveMobileTool.value === 'marquee' })
   }
 }
 
 const handleNodeDragStart = (e, node) => {
-  if (activeMobileTool.value === 'pan') {
+  if (effectiveMobileTool.value === 'pan') {
     startPan(e)
     return
   }
-  if (activeMobileTool.value === 'connect') return
+  if (effectiveMobileTool.value === 'connect') return
   startDragNode(e, node)
 }
 
 const handleEdgePointerDown = (e, edge) => {
-  if (activeMobileTool.value === 'pan') {
+  if (effectiveMobileTool.value === 'pan') {
     startPan(e)
     return
   }
@@ -740,14 +741,14 @@ const handleEdgePointerDown = (e, edge) => {
 
 const handlePortStart = (e, nodeId, portId, portType) => {
   clearSuppressClick()
-  if (activeMobileTool.value === 'pan') {
+  if (effectiveMobileTool.value === 'pan') {
     startPan(e)
     return
   }
   const port = getPortById(nodeId, portId, portType)
   if (port && port.enabled === false) return
 
-  const useTapMode = activeMobileTool.value === 'connect' || (e.pointerType === 'touch' && mobilePrefs.tapToConnectPins)
+  const useTapMode = effectiveMobileTool.value === 'connect' || (e.pointerType === 'touch' && mobilePrefs.tapToConnectPins)
   if (useTapMode) {
     pendingPortDrag = {
       pointerId: e.pointerId,
@@ -768,8 +769,8 @@ const handlePortTap = (nodeId, portId, portType) => {
     clearSuppressClick()
     return
   }
-  if (activeMobileTool.value === 'pan') return
-  if (activeMobileTool.value !== 'connect' && !(mobilePrefs.tapToConnectPins && (isPhoneDevice.value || showFloatingToolbar.value))) {
+  if (effectiveMobileTool.value === 'pan') return
+  if (effectiveMobileTool.value !== 'connect' && !(mobilePrefs.tapToConnectPins && (isPhoneDevice.value || showFloatingToolbar.value))) {
     return
   }
   const port = getPortById(nodeId, portId, portType)
@@ -860,7 +861,7 @@ const handleGlobalPointerMove = (e) => {
 
 const handleGlobalPointerUp = (e) => {
   if (canvasTapPendingClear && e.pointerId === canvasTapPendingClear.pointerId) {
-    const shouldClear = !canvasTapPendingClear.cancelled && pendingPort.value && activeMobileTool.value !== 'connect' && activeMobileTool.value !== 'pan'
+    const shouldClear = !canvasTapPendingClear.cancelled && pendingPort.value && effectiveMobileTool.value !== 'connect' && effectiveMobileTool.value !== 'pan'
     canvasTapPendingClear = null
     if (shouldClear) {
       pendingPort.value = null
@@ -953,6 +954,18 @@ const applyCameraTransform = (cam) => {
 const CULL_MARGIN = 450
 const viewportSize = reactive({ width: 0, height: 0 })
 let panelResizeObserver = null
+let needsCenterOrigin = false
+
+const centerOrigin = (rect = null) => {
+  const r = rect || panelRef.value?.getBoundingClientRect() || getCachedRect()
+  if (!r || r.width <= 0 || r.height <= 0) return false
+  store.updateCamera({
+    x: Math.round(r.width * 0.5),
+    y: Math.round(r.height * 0.5),
+    scale: 1
+  })
+  return true
+}
 
 const getCullBounds = () => {
   const scale = Math.max(0.05, camera.value.scale || 1)
@@ -1183,27 +1196,49 @@ const onKeyDown = (e) => {
   handleKeyDown(e)
 }
 
+watch(
+  () => store.activeScript?.id,
+  (nextId, prevId) => {
+    if (!nextId || nextId === prevId) return
+    const rect = panelRef.value?.getBoundingClientRect() || getCachedRect()
+    if (!centerOrigin(rect)) {
+      needsCenterOrigin = true
+    } else {
+      needsCenterOrigin = false
+    }
+  }
+)
+
 onMounted(() => {
   setVisibleNodesProvider(() => visibleNodes.value)
   setCameraVisualListener(applyCameraTransform)
-  applyCameraTransform(localCamera)
+  const hasDefaultOrigin = localCamera.x === 0 && localCamera.y === 0 && localCamera.scale === 1
   if (panelRef.value) {
     const rect = panelRef.value.getBoundingClientRect()
     updateCachedRect(rect)
     viewportSize.width = rect.width || 0
     viewportSize.height = rect.height || 0
+    if (hasDefaultOrigin && !centerOrigin(rect)) {
+      needsCenterOrigin = true
+    }
     if (typeof ResizeObserver !== 'undefined') {
       panelResizeObserver = new ResizeObserver((entries) => {
         const entry = entries[0]
         if (entry?.contentRect) {
           viewportSize.width = entry.contentRect.width || 0
           viewportSize.height = entry.contentRect.height || 0
-          updateCachedRect(panelRef.value?.getBoundingClientRect())
+          const nextRect = panelRef.value?.getBoundingClientRect()
+          updateCachedRect(nextRect)
+          if (needsCenterOrigin && viewportSize.width > 0 && viewportSize.height > 0) {
+            needsCenterOrigin = false
+            centerOrigin(nextRect || entry.contentRect)
+          }
         }
       })
       panelResizeObserver.observe(panelRef.value)
     }
   }
+  applyCameraTransform(localCamera)
   window.addEventListener('pointermove', handleGlobalPointerMove)
   window.addEventListener('pointerup', handleGlobalPointerUp)
   window.addEventListener('pointercancel', handleGlobalPointerUp)

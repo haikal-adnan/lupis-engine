@@ -130,22 +130,30 @@ test.describe('Project Management E2E', () => {
     await expect(card).toHaveCount(0);
   });
 
-  test('[Bad Path] disables submission when project name is empty', async ({ controls, dashboard }) => {
+  test('uses random 2-word placeholder name when project name is empty', async ({ page, controls, dashboard }) => {
     // Act
     await controls.clickButton('create-project-btn');
     const modal = dashboard.createModal;
     await expect(modal).toBeVisible();
 
+    const nameInput = modal.getByTestId('project-name-input').locator('input');
     const submitBtn = modal.getByTestId('submit-create-project-btn');
 
-    // Assert
-    await expect(submitBtn).toBeDisabled();
+    // Assert input is empty, placeholder is 2 words, and submission is enabled
+    await expect(nameInput).toHaveValue('');
+    const placeholderName = await nameInput.getAttribute('placeholder');
+    expect(placeholderName).toMatch(/^\S+\s+\S+$/);
+    await expect(submitBtn).toBeEnabled();
 
-    // Act
+    // Act: whitespace still falls back to placeholder name
     await controls.fillInput('project-name-input', '   ', modal);
+    await expect(submitBtn).toBeEnabled();
+    await controls.clickButton('submit-create-project-btn', modal);
 
-    // Assert
-    await expect(submitBtn).toBeDisabled();
+    // Assert redirect and card uses the placeholder name
+    await expect(page).toHaveURL(/\/editor\/.+/);
+    await dashboard.goto();
+    await expect(dashboard.card(placeholderName)).toBeVisible();
   });
 
   test('imports a .lupisproject file and verifies editor workspace data integrity', async ({ page, dashboard, popup, hierarchy, assets }) => {

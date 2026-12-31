@@ -17,8 +17,9 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
   const gameplaySceneId = 'scene_gameplay_' + ts;
   const gameOverSceneId = 'scene_gameOver_' + ts;
 
-  const menuFlowScriptId = 'script_menuFlow_' + ts;
+  const menuSceneScriptId = 'script_menuScene_' + ts;
   const gameplayFlowScriptId = 'script_gameplayFlow_' + ts;
+  const gameOverSceneScriptId = 'script_gameOverScene_' + ts;
 
   const mGetScene = createNodeFromBlueprint('getCurrentScene', { position: { x: 48, y: 48 } });
   const mSetActiveScene = createNodeFromBlueprint('variableSet', {
@@ -35,17 +36,13 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { mode: 'fade_in', duration: 0.25, color: GREYBOX_COLORS.background }
   });
 
-  const mGetActiveForMenu = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 240 },
-    rootData: {
-      scope: 'Local',
-      variableId: 'activeScene',
-      items: [{ variableId: 'activeScene', value: '', dataType: 'string' }]
-    }
-  });
   const mGuardMenu = createNodeFromBlueprint('stateMachineGuard', {
     position: { x: 336, y: 240 },
-    rootData: { execInMode: 'onTick' },
+    rootData: {
+      execInMode: 'onTick',
+      valueModes: { state: 'variable' },
+      variableBindings: { state: 'activeScene' }
+    },
     values: { state: '', allowedStates: 'mainMenu' }
   });
   const mPlayBtn = createNodeFromBlueprint('mouseEntityInteract', {
@@ -61,17 +58,13 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { sceneName: 'gameplay' }
   });
 
-  const mGetActiveForOver = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 432 },
-    rootData: {
-      scope: 'Local',
-      variableId: 'activeScene',
-      items: [{ variableId: 'activeScene', value: '', dataType: 'string' }]
-    }
-  });
   const mGuardOver = createNodeFromBlueprint('stateMachineGuard', {
     position: { x: 336, y: 432 },
-    rootData: { execInMode: 'onTick' },
+    rootData: {
+      execInMode: 'onTick',
+      valueModes: { state: 'variable' },
+      variableBindings: { state: 'activeScene' }
+    },
     values: { state: '', allowedStates: 'gameOver' }
   });
   const mRetryBtn = createNodeFromBlueprint('mouseEntityInteract', {
@@ -91,55 +84,72 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { sceneName: 'mainMenu' }
   });
 
-  const menuFlowScript = createScriptTemplate({
-    id: menuFlowScriptId,
+  const menuSceneScript = createScriptTemplate({
+    id: menuSceneScriptId,
     projectId,
-    scriptId: 'menuFlowScript',
+    scriptId: 'menuSceneScript',
     type: 'component',
     localVariables: [
-      { id: 'activeScene', name: 'activeScene', type: 'string', isExposed: false, defaultValue: '' }
+      { id: 'activeScene', name: 'activeScene', type: 'string', isExposed: true, defaultValue: '' }
     ],
     nodes: [
       mGetScene, mSetActiveScene, mFadeIn,
-      mGetActiveForMenu, mGuardMenu, mPlayBtn, mFadeOutPlay, mGoGameplay,
-      mGetActiveForOver, mGuardOver, mRetryBtn, mRetryScene, mBackMenuBtn, mBackMenuScene
+      mGuardMenu, mPlayBtn, mFadeOutPlay, mGoGameplay
     ],
     edges: [
       createEdge(mGetScene.id, 'sceneName', mSetActiveScene.id, 'value'),
       createEdge(mSetActiveScene.id, 'execOut', mFadeIn.id, 'execIn'),
 
-      createEdge(mGetActiveForMenu.id, 'value', mGuardMenu.id, 'state'),
       createEdge(mGuardMenu.id, 'onAllowed', mPlayBtn.id, 'execIn'),
       createEdge(mPlayBtn.id, 'onDown', mFadeOutPlay.id, 'execIn'),
-      createEdge(mFadeOutPlay.id, 'onComplete', mGoGameplay.id, 'execIn'),
+      createEdge(mFadeOutPlay.id, 'onComplete', mGoGameplay.id, 'execIn')
+    ],
+    groups: [
+      createVisualGroup({ title: 'Scene Init & Fade In', nodeIds: [mGetScene.id, mSetActiveScene.id, mFadeIn.id], collapsed: true }),
+      createVisualGroup({ title: 'Main Menu Actions', nodeIds: [mGuardMenu.id, mPlayBtn.id, mFadeOutPlay.id, mGoGameplay.id], collapsed: true })
+    ]
+  });
 
-      createEdge(mGetActiveForOver.id, 'value', mGuardOver.id, 'state'),
+  const gameOverSceneScript = createScriptTemplate({
+    id: gameOverSceneScriptId,
+    projectId,
+    scriptId: 'gameOverSceneScript',
+    type: 'component',
+    localVariables: [
+      { id: 'activeScene', name: 'activeScene', type: 'string', isExposed: true, defaultValue: '' }
+    ],
+    nodes: [
+      mGuardOver, mRetryBtn, mRetryScene, mBackMenuBtn, mBackMenuScene
+    ],
+    edges: [
       createEdge(mGuardOver.id, 'onAllowed', mRetryBtn.id, 'execIn'),
       createEdge(mRetryBtn.id, 'onDown', mRetryScene.id, 'execIn'),
       createEdge(mRetryBtn.id, 'execOut', mBackMenuBtn.id, 'execIn'),
       createEdge(mBackMenuBtn.id, 'onDown', mBackMenuScene.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Scene Init & Fade In', nodeIds: [mGetScene.id, mSetActiveScene.id, mFadeIn.id], collapsed: false }),
-      createVisualGroup({ title: 'Main Menu Actions', nodeIds: [mGetActiveForMenu.id, mGuardMenu.id, mPlayBtn.id, mFadeOutPlay.id, mGoGameplay.id], collapsed: false }),
       createVisualGroup({
         title: 'Game Over Actions',
-        nodeIds: [mGetActiveForOver.id, mGuardOver.id, mRetryBtn.id, mRetryScene.id, mBackMenuBtn.id, mBackMenuScene.id],
-        collapsed: false
+        nodeIds: [mGuardOver.id, mRetryBtn.id, mRetryScene.id, mBackMenuBtn.id, mBackMenuScene.id],
+        collapsed: true
       })
     ]
   });
 
-  const gGetScene = createNodeFromBlueprint('getCurrentScene', { position: { x: 48, y: 48 } });
-  const gFormatScene = createNodeFromBlueprint('stringFormat', {
-    position: { x: 48, y: 144 },
-    values: { format: 'Scene: {v0}' }
+  const gGetScene = createNodeFromBlueprint('getCurrentScene', { position: { x: 48, y: 144 } });
+  const gSetSceneVar = createNodeFromBlueprint('variableSet', {
+    position: { x: 48, y: 48 },
+    rootData: {
+      execInMode: 'onSceneStart',
+      scope: 'Local',
+      variableId: 'currentScene',
+      items: [{ variableId: 'currentScene', value: '', dataType: 'string' }]
+    }
   });
   const gSetSceneLabel = createNodeFromBlueprint('setText', {
     position: { x: 336, y: 48 },
     addInputs: ['value'],
-    rootData: { execInMode: 'onSceneStart' },
-    values: { targetEntity: 'sceneLabel' }
+    values: { targetEntity: 'sceneLabel', value: 'Scene: {local(currentScene)}' }
   });
   const gSetPlaying = createNodeFromBlueprint('variableSet', {
     position: { x: 624, y: 48 },
@@ -155,17 +165,13 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { mode: 'fade_in', duration: 0.25, color: GREYBOX_COLORS.background }
   });
 
-  const gGetStatePlaying = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 288 },
-    rootData: {
-      scope: 'Global',
-      variableId: 'gameState',
-      items: [{ variableId: 'gameState', value: null, dataType: 'string' }]
-    }
-  });
   const gGuardPlaying = createNodeFromBlueprint('stateMachineGuard', {
     position: { x: 336, y: 288 },
-    rootData: { execInMode: 'onTick' },
+    rootData: {
+      execInMode: 'onTick',
+      valueModes: { state: 'variable' },
+      variableBindings: { state: 'gameState' }
+    },
     values: { state: '', allowedStates: 'playing' }
   });
   const gPauseBtn = createNodeFromBlueprint('mouseEntityInteract', {
@@ -188,7 +194,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
   });
   const gFreezeWorld = createNodeFromBlueprint('freezeLayerInput', {
     position: { x: 1488, y: 288 },
-    values: { layer: 'worldLayer', inputType: 'all', active: true }
+    values: { layer: 'gameplayLayer', inputType: 'all', active: true }
   });
   const gPauseState = createNodeFromBlueprint('actionSetGameState', {
     position: { x: 1776, y: 288 },
@@ -205,17 +211,13 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     values: { sceneName: 'gameOver' }
   });
 
-  const gGetStatePaused = createNodeFromBlueprint('variableGet', {
-    position: { x: 48, y: 672 },
-    rootData: {
-      scope: 'Global',
-      variableId: 'gameState',
-      items: [{ variableId: 'gameState', value: null, dataType: 'string' }]
-    }
-  });
   const gGuardPaused = createNodeFromBlueprint('stateMachineGuard', {
     position: { x: 336, y: 672 },
-    rootData: { execInMode: 'onTick' },
+    rootData: {
+      execInMode: 'onTick',
+      valueModes: { state: 'variable' },
+      variableBindings: { state: 'gameState' }
+    },
     values: { state: '', allowedStates: 'paused' }
   });
   const gResumeBtn = createNodeFromBlueprint('mouseEntityInteract', {
@@ -238,7 +240,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
   });
   const gUnfreezeWorld = createNodeFromBlueprint('freezeLayerInput', {
     position: { x: 1488, y: 672 },
-    values: { layer: 'worldLayer', inputType: 'all', active: false }
+    values: { layer: 'gameplayLayer', inputType: 'all', active: false }
   });
   const gResumeState = createNodeFromBlueprint('actionSetGameState', {
     position: { x: 1776, y: 672 },
@@ -273,22 +275,23 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     projectId,
     scriptId: 'gameplayFlowScript',
     type: 'component',
-    localVariables: [],
+    localVariables: [
+      { id: 'currentScene', name: 'currentScene', type: 'string', isExposed: true, defaultValue: '' }
+    ],
     nodes: [
-      gGetScene, gFormatScene, gSetSceneLabel, gSetPlaying, gFadeIn,
-      gGetStatePlaying, gGuardPlaying, gPauseBtn, gSetPaused, gShowPauseLayer, gFreezeWorld, gPauseState,
+      gGetScene, gSetSceneVar, gSetSceneLabel, gSetPlaying, gFadeIn,
+      gGuardPlaying, gPauseBtn, gSetPaused, gShowPauseLayer, gFreezeWorld, gPauseState,
       gGameOverBtn, gGoGameOver,
-      gGetStatePaused, gGuardPaused, gResumeBtn, gSetPlayingAgain, gHidePauseLayer, gUnfreezeWorld, gResumeState,
+      gGuardPaused, gResumeBtn, gSetPlayingAgain, gHidePauseLayer, gUnfreezeWorld, gResumeState,
       gRestartBtn, gResumeBeforeRestart, gRestartScene,
       gMenuBtn, gResumeBeforeMenu, gGoMainMenu
     ],
     edges: [
-      createEdge(gGetScene.id, 'sceneName', gFormatScene.id, 'v0'),
-      createEdge(gFormatScene.id, 'result', gSetSceneLabel.id, 'value'),
+      createEdge(gGetScene.id, 'sceneName', gSetSceneVar.id, 'value'),
+      createEdge(gSetSceneVar.id, 'execOut', gSetSceneLabel.id, 'execIn'),
       createEdge(gSetSceneLabel.id, 'execOut', gSetPlaying.id, 'execIn'),
       createEdge(gSetPlaying.id, 'execOut', gFadeIn.id, 'execIn'),
 
-      createEdge(gGetStatePlaying.id, 'value', gGuardPlaying.id, 'state'),
       createEdge(gGuardPlaying.id, 'onAllowed', gPauseBtn.id, 'execIn'),
       createEdge(gPauseBtn.id, 'onDown', gSetPaused.id, 'execIn'),
       createEdge(gSetPaused.id, 'execOut', gShowPauseLayer.id, 'execIn'),
@@ -297,7 +300,6 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
 
       createEdge(gGameOverBtn.id, 'onDown', gGoGameOver.id, 'execIn'),
 
-      createEdge(gGetStatePaused.id, 'value', gGuardPaused.id, 'state'),
       createEdge(gGuardPaused.id, 'onAllowed', gResumeBtn.id, 'execIn'),
       createEdge(gResumeBtn.id, 'onDown', gSetPlayingAgain.id, 'execIn'),
       createEdge(gSetPlayingAgain.id, 'execOut', gHidePauseLayer.id, 'execIn'),
@@ -313,22 +315,22 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
       createEdge(gResumeBeforeMenu.id, 'execOut', gGoMainMenu.id, 'execIn')
     ],
     groups: [
-      createVisualGroup({ title: 'Gameplay Init', nodeIds: [gGetScene.id, gFormatScene.id, gSetSceneLabel.id, gSetPlaying.id, gFadeIn.id], collapsed: false }),
+      createVisualGroup({ title: 'Gameplay Init', nodeIds: [gGetScene.id, gSetSceneVar.id, gSetSceneLabel.id, gSetPlaying.id, gFadeIn.id], collapsed: true }),
       createVisualGroup({
         title: 'Pause Trigger',
-        nodeIds: [gGetStatePlaying.id, gGuardPlaying.id, gPauseBtn.id, gSetPaused.id, gShowPauseLayer.id, gFreezeWorld.id, gPauseState.id],
-        collapsed: false
+        nodeIds: [gGuardPlaying.id, gPauseBtn.id, gSetPaused.id, gShowPauseLayer.id, gFreezeWorld.id, gPauseState.id],
+        collapsed: true
       }),
-      createVisualGroup({ title: 'Game Over Trigger', nodeIds: [gGameOverBtn.id, gGoGameOver.id], collapsed: false }),
+      createVisualGroup({ title: 'Game Over Trigger', nodeIds: [gGameOverBtn.id, gGoGameOver.id], collapsed: true }),
       createVisualGroup({
         title: 'Pause Overlay Actions',
         nodeIds: [
-          gGetStatePaused.id, gGuardPaused.id,
+          gGuardPaused.id,
           gResumeBtn.id, gSetPlayingAgain.id, gHidePauseLayer.id, gUnfreezeWorld.id, gResumeState.id,
           gRestartBtn.id, gResumeBeforeRestart.id, gRestartScene.id,
           gMenuBtn.id, gResumeBeforeMenu.id, gGoMainMenu.id
         ],
-        collapsed: false
+        collapsed: true
       })
     ]
   });
@@ -374,14 +376,18 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
       id: mainMenuSceneId,
       scriptId: 'mainMenu',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [{ id: 'layer_world_controller', scriptId: 'controllerLayer', zIndex: 0, visible: true, locked: false }],
+      layersUI: [
+        { id: 'layer_ui_menu_bg', scriptId: 'menuBgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_ui_menu', scriptId: 'menuLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities: [
-        createBackgroundEntity({ id: 'entMenuBg', scriptId: 'menuBg', type: 'ui' }),
+        createBackgroundEntity({ id: 'entMenuBg', scriptId: 'menuBg', type: 'ui', layerId: 'layer_ui_menu_bg' }),
         createShapeEntity({
           id: 'entMenuPanel',
           scriptId: 'menuPanel',
           type: 'ui',
+          layerId: 'layer_ui_menu',
           x: 0,
           y: 0,
           width: 560,
@@ -395,6 +401,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           id: 'entMenuTitle',
           scriptId: 'menuTitle',
           type: 'ui',
+          layerId: 'layer_ui_menu',
           parentId: 'entMenuPanel',
           x: 0,
           y: -100,
@@ -406,17 +413,18 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           color: GREYBOX_COLORS.text,
           align: 'center'
         }),
-        ...makeButton('btnPlay', 0, 20, 220, 56, GREYBOX_COLORS.player, 'Play', 'entMenuPanel'),
+        ...makeButton('btnPlay', 0, 20, 220, 56, GREYBOX_COLORS.player, 'Play', 'entMenuPanel', 'layer_ui_menu'),
         createShapeEntity({
           id: 'entMenuController',
           scriptId: 'menuController',
           type: 'world',
+          layerId: 'layer_world_controller',
           x: 0,
           y: 0,
           width: 16,
           height: 16,
           visible: false,
-          components: { ScriptController: { data: [{ assetId: menuFlowScriptId, active: true }] } }
+          components: { ScriptController: { data: [{ assetId: menuSceneScriptId, active: true }] } }
         })
       ]
     },
@@ -428,17 +436,21 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
       id: gameplaySceneId,
       scriptId: 'gameplay',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
+      layersWorld: [
+        { id: 'layer_world_bg', scriptId: 'bgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_world_gameplay', scriptId: 'gameplayLayer', zIndex: 0, visible: true, locked: false }
+      ],
       layersUI: [
-        { id: 'layer_ui_default', scriptId: 'uiLayer', zIndex: 0, visible: true, locked: false },
+        { id: 'layer_ui_hud', scriptId: 'hudLayer', zIndex: 0, visible: true, locked: false },
         { id: 'layer_pause_overlay', scriptId: 'pauseLayer', zIndex: 10, active: false, visible: false, locked: false }
       ],
       entities: [
-        createBackgroundEntity({ id: 'entGameplayBg', scriptId: 'gameplayBg', type: 'world' }),
+        createBackgroundEntity({ id: 'entGameplayBg', scriptId: 'gameplayBg', type: 'world', layerId: 'layer_world_bg' }),
         createShapeEntity({
           id: 'entPlayerBox',
           scriptId: 'playerBox',
           type: 'world',
+          layerId: 'layer_world_gameplay',
           x: 960,
           y: 540,
           width: 80,
@@ -450,6 +462,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           id: 'entGameplayController',
           scriptId: 'gameplayController',
           type: 'world',
+          layerId: 'layer_world_gameplay',
           x: 0,
           y: 0,
           width: 16,
@@ -457,10 +470,24 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           visible: false,
           components: { ScriptController: { data: [{ assetId: gameplayFlowScriptId, active: true }] } }
         }),
+        createShapeEntity({
+          id: 'entTopHudGroup',
+          scriptId: 'topHudGroup',
+          type: 'ui',
+          layerId: 'layer_ui_hud',
+          x: 0,
+          y: 0,
+          width: 16,
+          height: 16,
+          opacity: 0,
+          fillOpacity: 0
+        }),
         createTextEntity({
           id: 'entSceneLabel',
           scriptId: 'sceneLabel',
           type: 'ui',
+          layerId: 'layer_ui_hud',
+          parentId: 'entTopHudGroup',
           x: -760,
           y: -476,
           width: 320,
@@ -470,8 +497,8 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           color: GREYBOX_COLORS.text,
           align: 'left'
         }),
-        ...makeButton('btnPause', 680, -468, 140, 44, GREYBOX_COLORS.solid, 'Pause'),
-        ...makeButton('btnGameOver', 840, -468, 140, 44, GREYBOX_COLORS.hazard, 'Game Over'),
+        ...makeButton('btnPause', 680, -468, 140, 44, GREYBOX_COLORS.solid, 'Pause', 'entTopHudGroup', 'layer_ui_hud'),
+        ...makeButton('btnGameOver', 840, -468, 140, 44, GREYBOX_COLORS.hazard, 'Game Over', 'entTopHudGroup', 'layer_ui_hud'),
 
         createShapeEntity({
           id: 'entPauseBackdrop',
@@ -530,14 +557,18 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
       id: gameOverSceneId,
       scriptId: 'gameOver',
       settings: { backgroundColor: GREYBOX_COLORS.background },
-      layersWorld: [{ id: 'layer_world_default', scriptId: 'worldLayer', visible: true, locked: false }],
-      layersUI: [{ id: 'layer_ui_default', scriptId: 'uiLayer', visible: true, locked: false }],
+      layersWorld: [{ id: 'layer_world_controller', scriptId: 'controllerLayer', zIndex: 0, visible: true, locked: false }],
+      layersUI: [
+        { id: 'layer_ui_gameover_bg', scriptId: 'gameOverBgLayer', zIndex: -10, visible: true, locked: false },
+        { id: 'layer_ui_gameover', scriptId: 'gameOverLayer', zIndex: 0, visible: true, locked: false }
+      ],
       entities: [
-        createBackgroundEntity({ id: 'entGameOverBg', scriptId: 'gameOverBg', type: 'ui' }),
+        createBackgroundEntity({ id: 'entGameOverBg', scriptId: 'gameOverBg', type: 'ui', layerId: 'layer_ui_gameover_bg' }),
         createShapeEntity({
           id: 'entGameOverPanel',
           scriptId: 'gameOverPanel',
           type: 'ui',
+          layerId: 'layer_ui_gameover',
           x: 0,
           y: 0,
           width: 520,
@@ -551,6 +582,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           id: 'entGameOverTitle',
           scriptId: 'gameOverTitle',
           type: 'ui',
+          layerId: 'layer_ui_gameover',
           parentId: 'entGameOverPanel',
           x: 0,
           y: -100,
@@ -562,18 +594,19 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
           color: GREYBOX_COLORS.hazard,
           align: 'center'
         }),
-        ...makeButton('btnRetry', 0, 0, 220, 52, GREYBOX_COLORS.player, 'Retry', 'entGameOverPanel'),
-        ...makeButton('btnBackMenu', 0, 72, 220, 52, GREYBOX_COLORS.solid, 'Main Menu', 'entGameOverPanel'),
+        ...makeButton('btnRetry', 0, 0, 220, 52, GREYBOX_COLORS.player, 'Retry', 'entGameOverPanel', 'layer_ui_gameover'),
+        ...makeButton('btnBackMenu', 0, 72, 220, 52, GREYBOX_COLORS.solid, 'Main Menu', 'entGameOverPanel', 'layer_ui_gameover'),
         createShapeEntity({
           id: 'entGameOverController',
           scriptId: 'gameOverController',
           type: 'world',
+          layerId: 'layer_world_controller',
           x: 0,
           y: 0,
           width: 16,
           height: 16,
           visible: false,
-          components: { ScriptController: { data: [{ assetId: menuFlowScriptId, active: true }] } }
+          components: { ScriptController: { data: [{ assetId: gameOverSceneScriptId, active: true }] } }
         })
       ]
     },
@@ -589,7 +622,7 @@ export function buildMenuSceneFlowTemplate({ projectId, projectName, description
     tags: ['Untagged', 'Player'],
     scenes: [mainMenuScene, gameplayScene, gameOverScene],
     prefabs: [],
-    scripts: [menuFlowScript, gameplayFlowScript],
+    scripts: [menuSceneScript, gameplayFlowScript, gameOverSceneScript],
     folders: []
   });
 }

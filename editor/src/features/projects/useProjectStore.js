@@ -345,6 +345,45 @@ export const useProjectStore = defineStore('project', {
       this.markAsDirty();
     },
 
+    async captureInitialTemplateSnapshot(canvas = null) {
+      if (!this.project?.id || !this.project.pendingInitialSnapshot || this.project.thumbnailUrl) {
+        return null;
+      }
+      try {
+        const targetCanvas = canvas || (typeof document !== 'undefined' ? document.querySelector('canvas') : null);
+        if (!targetCanvas || targetCanvas.width <= 0 || targetCanvas.height <= 0) {
+          return null;
+        }
+
+        const workspaceStore = useWorkspaceStore();
+        workspaceStore.engine?.game?.render?.(1);
+
+        const thumbCanvas = document.createElement('canvas');
+        const targetW = 480;
+        const targetH = Math.round((targetCanvas.height / targetCanvas.width) * targetW) || 300;
+        thumbCanvas.width = targetW;
+        thumbCanvas.height = targetH;
+        const ctx = thumbCanvas.getContext('2d');
+        const dataUrl = ctx
+          ? (ctx.drawImage(targetCanvas, 0, 0, targetW, targetH), thumbCanvas.toDataURL('image/jpeg', 0.85))
+          : targetCanvas.toDataURL('image/jpeg', 0.85);
+
+        if (!dataUrl) return null;
+
+        this.project.snapshotUrl = dataUrl;
+        this.project.pendingInitialSnapshot = false;
+
+        const { updateProject } = useProjectActions();
+        await updateProject(this.project.id, {
+          snapshotUrl: dataUrl,
+          pendingInitialSnapshot: false
+        });
+        return dataUrl;
+      } catch {
+        return null;
+      }
+    },
+
     updateAutoSaveSettings(updates) {
       if (!this.project) return;
       if (!this.project.settings) this.project.settings = {};
