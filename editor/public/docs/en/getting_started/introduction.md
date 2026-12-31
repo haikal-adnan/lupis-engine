@@ -41,7 +41,7 @@ You build a game by assembling entities in a scene, attaching components for app
 
 ## Example {#example}
 
-Lupis Engine ships 179 universal Blueprint nodes across 11 categories (plus sample projects in `examples/`) so you can assemble mechanics for common 2D genres without locked genre presets.
+Lupis Engine ships 179 universal Blueprint nodes across 11 categories so you can assemble mechanics for common 2D genres without locked genre presets.
 
 | Genre | Core mechanics | Where to start |
 | --- | --- | --- |

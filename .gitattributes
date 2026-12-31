@@ -45,9 +45,6 @@ Dockerfile text eol=lf
 # excludes them from repository language stats & diffs
 # ------------------------------------------
 
-# Sample projects containing third-party game assets (sprites, tilesets, UI, audio)
-examples/** linguist-vendored
-
 # Third-party font resources (Inter MSDF font assets)
 core/Assets/** linguist-vendored
 

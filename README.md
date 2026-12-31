@@ -11,7 +11,7 @@
 [![CI](https://github.com/haikal-adnan/lupis-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/haikal-adnan/lupis-engine/actions/workflows/ci.yml)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white)](https://haikal-adnan.github.io/lupis-engine-link?go=discord)
 
-[Web Editor](https://haikal-adnan.github.io/lupis-engine-link?go=web) · [Documentation](https://haikal-adnan.github.io/lupis-engine-link?go=docs-en) · [Examples](https://haikal-adnan.github.io/lupis-engine-link?go=example) · [Discord](https://haikal-adnan.github.io/lupis-engine-link?go=discord)
+[Web Editor](https://haikal-adnan.github.io/lupis-engine-link?go=web) · [Documentation](https://haikal-adnan.github.io/lupis-engine-link?go=docs-en) · [Discord](https://haikal-adnan.github.io/lupis-engine-link?go=discord)
 
 </div>
 
@@ -118,7 +118,7 @@ cd service && npm install && npm run dev
 cd editor && npm install && npm run dev
 ```
 
-Open **http://localhost:37600**, then load one of the sample projects from the [`examples/`](./examples) folder, or explore them online at [Examples](https://haikal-adnan.github.io/lupis-engine-link?go=example).
+Open **http://localhost:37600** to start using the editor.
 
 ---
 
@@ -159,7 +159,6 @@ lupis-engine/
 ├── electron/    # Desktop shell (Electron) and desktop installer packaging 
 ├── service/     # Node.js backend: Electron packaging
 ├── tests/       # End-to-end and integration tests (Playwright)
-├── examples/    # Ready-to-run sample projects
 └── .github/     # CI workflows and issue templates
 ```
 
@@ -201,7 +200,6 @@ See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the complete guide.
 - **Discord:** [Join the community](https://haikal-adnan.github.io/lupis-engine-link?go=discord) to ask questions, share projects, and discuss ideas.
 - **GitHub Discussions:** [Start or join a discussion](https://github.com/haikal-adnan/lupis-engine/discussions)
 - **Issue Tracker:** [Report a bug or request a feature](https://github.com/haikal-adnan/lupis-engine/issues)
-- **Sample Projects:** [Lupis Engine Examples](https://haikal-adnan.github.io/lupis-engine-link?go=example)
 - **Web Editor:** [Lupis Engine Web Editor](https://haikal-adnan.github.io/lupis-engine-link?go=web)
 
 ---

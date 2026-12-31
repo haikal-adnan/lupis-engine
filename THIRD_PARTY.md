@@ -2,9 +2,6 @@
 
 Lupis Engine incorporates or depends on third-party software and digital assets. This document provides notices, licenses, and attributions for these components.
 
-> [!NOTE]
-> Sample projects located in [`examples/`](./examples/) contain third-party game assets (sprites, tilesets, audio, and UI). Their specific attributions and licenses are included directly inside each project archive as `CREDIT.md`.
-
 ---
 
 ## 1. Bundled Fonts & Assets

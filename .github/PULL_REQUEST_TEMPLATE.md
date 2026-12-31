@@ -18,7 +18,7 @@
 - [ ] `editor/` (Vue 3 UI, inspector, hierarchy, node graph, viewport)
 - [ ] `service/` (backend, MSDF font generator, Electron exporter)
 - [ ] `tests/` (Playwright E2E specs, page objects, contract tests)
-- [ ] `docs/` or `examples/`
+- [ ] `docs/`
 
 ## Related Issues
 
