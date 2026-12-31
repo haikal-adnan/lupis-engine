@@ -44,6 +44,16 @@ export function useSettingActions() {
     }
   };
 
+  const updateCameraSettings = (updates) => {
+    const s = store.activeScene?.settings;
+    if (s) {
+      if (!s.camera) s.camera = { x: 960, y: 540, zoom: 1, lerp: 0.1 };
+      Object.assign(s.camera, updates);
+      engineBridge.updateSceneSettings?.({ camera: updates });
+      markDirtyIfReady();
+    }
+  };
+
   const toggleRulers = () => {
     const s = store.activeScene?.settings;
     if (s) {
@@ -57,6 +67,7 @@ export function useSettingActions() {
     setBackgroundColor,
     updateWorldBounds,
     updatePhysicsSettings,
+    updateCameraSettings,
     toggleRulers
   };
 }

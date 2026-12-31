@@ -146,6 +146,20 @@ export default class AudioSystem {
         return bus ? bus.isMute : false;
     }
 
+    applyDefaults(audioSettings) {
+        if (!audioSettings || typeof audioSettings !== 'object') return;
+        for (const busName of ['master', 'background', 'sfx', 'voice']) {
+            const cfg = audioSettings[busName];
+            if (!cfg || typeof cfg !== 'object') continue;
+            if (cfg.volume !== undefined && !Number.isNaN(Number(cfg.volume))) {
+                this.setVolume(busName, Number(cfg.volume));
+            }
+            if (cfg.isMute !== undefined) {
+                this.setMute(busName, Boolean(cfg.isMute));
+            }
+        }
+    }
+
     setMasterVolume(val) { this.setVolume('master', val); }
     getMasterVolume() { return this.getVolume('master'); }
 

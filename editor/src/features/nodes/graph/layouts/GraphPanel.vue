@@ -80,17 +80,34 @@
             >
               {{ frame.group.title }}
             </span>
-            <button
-              type="button"
-              data-testid="graph-group-toggle"
-              class="shrink-0 w-4 h-4 flex items-center justify-center rounded text-[11px] leading-none font-mono border-0 bg-transparent cursor-pointer"
-              :class="isDark ? 'text-zinc-300 hover:bg-white/10' : 'text-zinc-600 hover:bg-black/10'"
-              :aria-label="frame.isCollapsed ? 'Expand group' : 'Collapse group'"
-              @pointerdown.stop
-              @click.stop="toggleGroupCollapsed(frame.group)"
-            >
-              {{ frame.isCollapsed ? '+' : '-' }}
-            </button>
+            <div class="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                data-testid="graph-group-toggle"
+                class="shrink-0 flex items-center justify-center rounded leading-none font-mono border-0 bg-transparent cursor-pointer"
+                :class="[
+                  largeTouchActive ? 'w-7 h-7 text-xs' : 'w-4 h-4 text-[11px]',
+                  isDark ? 'text-zinc-300 hover:bg-white/10' : 'text-zinc-600 hover:bg-black/10'
+                ]"
+                :aria-label="frame.isCollapsed ? 'Expand group' : 'Collapse group'"
+                @pointerdown.stop
+                @click.stop="toggleGroupCollapsed(frame.group)"
+              >
+                {{ frame.isCollapsed ? '+' : '-' }}
+              </button>
+              <button
+                v-if="largeTouchActive"
+                type="button"
+                data-testid="graph-group-menu-btn"
+                aria-label="Group actions"
+                class="shrink-0 w-7 h-7 -mr-1.5 flex items-center justify-center rounded border-0 bg-transparent cursor-pointer"
+                :class="isDark ? 'text-zinc-300 hover:bg-white/10' : 'text-zinc-600 hover:bg-black/10'"
+                @pointerdown.stop
+                @click.stop="openGroupMenu($event, frame.group)"
+              >
+                <MoreVertical class="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <div
             v-if="frame.isCollapsed"
@@ -279,6 +296,8 @@
           :is-dimmed="!graphPrefs.muteSelectionDimming && relatedIdSet ? !relatedIdSet.has(node.id) : false" 
           :is-dragging="interaction.mode === 'drag' && selectedNodeIdSet.has(node.id)"
           :pending-port="pendingPort"
+          :connect-mode="activeMobileTool === 'connect'"
+          :is-port-compatible="isTypeCompatible"
           :large-touch="largeTouchActive"
           :is-exec-in-connected="connectedInputPortSet.has(`${node.id}:execIn`)"
           :variable-name-map="variableNameMap"
@@ -292,6 +311,25 @@
           @node-contextmenu="openMenu"
         />
       </div>
+    </div>
+
+    <div
+      v-if="pendingPort"
+      data-testid="graph-pending-connect-bar"
+      class="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 px-3 py-1.5 rounded-md border border-border bg-background/95 shadow-sm text-xs max-w-[calc(100%-24px)]"
+      @pointerdown.stop
+    >
+      <span class="font-mono text-[11px] text-foreground truncate">
+        Connecting: {{ pendingPortLabel }}
+      </span>
+      <button
+        type="button"
+        data-testid="graph-pending-connect-cancel"
+        class="shrink-0 px-2 py-0.5 rounded border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+        @click="cancelPendingPort"
+      >
+        Cancel
+      </button>
     </div>
 
     <div class="absolute bottom-5 right-5 flex gap-2 pointer-events-none z-30">
@@ -327,24 +365,28 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { MoreVertical } from 'lucide-vue-next'
 import { BaseContextMenu } from "@components/components.js";
 import { useGraphEditor, useNodeMenu, useGraphPreferences, GraphNode, computeGroupBounds, computeCollapsedCardBounds } from '@nodes/nodes.js'
-import { useTheme, useMobileEditor } from '@composables/composables.js';
+import { useTheme, useMobileEditor, usePopAlert } from '@composables/composables.js';
 import { useScriptHistory } from '@historys/historys.js';
 import { useProjectStore } from '@projects/projects.js';
 import { useSceneStore } from '@scenes/scenes.js';
+import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { validateScriptGraph } from '@core/Script/ScriptValidator.js';
 
 const { isDark } = useTheme()
+const { showPop } = usePopAlert()
 const { graphPrefs } = useGraphPreferences()
 const EMPTY_ISSUES = []
 const { mobilePrefs, activeMobileTool, isPhoneDevice, showFloatingToolbar } = useMobileEditor()
 const scriptHistory = useScriptHistory()
 const projectStore = useProjectStore()
 const sceneStore = useSceneStore()
+const workspaceStore = useWorkspaceStore()
 
 const largeTouchActive = computed(() => Boolean(mobilePrefs.largeTouchHandles && (isPhoneDevice.value || showFloatingToolbar.value)))
-const isTouchMode = computed(() => Boolean(isPhoneDevice.value))
+const isTouchMode = computed(() => Boolean(isPhoneDevice.value || showFloatingToolbar.value))
 const pendingPort = ref(null)
 
 const validationByNodeId = computed(() => {
@@ -410,13 +452,21 @@ const {
   getModifierBadgeText, 
   getModifierBadgeWidth,
   GRID_SIZE,
+  copySelectedNodes,
+  cutSelectedNodes,
+  pasteNodes,
   deleteSelectedNodes,
   fitView,
   connectPorts,
+  isTypeCompatible,
   handleKeyDown
 } = useGraphEditor()
 
-const { contextMenu, openMenu, openGroupMenu, openBackgroundMenu, closeMenu } = useNodeMenu()
+const { contextMenu, openMenu, openGroupMenu, openBackgroundMenu, closeMenu } = useNodeMenu({
+  copySelectedNodes,
+  cutSelectedNodes,
+  pasteNodes
+})
 
 const hiddenNodeIdSet = computed(() => {
   const groups = store.activeScript?.groups
@@ -566,8 +616,8 @@ const handleGroupHeaderPointerDown = (e, group) => {
     startPan(e)
     return
   }
+  if (activeMobileTool.value === 'connect') return
   if (e.button === 0) {
-    pendingPort.value = null
     startDragGroupHeader(e, group)
   }
 }
@@ -575,6 +625,49 @@ const handleGroupHeaderPointerDown = (e, group) => {
 // Multi-pointer tracking for touch pinch zoom + 2-finger pan
 const activePointers = new Map()
 let pinchState = null
+const PORT_DRAG_THRESHOLD = 6
+let pendingPortDrag = null
+let canvasTapPendingClear = null
+let suppressNextPortClick = false
+let suppressClickTimer = null
+
+const clearSuppressClick = () => {
+  suppressNextPortClick = false
+  if (suppressClickTimer) {
+    clearTimeout(suppressClickTimer)
+    suppressClickTimer = null
+  }
+}
+
+const scheduleClearSuppressClick = () => {
+  if (suppressClickTimer) clearTimeout(suppressClickTimer)
+  suppressClickTimer = setTimeout(() => {
+    suppressNextPortClick = false
+    suppressClickTimer = null
+  }, 350)
+}
+
+const getPortById = (nodeId, portId, direction) => {
+  const node = nodeMap.value.get(nodeId)
+  if (!node) return null
+  const list = direction === 'output' ? node.outputs : node.inputs
+  return list?.find(p => p.id === portId) || null
+}
+
+const pendingPortLabel = computed(() => {
+  const p = pendingPort.value
+  if (!p) return ''
+  const node = nodeMap.value.get(p.nodeId)
+  const port = getPortById(p.nodeId, p.portId, p.direction)
+  const nodeTitle = node?.settings?.headerTitle || node?.type || 'Node'
+  const portTitle = port?.label || p.portId
+  return `${nodeTitle}.${portTitle}`
+})
+
+const cancelPendingPort = () => {
+  pendingPort.value = null
+  pendingPortDrag = null
+}
 
 const getPinchMetrics = () => {
   const pts = Array.from(activePointers.values())
@@ -591,8 +684,10 @@ const handleCanvasPointerDown = (e) => {
   closeMenu()
   if (e.pointerType === 'touch') {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (activePointers.size === 2) {
+    if (activePointers.size >= 2) {
       interaction.mode = null
+      pendingPortDrag = null
+      if (canvasTapPendingClear) canvasTapPendingClear.cancelled = true
       const m = getPinchMetrics()
       pinchState = {
         startDist: m.dist,
@@ -605,13 +700,23 @@ const handleCanvasPointerDown = (e) => {
   }
 
   if (e.button === 1 || activeMobileTool.value === 'pan') {
-    pendingPort.value = null
     startPan(e)
     return
   }
 
   if (e.button === 0) {
-    pendingPort.value = null
+    if (pendingPort.value && activeMobileTool.value !== 'connect') {
+      if (e.pointerType === 'touch') {
+        canvasTapPendingClear = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          cancelled: false
+        }
+      } else {
+        pendingPort.value = null
+      }
+    }
     onCanvasMouseDown(e, { forceMarquee: activeMobileTool.value === 'marquee' })
   }
 }
@@ -634,22 +739,44 @@ const handleEdgePointerDown = (e, edge) => {
 }
 
 const handlePortStart = (e, nodeId, portId, portType) => {
+  clearSuppressClick()
   if (activeMobileTool.value === 'pan') {
     startPan(e)
     return
   }
-  if (activeMobileTool.value === 'connect' || (e.pointerType === 'touch' && mobilePrefs.tapToConnectPins)) {
+  const port = getPortById(nodeId, portId, portType)
+  if (port && port.enabled === false) return
+
+  const useTapMode = activeMobileTool.value === 'connect' || (e.pointerType === 'touch' && mobilePrefs.tapToConnectPins)
+  if (useTapMode) {
+    pendingPortDrag = {
+      pointerId: e.pointerId,
+      nodeId,
+      portId,
+      direction: portType,
+      startX: e.clientX,
+      startY: e.clientY,
+      started: false
+    }
     return
   }
   startConnect(e, nodeId, portId, portType)
 }
 
 const handlePortTap = (nodeId, portId, portType) => {
+  if (suppressNextPortClick) {
+    clearSuppressClick()
+    return
+  }
+  if (activeMobileTool.value === 'pan') return
   if (activeMobileTool.value !== 'connect' && !(mobilePrefs.tapToConnectPins && (isPhoneDevice.value || showFloatingToolbar.value))) {
     return
   }
+  const port = getPortById(nodeId, portId, portType)
+  if (!port || port.enabled === false) return
+
   if (!pendingPort.value) {
-    pendingPort.value = { nodeId, portId, direction: portType }
+    pendingPort.value = { nodeId, portId, direction: portType, dataType: port.dataType || 'any' }
     return
   }
   if (pendingPort.value.nodeId === nodeId && pendingPort.value.portId === portId) {
@@ -657,10 +784,19 @@ const handlePortTap = (nodeId, portId, portType) => {
     return
   }
   if (pendingPort.value.direction === portType) {
-    pendingPort.value = { nodeId, portId, direction: portType }
+    pendingPort.value = { nodeId, portId, direction: portType, dataType: port.dataType || 'any' }
     return
   }
-  connectPorts(
+  if (pendingPort.value.nodeId === nodeId) {
+    showPop({
+      title: 'Connection Failed',
+      message: 'Cannot connect a node to itself.',
+      type: 'warning',
+      duration: 2000
+    })
+    return
+  }
+  const ok = connectPorts(
     pendingPort.value.nodeId,
     pendingPort.value.portId,
     pendingPort.value.direction,
@@ -668,14 +804,22 @@ const handlePortTap = (nodeId, portId, portType) => {
     portId,
     portType
   )
-  pendingPort.value = null
+  if (ok) {
+    pendingPort.value = null
+  }
 }
 
 const handleGlobalPointerMove = (e) => {
   if (activePointers.has(e.pointerId)) {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   }
-  if (activePointers.size === 2 && pinchState) {
+  if (canvasTapPendingClear && !canvasTapPendingClear.cancelled && e.pointerId === canvasTapPendingClear.pointerId) {
+    if (Math.hypot(e.clientX - canvasTapPendingClear.startX, e.clientY - canvasTapPendingClear.startY) > PORT_DRAG_THRESHOLD) {
+      canvasTapPendingClear.cancelled = true
+    }
+  }
+  if (activePointers.size >= 2 && pinchState) {
+    pendingPortDrag = null
     const r = getCachedRect() || { left: 0, top: 0 }
     const m = getPinchMetrics()
     const dx = m.midX - pinchState.lastMidX
@@ -697,10 +841,38 @@ const handleGlobalPointerMove = (e) => {
     })
     return
   }
+  if (pendingPortDrag && !pendingPortDrag.started && e.pointerId === pendingPortDrag.pointerId) {
+    const dist = Math.hypot(e.clientX - pendingPortDrag.startX, e.clientY - pendingPortDrag.startY)
+    if (dist > PORT_DRAG_THRESHOLD) {
+      pendingPortDrag.started = true
+      pendingPort.value = null
+      suppressNextPortClick = true
+      startConnect(
+        { button: 0, clientX: pendingPortDrag.startX, clientY: pendingPortDrag.startY },
+        pendingPortDrag.nodeId,
+        pendingPortDrag.portId,
+        pendingPortDrag.direction
+      )
+    }
+  }
   handleGlobalMouseMove(e)
 }
 
 const handleGlobalPointerUp = (e) => {
+  if (canvasTapPendingClear && e.pointerId === canvasTapPendingClear.pointerId) {
+    const shouldClear = !canvasTapPendingClear.cancelled && pendingPort.value && activeMobileTool.value !== 'connect' && activeMobileTool.value !== 'pan'
+    canvasTapPendingClear = null
+    if (shouldClear) {
+      pendingPort.value = null
+    }
+  }
+  if (pendingPortDrag && e.pointerId === pendingPortDrag.pointerId) {
+    const wasStarted = pendingPortDrag.started
+    pendingPortDrag = null
+    if (wasStarted) {
+      scheduleClearSuppressClick()
+    }
+  }
   if (activePointers.has(e.pointerId)) {
     activePointers.delete(e.pointerId)
     if (activePointers.size < 2 && pinchState) {
@@ -1001,6 +1173,16 @@ watch(
   }
 )
 
+const onKeyDown = (e) => {
+  if (workspaceStore.activeTab?.type !== 'diagram') return
+  if (e.key === 'Escape' && pendingPort.value) {
+    cancelPendingPort()
+    e.preventDefault()
+    return
+  }
+  handleKeyDown(e)
+}
+
 onMounted(() => {
   setVisibleNodesProvider(() => visibleNodes.value)
   setCameraVisualListener(applyCameraTransform)
@@ -1025,7 +1207,7 @@ onMounted(() => {
   window.addEventListener('pointermove', handleGlobalPointerMove)
   window.addEventListener('pointerup', handleGlobalPointerUp)
   window.addEventListener('pointercancel', handleGlobalPointerUp)
-  window.addEventListener('keydown', handleKeyDown)
+  window.addEventListener('keydown', onKeyDown)
   window.addEventListener('lupis:graph-fit', fitView)
   window.addEventListener('lupis:graph-add-node', handleGraphAddNode)
   window.addEventListener('lupis:graph-delete', handleGraphDelete)
@@ -1039,10 +1221,13 @@ onBeforeUnmount(() => {
   }
   activePointers.clear()
   pinchState = null
+  pendingPortDrag = null
+  canvasTapPendingClear = null
+  clearSuppressClick()
   window.removeEventListener('pointermove', handleGlobalPointerMove)
   window.removeEventListener('pointerup', handleGlobalPointerUp)
   window.removeEventListener('pointercancel', handleGlobalPointerUp)
-  window.removeEventListener('keydown', handleKeyDown)
+  window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('lupis:graph-fit', fitView)
   window.removeEventListener('lupis:graph-add-node', handleGraphAddNode)
   window.removeEventListener('lupis:graph-delete', handleGraphDelete)

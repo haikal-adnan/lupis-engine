@@ -145,17 +145,13 @@
         </div>
       </div>
 
-      <!-- Dropdown for Creating, Selecting, Renaming, and Deleting Tags -->
+      <!-- Dropdown for Selecting Tags from Project Settings -->
       <BaseSelect 
         v-model="selectDropdownValue" 
         :options="tagOptions" 
-        :editable="true" 
-        action-label="Create New Tag..." 
+        :editable="false" 
         placeholder="Select tag..." 
-        @action="handleCreateNewTag" 
         @select="handleSelectTagFromDropdown"
-        @rename="handleRenameTagInProject"
-        @delete="handleDeleteTagFromProject" 
         data-testid="object-tag-select"
       />
     </PropertyRow>
@@ -230,8 +226,6 @@ import { useProjectStore } from '@projects/projects.js'
 import { usePrefabStore } from '@prefabs/prefabs.js';
 import { engineBridge } from "@engines/engines.js";
 import { 
-  usePrompt,
-  useConfirm,
   useAlert
 } from '@composables/composables.js'
 
@@ -267,8 +261,6 @@ const { applyToMasterPrefab } = usePrefabActions()
 const sceneStore = useSceneStore()
 const { updateEntityProp, updateEntityScriptId } = useEntityActions()
 const projectStore = useProjectStore()
-const { prompt } = usePrompt()
-const { confirm } = useConfirm()
 const { alert } = useAlert()
 
 const hasIdError = ref(false)
@@ -426,168 +418,6 @@ const handleRemoveTagFromEntity = (tagToRemove) => {
   const targetLower = String(tagToRemove).trim().toLowerCase()
   const nextTags = currentEntityTags.value.filter(t => String(t).trim().toLowerCase() !== targetLower)
   applyTagsToEntity(nextTags)
-}
-
-const handleCreateNewTag = async () => {
-  const rawInput = await prompt({
-    title: 'Create New Tag',
-    message: 'Enter tag name (a-z, A-Z, 0-9, _):',
-    placeholder: 'e.g. Water_Obstacle',
-    confirmText: 'Create'
-  })
-  if (!rawInput) return
-
-  const cleanTag = sanitizeTagName(rawInput)
-  if (!cleanTag) {
-    await alert({
-      title: 'Invalid Tag',
-      message: 'Tag name can only contain letters, numbers, and underscores (a-zA-Z0-9_).',
-      type: 'warning'
-    })
-    return
-  }
-
-  const currentTags = projectStore.project?.tags || []
-  if (currentTags.some(t => t.toLowerCase() === cleanTag.toLowerCase())) {
-    await alert({
-      title: 'Tag Exists',
-      message: `Tag "${cleanTag}" already exists.`,
-      type: 'warning'
-    })
-    return
-  }
-
-  projectStore.addTag(cleanTag)
-
-  const current = [...currentEntityTags.value]
-  if (!current.some(t => t.toLowerCase() === cleanTag.toLowerCase())) {
-    current.push(cleanTag)
-    applyTagsToEntity(current)
-  }
-  selectDropdownValue.value = ''
-}
-
-const renameTagAcrossAllScenes = (oldTag, newTag) => {
-  const oldLower = String(oldTag).trim().toLowerCase()
-  const scenes = sceneStore.scenes || []
-
-  for (const scene of scenes) {
-    if (!Array.isArray(scene.entities)) continue
-    for (const ent of scene.entities) {
-      let changed = false
-      if (Array.isArray(ent.tags)) {
-        const nextTags = []
-        const seen = new Set()
-        for (const t of ent.tags) {
-          const mapped = String(t).trim().toLowerCase() === oldLower ? newTag : t
-          const mappedLower = mapped.toLowerCase()
-          if (!seen.has(mappedLower)) {
-            seen.add(mappedLower)
-            nextTags.push(mapped)
-          }
-        }
-        if (JSON.stringify(nextTags) !== JSON.stringify(ent.tags)) {
-          ent.tags = nextTags
-          ent.tag = nextTags[0] || 'untagged'
-          changed = true
-        }
-      } else if (ent.tag && String(ent.tag).trim().toLowerCase() === oldLower) {
-        ent.tag = newTag
-        ent.tags = [newTag]
-        changed = true
-      }
-
-      if (changed && engineBridge?.updateEntityProp) {
-        engineBridge.updateEntityProp({ id: ent.id, prop: 'tags', value: ent.tags })
-        engineBridge.updateEntityProp({ id: ent.id, prop: 'tag', value: ent.tag })
-      }
-    }
-  }
-}
-
-const handleRenameTagInProject = async (tagToRename) => {
-  if (String(tagToRename).toLowerCase() === 'untagged') return
-
-  const rawInput = await prompt({
-    title: 'Rename Tag',
-    message: `Enter new name for "${tagToRename}" (a-z, A-Z, 0-9, _):`,
-    placeholder: tagToRename,
-    confirmText: 'Rename'
-  })
-  if (!rawInput) return
-
-  const newCleanTag = sanitizeTagName(rawInput)
-  if (!newCleanTag) {
-    await alert({
-      title: 'Invalid Tag',
-      message: 'Tag name can only contain letters, numbers, and underscores (a-zA-Z0-9_).',
-      type: 'warning'
-    })
-    return
-  }
-
-  if (newCleanTag.toLowerCase() === tagToRename.toLowerCase() && newCleanTag === tagToRename) {
-    return
-  }
-
-  const currentTags = projectStore.project?.tags || []
-  const duplicate = currentTags.some(t => t.toLowerCase() === newCleanTag.toLowerCase() && t.toLowerCase() !== tagToRename.toLowerCase())
-  if (duplicate) {
-    await alert({
-      title: 'Tag Exists',
-      message: `Tag "${newCleanTag}" already exists.`,
-      type: 'warning'
-    })
-    return
-  }
-
-  projectStore.renameTag(tagToRename, newCleanTag)
-  renameTagAcrossAllScenes(tagToRename, newCleanTag)
-  selectDropdownValue.value = ''
-}
-
-const removeTagAcrossAllScenes = (tagToRemove) => {
-  const targetLower = String(tagToRemove).trim().toLowerCase()
-  const scenes = sceneStore.scenes || []
-
-  for (const scene of scenes) {
-    if (!Array.isArray(scene.entities)) continue
-    for (const ent of scene.entities) {
-      let changed = false
-      if (Array.isArray(ent.tags)) {
-        const nextTags = ent.tags.filter(t => String(t).trim().toLowerCase() !== targetLower)
-        if (nextTags.length !== ent.tags.length) {
-          ent.tags = nextTags
-          ent.tag = nextTags[0] || 'untagged'
-          changed = true
-        }
-      } else if (ent.tag && String(ent.tag).trim().toLowerCase() === targetLower) {
-        ent.tag = 'untagged'
-        ent.tags = []
-        changed = true
-      }
-
-      if (changed && engineBridge?.updateEntityProp) {
-        engineBridge.updateEntityProp({ id: ent.id, prop: 'tags', value: ent.tags })
-        engineBridge.updateEntityProp({ id: ent.id, prop: 'tag', value: ent.tag })
-      }
-    }
-  }
-}
-
-const handleDeleteTagFromProject = async (tagToDelete) => {
-  if (String(tagToDelete).toLowerCase() === 'untagged') return
-
-  if (await confirm({
-    title: 'Delete Tag?',
-    message: `Delete tag "${tagToDelete}" from project? It will be removed from all entities.`,
-    type: 'danger',
-    confirmText: 'Delete'
-  })) {
-    projectStore.removeTag(tagToDelete)
-    removeTagAcrossAllScenes(tagToDelete)
-    selectDropdownValue.value = ''
-  }
 }
 
 const onCopyId = () => { if (selectedEntity.value?.scriptId) handleCopyId(selectedEntity.value.scriptId) }

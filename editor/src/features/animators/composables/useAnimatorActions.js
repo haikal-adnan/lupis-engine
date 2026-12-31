@@ -1,11 +1,14 @@
 // Sprite animator category, clip hierarchy, and timeline data operations.
 
 import { useSceneStore } from '@scenes/useSceneStore.js';
+import { useProjectStore } from '@projects/projects.js';
 import { GenerateUUID } from '@utils/utils.js';
 import { engineBridge } from "@engines/engines.js";
 
 export function useAnimatorActions() {
   const store = useSceneStore();
+  const projectStore = useProjectStore();
+  const _getDefaultFilterMode = () => projectStore.project?.settings?.defaultFilterMode === 'smooth' ? 'smooth' : 'pixelated';
 
   const _getAnimatorClips = (entityId) => {
     if (!store.activeScene) return [];
@@ -81,7 +84,7 @@ export function useAnimatorActions() {
       fps: 12, isLooping: true, frames: [], sources: {}, baseSize: { w: 32, h: 32 }, pivot: { x: 0.5, y: 1 },
       frameIndex: 0,
       isOpen: true,
-      filterMode: 'pixelated',
+      filterMode: _getDefaultFilterMode(),
       useSDF: false
     };
 
@@ -108,7 +111,7 @@ export function useAnimatorActions() {
       parentId: parentId,
       fps: 12, isLooping: true, frames: [], sources: {}, baseSize: { w: 32, h: 32 }, pivot: { x: 0.5, y: 1 },
       frameIndex: 0,
-      filterMode: 'pixelated',
+      filterMode: _getDefaultFilterMode(),
       useSDF: false
     };
 

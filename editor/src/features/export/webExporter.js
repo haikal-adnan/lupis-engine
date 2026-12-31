@@ -165,12 +165,14 @@ export function generateStandaloneIndexHtml(
     ? displayConfig.orientation
     : 'auto';
   const safeShowFullscreenButton = displayConfig?.showFullscreenButton !== false;
+  const safeIconHref = displayConfig?.iconHref || 'assets/logo.png';
+  const safeIconType = displayConfig?.iconType || 'image/png';
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="icon" type="${safeIconType}" href="${safeIconHref}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>${safeTitle}</title>${modeBadge}
   <script>
@@ -470,6 +472,8 @@ export async function buildClientWebPackage({
 
   // 1. Read project.json for metadata & canvas resolution
   let gameTitle = projectName || 'Lupis Engine Game';
+  let gameVersion = '1.0.0';
+  let appIconDataUrl = null;
   let canvasWidth = 1920;
   let canvasHeight = 1080;
   let scaleMode = 'fit';
@@ -482,8 +486,17 @@ export async function buildClientWebPackage({
     const projectFile = await projectFileHandle.getFile();
     projectJsonObj = JSON.parse(await projectFile.text());
 
-    if (projectJsonObj?.name) {
+    const customTitle = typeof projectJsonObj?.gameTitle === 'string' ? projectJsonObj.gameTitle.trim() : '';
+    if (customTitle) {
+      gameTitle = customTitle;
+    } else if (projectJsonObj?.name) {
       gameTitle = projectJsonObj.name;
+    }
+    if (projectJsonObj?.version) {
+      gameVersion = String(projectJsonObj.version).trim() || '1.0.0';
+    }
+    if (typeof projectJsonObj?.appIcon === 'string' && projectJsonObj.appIcon.startsWith('data:image/')) {
+      appIconDataUrl = projectJsonObj.appIcon;
     }
     const uiSettings = projectJsonObj?.settings?.ui;
     if (uiSettings?.width && !isNaN(Number(uiSettings.width)) && Number(uiSettings.width) > 0) {
@@ -505,6 +518,25 @@ export async function buildClientWebPackage({
     console.warn('[WebExporter] Failed to read project.json:', err);
   }
 
+  let iconHref = 'assets/logo.png';
+  let iconType = 'image/png';
+  let appIconAsset = null;
+  if (appIconDataUrl) {
+    const match = appIconDataUrl.match(/^data:(image\/(?:png|jpeg|webp|svg\+xml|x-icon));base64,(.+)$/);
+    if (match) {
+      const mime = match[1];
+      const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/x-icon': 'ico' };
+      const ext = extMap[mime] || 'png';
+      const binaryStr = atob(match[2]);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+      const fileName = ext === 'png' ? 'logo.png' : `icon.${ext}`;
+      appIconAsset = { fileName, bytes };
+      iconHref = `assets/${fileName}`;
+      iconType = mime;
+    }
+  }
+
   // 2. Fetch and add engine runtime chunks
   onProgress(25, 'Loading engine runtime modules...');
   const chunks = await getEngineRuntimeChunks(normalizedMode);
@@ -520,13 +552,16 @@ export async function buildClientWebPackage({
   const indexHtml = generateStandaloneIndexHtml(gameTitle, normalizedMode, canvasWidth, canvasHeight, {
     scaleMode,
     orientation,
-    showFullscreenButton
+    showFullscreenButton,
+    iconHref,
+    iconType
   });
   mainZip.file('index.html', indexHtml);
   mainZip.file(
     'build-info.json',
     JSON.stringify({
       gameTitle,
+      version: gameVersion,
       canvasWidth,
       canvasHeight,
       scaleMode,
@@ -647,8 +682,10 @@ export async function buildClientWebPackage({
       }
     }
 
-    // Ensure assets/logo.png is added unencrypted
-    if (assetFilesMap.has('logo.png')) {
+    // Ensure assets/logo.png (or custom appIcon) is added unencrypted
+    if (appIconAsset) {
+      assetsZipFolder.file(appIconAsset.fileName, appIconAsset.bytes);
+    } else if (assetFilesMap.has('logo.png')) {
       assetsZipFolder.file('logo.png', assetFilesMap.get('logo.png'));
     } else {
       const defaultLogo = await getDefaultLogo();
@@ -664,6 +701,7 @@ export async function buildClientWebPackage({
     if (projectJsonObj) {
       const cleanProj = JSON.parse(JSON.stringify(projectJsonObj));
       delete cleanProj.thumbnailUrl;
+      delete cleanProj.appIcon;
       delete cleanProj.snapshotUrl;
       if (cleanProj.settings?.grid) {
         cleanProj.settings.grid.visible = false;
@@ -763,7 +801,9 @@ export async function buildClientWebPackage({
     for (const [fileName, file] of assetFilesMap.entries()) {
       assetsZipFolder.file(fileName, file);
     }
-    if (!assetFilesMap.has('logo.png')) {
+    if (appIconAsset) {
+      assetsZipFolder.file(appIconAsset.fileName, appIconAsset.bytes);
+    } else if (!assetFilesMap.has('logo.png')) {
       const defaultLogo = await getDefaultLogo();
       assetsZipFolder.file('logo.png', defaultLogo);
     }

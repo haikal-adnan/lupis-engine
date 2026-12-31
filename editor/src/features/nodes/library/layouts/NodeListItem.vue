@@ -44,6 +44,6 @@ defineProps({
 });
 defineEmits(['add', 'dragstart']);
 
-const { isPhoneDevice } = useMobileEditor();
-const isTouchDevice = computed(() => Boolean(isPhoneDevice.value));
+const { isPhoneDevice, showFloatingToolbar } = useMobileEditor();
+const isTouchDevice = computed(() => Boolean(isPhoneDevice.value || showFloatingToolbar.value));
 </script>

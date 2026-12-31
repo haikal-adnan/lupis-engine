@@ -1,13 +1,15 @@
 // Canvas viewport interactions, camera pan/zoom, wire connections, and marquee selection.
 
 import { ref, shallowRef, shallowReactive, computed, watch } from 'vue'
-import { useScriptStore } from '@scripts/scripts.js'
+import { useScriptStore, createScriptNode, createScriptEdge, createScriptGroup } from '@scripts/scripts.js'
 import { useProjectStore } from '@projects/projects.js'
+import { useWorkspaceStore } from '@workspaces/workspaces.js'
 import { storeToRefs } from 'pinia'
 import { GenerateUUID } from '@utils/utils.js'
 import { usePopAlert } from '@composables/composables.js'
 import { useScriptHistory } from '@historys/historys.js'
 import { useVariableLogic, useNodePreferences } from '@nodes/nodes.js'
+import { GRAPH_GRID_SIZE } from '../../nodeConstants.js'
 import { useGraphPreferences } from './useGraphPreferences.js'
 import { computeGroupBounds, computeCollapsedCardBounds } from './useGroupFrames.js'
 
@@ -42,7 +44,9 @@ export function validatePayloadShape(payload) {
   return { valid: true };
 }
 
-const GRID_SIZE = 24
+const GRID_SIZE = GRAPH_GRID_SIZE
+let nodePasteStep = 0
+let lastPasteKey = ''
 const NODE_WIDTH = 200
 const HEADER_HEIGHT = 32
 const BODY_PADDING_TOP = 12
@@ -51,6 +55,7 @@ const MIN_ZOOM = 0.25
 const MAX_ZOOM = 5.0
 const ZOOM_SPEED = 0.1
 const SNAP_THRESHOLD = 20
+const TOUCH_SNAP_THRESHOLD = 36
 const OVERLAP_MARGIN = 24
 
 function snapStep(value, gridSize) {
@@ -286,6 +291,7 @@ export function useGraphEditor() {
 
   const store = useScriptStore()
   const projectStore = useProjectStore()
+  const workspaceStore = useWorkspaceStore()
   const { showPop } = usePopAlert()
   const scriptHistory = useScriptHistory()
   
@@ -582,6 +588,208 @@ export function useGraphEditor() {
     store.saveActiveScript()
   }
 
+  const buildGraphClipboardPayload = () => {
+    const targets = selectedNodeIds.value.length > 0
+      ? [...selectedNodeIds.value]
+      : (selectedNodeId.value ? [selectedNodeId.value] : [])
+
+    if (targets.length === 0) return null
+
+    const map = nodeMap.value
+    const targetSet = new Set()
+    const copiedNodes = []
+    targets.forEach(id => {
+      const node = map.get(id)
+      if (node && !targetSet.has(id)) {
+        targetSet.add(id)
+        copiedNodes.push(node)
+      }
+    })
+    if (copiedNodes.length === 0) return null
+
+    const copiedEdges = edges.value.filter(e => targetSet.has(e.source) && targetSet.has(e.target))
+    const copiedGroups = (activeScript.value?.groups || []).filter(g =>
+      Array.isArray(g?.nodeIds) &&
+      g.nodeIds.length > 0 &&
+      g.nodeIds.every(id => targetSet.has(id))
+    )
+
+    return {
+      sourceScriptId: activeScript.value?.id || null,
+      nodes: copiedNodes,
+      edges: copiedEdges,
+      groups: copiedGroups
+    }
+  }
+
+  const copySelectedNodes = () => {
+    const payload = buildGraphClipboardPayload()
+    if (!payload) return false
+
+    workspaceStore.setClipboard('graph_nodes', payload, 'copy')
+    nodePasteStep = 0
+    lastPasteKey = ''
+    return true
+  }
+
+  const cutSelectedNodes = () => {
+    const payload = buildGraphClipboardPayload()
+    if (!payload) return false
+
+    workspaceStore.setClipboard('graph_nodes', payload, 'cut')
+    nodePasteStep = 0
+    lastPasteKey = ''
+    deleteSelectedNodes()
+    return true
+  }
+
+  const pasteNodes = () => {
+    if (!activeScript.value) return false
+    const { type, data, mode } = workspaceStore.clipboard
+    if (type !== 'graph_nodes' || !data || !Array.isArray(data.nodes) || data.nodes.length === 0) {
+      return false
+    }
+
+    const targetScriptId = activeScript.value.id
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    data.nodes.forEach(n => {
+      if (!n) return
+      const px = Number(n.position?.x) || 0
+      const py = Number(n.position?.y) || 0
+      const nh = getNodeHeight(n)
+      if (px < minX) minX = px
+      if (py < minY) minY = py
+      if (px + NODE_WIDTH > maxX) maxX = px + NODE_WIDTH
+      if (py + nh > maxY) maxY = py + nh
+    })
+
+    if (!Number.isFinite(minX)) return false
+
+    const rect = getCachedRect() || { width: 800, height: 600 }
+    const viewMinX = -localCamera.x / localCamera.scale
+    const viewMinY = -localCamera.y / localCamera.scale
+    const viewMaxX = (rect.width - localCamera.x) / localCamera.scale
+    const viewMaxY = (rect.height - localCamera.y) / localCamera.scale
+    const viewCenterX = (viewMinX + viewMaxX) * 0.5
+    const viewCenterY = (viewMinY + viewMaxY) * 0.5
+
+    const isInView =
+      maxX >= viewMinX &&
+      minX <= viewMaxX &&
+      maxY >= viewMinY &&
+      minY <= viewMaxY
+
+    const pasteKey = isInView
+      ? `${targetScriptId}:view`
+      : `${targetScriptId}:${Math.round(viewCenterX)},${Math.round(viewCenterY)}`
+
+    if (pasteKey !== lastPasteKey) {
+      nodePasteStep = 0
+      lastPasteKey = pasteKey
+    }
+
+    const isSameScript = Boolean(data.sourceScriptId && data.sourceScriptId === targetScriptId)
+    let deltaX = 0
+    let deltaY = 0
+
+    if (!isInView) {
+      // Figma-style fallback: center copied bounds in current viewport when off-screen
+      const targetMinX = snap(viewCenterX - (maxX - minX) * 0.5)
+      const targetMinY = snap(viewCenterY - (maxY - minY) * 0.5)
+      const stepOffset = mode === 'cut' ? 0 : nodePasteStep * GRID_SIZE
+      if (mode !== 'cut') nodePasteStep += 1
+      deltaX = (targetMinX - minX) + stepOffset
+      deltaY = (targetMinY - minY) + stepOffset
+    } else if (mode === 'cut') {
+      deltaX = 0
+      deltaY = 0
+    } else if (isSameScript) {
+      nodePasteStep += 1
+      deltaX = nodePasteStep * GRID_SIZE
+      deltaY = nodePasteStep * GRID_SIZE
+    } else {
+      deltaX = nodePasteStep * GRID_SIZE
+      deltaY = nodePasteStep * GRID_SIZE
+      nodePasteStep += 1
+    }
+
+    const idMap = new Map()
+    const newNodes = []
+    const newIds = []
+
+    data.nodes.forEach(originalNode => {
+      if (!originalNode) return
+      const newId = GenerateUUID()
+      idMap.set(originalNode.id, newId)
+      const cloned = createScriptNode({
+        ...JSON.parse(JSON.stringify(originalNode)),
+        id: newId,
+        position: {
+          x: (Number(originalNode.position?.x) || 0) + deltaX,
+          y: (Number(originalNode.position?.y) || 0) + deltaY
+        }
+      })
+      newNodes.push(cloned)
+      newIds.push(newId)
+    })
+
+    if (newNodes.length === 0) return false
+
+    const newEdges = []
+    if (Array.isArray(data.edges)) {
+      data.edges.forEach(originalEdge => {
+        const src = idMap.get(originalEdge?.source)
+        const tgt = idMap.get(originalEdge?.target)
+        if (!src || !tgt) return
+        newEdges.push(createScriptEdge({
+          ...JSON.parse(JSON.stringify(originalEdge)),
+          id: `e_${GenerateUUID()}`,
+          source: src,
+          target: tgt
+        }))
+      })
+    }
+
+    const newGroups = []
+    const newGroupIds = []
+    if (Array.isArray(data.groups)) {
+      data.groups.forEach(originalGroup => {
+        if (!originalGroup || !Array.isArray(originalGroup.nodeIds)) return
+        const mappedIds = originalGroup.nodeIds.map(id => idMap.get(id)).filter(Boolean)
+        if (mappedIds.length < 2) return
+        const clonedGroup = createScriptGroup({
+          ...JSON.parse(JSON.stringify(originalGroup)),
+          id: `grp_${GenerateUUID()}`,
+          nodeIds: mappedIds
+        })
+        newGroups.push(clonedGroup)
+        newGroupIds.push(clonedGroup.id)
+      })
+    }
+
+    activeScript.value.nodes.push(...newNodes)
+    if (newEdges.length > 0) {
+      activeScript.value.edges.push(...newEdges)
+    }
+    if (newGroups.length > 0) {
+      if (!Array.isArray(activeScript.value.groups)) activeScript.value.groups = []
+      activeScript.value.groups.push(...newGroups)
+    }
+
+    store.setSelectedNodes(newIds)
+    if (newGroupIds.length > 0) {
+      store.setSelectedGroupIds(newGroupIds)
+    }
+    store.saveActiveScript()
+    scriptHistory.recordPasteGraph(newNodes, newEdges, newGroups)
+
+    if (mode === 'cut') {
+      workspaceStore.clearClipboard()
+      nodePasteStep = 0
+    }
+    return true
+  }
+
   const handleKeyDown = (e) => {
     const target = e.target
     const isEditingText = target.tagName === 'INPUT' || 
@@ -589,6 +797,20 @@ export function useGraphEditor() {
                           target.isContentEditable
 
     if (isEditingText) return
+
+    if (e.ctrlKey || e.metaKey) {
+      switch (e.key.toLowerCase()) {
+        case 'c':
+          if (copySelectedNodes()) e.preventDefault()
+          return
+        case 'x':
+          if (cutSelectedNodes()) e.preventDefault()
+          return
+        case 'v':
+          if (pasteNodes()) e.preventDefault()
+          return
+      }
+    }
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault()
@@ -663,9 +885,9 @@ export function useGraphEditor() {
 
   // Initiates wire connection drag from a node pin
   const startConnect = (e, nodeId, handleId, type = 'output') => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    if (e.stopPropagation) e.stopPropagation()
+    if (e.button !== undefined && e.button !== 0) return
+    e.preventDefault?.()
+    e.stopPropagation?.()
     
     const node = nodeMap.value.get(nodeId)
     if (!node) return
@@ -942,13 +1164,14 @@ export function useGraphEditor() {
       interaction.dragDelta = { x: dx, y: dy }
     } else if (interaction.mode === 'connect') {
       const mousePos = getClientPos(e)
-      let nearestDist = SNAP_THRESHOLD
+      const snapThreshold = e.pointerType === 'touch' ? TOUCH_SNAP_THRESHOLD : SNAP_THRESHOLD
+      let nearestDist = snapThreshold
       let foundCandidate = null
       let snapPos = mousePos
 
       const targetType = interaction.activeType === 'output' ? 'input' : 'output'
       const candidateNodes = visibleNodesProvider ? visibleNodesProvider() : nodes.value
-      const pad = SNAP_THRESHOLD + 8
+      const pad = snapThreshold + 8
 
       for (let i = 0; i < candidateNodes.length; i++) {
         const node = candidateNodes[i]
@@ -1379,6 +1602,7 @@ export function useGraphEditor() {
     const srcPort = srcNode?.outputs?.find(p => p.id === sourcePortId)
     const tgtPort = tgtNode?.inputs?.find(p => p.id === targetPortId)
     if (!srcPort || !tgtPort) return false
+    if (srcPort.enabled === false || tgtPort.enabled === false) return false
 
     if (!isTypeCompatible(srcPort.dataType, tgtPort.dataType)) {
       showPop({
@@ -1466,6 +1690,9 @@ export function useGraphEditor() {
     getPathD,
     isRelated,
     GRID_SIZE,
+    copySelectedNodes,
+    cutSelectedNodes,
+    pasteNodes,
     deleteSelectedNodes,
     handleKeyDown,
     getSpawnPos,

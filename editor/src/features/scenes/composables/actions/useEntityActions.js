@@ -828,7 +828,15 @@ export function useEntityActions() {
     
     if (entity.components && entity.components[componentName]) return false;
     
-    let newComponentData = initialData || componentSchema.create(componentName);
+    const projectStore = useProjectStore();
+    const defaultFilterMode = projectStore.project?.settings?.defaultFilterMode === 'smooth' ? 'smooth' : 'pixelated';
+
+    let newComponentData = initialData || componentSchema.create(
+      componentName,
+      (componentName === 'SpriteRenderer' || componentName === 'Tilemap')
+        ? { filterMode: defaultFilterMode }
+        : {}
+    );
 
     if (componentName === 'SpriteAnimator' && !initialData) {
       const sprite = entity.components?.SpriteRenderer;
@@ -857,7 +865,7 @@ export function useEntityActions() {
           baseSize: { w: sourceRect.w, h: sourceRect.h },
           pivot: { x: 0.5, y: 1 },
           frameIndex: 0,
-          filterMode: sprite.filterMode || 'pixelated',
+          filterMode: sprite.filterMode || defaultFilterMode,
           useSDF: Boolean(sprite.useSDF ?? false)
         };
         newComponentData = {

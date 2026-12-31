@@ -11,10 +11,12 @@ export const projectSchema = (data = {}) => {
   return {
     id: data.id, 
     name: data.name || "Untitled Project",
+    gameTitle: data.gameTitle || "",
     description: data.description || "",
     version: data.version || "1.0.0",
     createdAt: data.createdAt || new Date().toISOString(),
     thumbnailUrl: data.thumbnailUrl || null,
+    appIcon: data.appIcon || null,
     snapshotUrl: data.snapshotUrl || null,
     
     settings: {
@@ -73,6 +75,27 @@ export const projectSchema = (data = {}) => {
 
       codeEditor: {
         zoom: Number(data.settings?.codeEditor?.zoom ?? 100)
+      },
+
+      defaultFilterMode: data.settings?.defaultFilterMode === 'smooth' ? 'smooth' : 'pixelated',
+
+      audio: {
+        master: {
+          volume: Math.max(0, Math.min(100, Number(data.settings?.audio?.master?.volume ?? 100))),
+          isMute: Boolean(data.settings?.audio?.master?.isMute ?? false)
+        },
+        background: {
+          volume: Math.max(0, Math.min(100, Number(data.settings?.audio?.background?.volume ?? 100))),
+          isMute: Boolean(data.settings?.audio?.background?.isMute ?? false)
+        },
+        sfx: {
+          volume: Math.max(0, Math.min(100, Number(data.settings?.audio?.sfx?.volume ?? 100))),
+          isMute: Boolean(data.settings?.audio?.sfx?.isMute ?? false)
+        },
+        voice: {
+          volume: Math.max(0, Math.min(100, Number(data.settings?.audio?.voice?.volume ?? 100))),
+          isMute: Boolean(data.settings?.audio?.voice?.isMute ?? false)
+        }
       },
 
       resources: normalizeRuntimeResources(data.settings?.resources),

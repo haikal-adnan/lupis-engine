@@ -3,7 +3,7 @@ import { ref, reactive, computed, watch } from 'vue';
 const STORAGE_KEY = 'lupis_mobile_editor_prefs';
 
 const DEFAULT_PREFS = {
-  authoringMobileMode: 'disable', // 'disable' | 'partial' | 'full'
+  authoringMobileMode: 'disable', // 'disable' | 'active'
   oneFingerPan: false,
   largeTouchHandles: true,
   tapToConnectPins: true,
@@ -11,10 +11,9 @@ const DEFAULT_PREFS = {
 };
 
 function normalizeMode(parsed) {
-  if (['disable', 'partial', 'full'].includes(parsed?.authoringMobileMode)) {
-    return parsed.authoringMobileMode;
+  if (parsed?.authoringMobileMode === 'active' || parsed?.authoringMobileMode === 'full') {
+    return 'active';
   }
-  if (parsed?.floatingToolbarMode === 'show') return 'partial';
   return 'disable';
 }
 
@@ -68,7 +67,7 @@ const blockContextMenu = (e) => {
 
 function syncZoomLock(mode) {
   if (typeof document === 'undefined') return;
-  const shouldLock = mode === 'full';
+  const shouldLock = mode === 'active';
   if (shouldLock === zoomLockActive) return;
   zoomLockActive = shouldLock;
 
@@ -145,15 +144,15 @@ export function useMobileEditor() {
   syncZoomLock(mobilePrefs.authoringMobileMode);
 
   const showFloatingToolbar = computed(() => {
-    return mobilePrefs.authoringMobileMode === 'partial' || mobilePrefs.authoringMobileMode === 'full';
+    return mobilePrefs.authoringMobileMode === 'active';
   });
 
   const isMobileLayout = computed(() => {
-    return isNarrowScreen.value || mobilePrefs.authoringMobileMode === 'full';
+    return isNarrowScreen.value || mobilePrefs.authoringMobileMode === 'active';
   });
 
   const isFullMobileMode = computed(() => {
-    return mobilePrefs.authoringMobileMode === 'full';
+    return mobilePrefs.authoringMobileMode === 'active';
   });
 
   const toggleAutoContextMenu = () => {

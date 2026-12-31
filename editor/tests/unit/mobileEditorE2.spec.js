@@ -35,7 +35,7 @@ describe('Mobile Editor Phase E2 — Prefs, Floating Toolbar & Responsive Layout
     mobile.resetPrefs();
   });
 
-  it('derives floating toolbar and mobile layout from authoringMobileMode (disable / partial / full)', () => {
+  it('derives floating toolbar and mobile layout from authoringMobileMode (disable / active)', () => {
     mockMatchMedia({ narrow: false, phone: false });
     const mobile = useMobileEditor();
     mobile.syncMediaQueries();
@@ -44,18 +44,14 @@ describe('Mobile Editor Phase E2 — Prefs, Floating Toolbar & Responsive Layout
     expect(mobile.showFloatingToolbar.value).toBe(false);
     expect(mobile.isMobileLayout.value).toBe(false);
 
-    mobile.mobilePrefs.authoringMobileMode = 'partial';
-    expect(mobile.showFloatingToolbar.value).toBe(true);
-    expect(mobile.isMobileLayout.value).toBe(false);
-
-    mobile.mobilePrefs.authoringMobileMode = 'full';
+    mobile.mobilePrefs.authoringMobileMode = 'active';
     expect(mobile.showFloatingToolbar.value).toBe(true);
     expect(mobile.isMobileLayout.value).toBe(true);
   });
 
   it('replaces autoContextMenu button with move and resize buttons in BottomOverlay', async () => {
     const mobile = useMobileEditor();
-    mobile.mobilePrefs.authoringMobileMode = 'partial';
+    mobile.mobilePrefs.authoringMobileMode = 'active';
 
     const workspaceStore = useWorkspaceStore();
     workspaceStore.tabs = [
@@ -83,7 +79,7 @@ describe('Mobile Editor Phase E2 — Prefs, Floating Toolbar & Responsive Layout
 
   it('renders contextual mobile tools inside BottomOverlay for scene vs diagram tabs', async () => {
     const mobile = useMobileEditor();
-    mobile.mobilePrefs.authoringMobileMode = 'partial';
+    mobile.mobilePrefs.authoringMobileMode = 'active';
 
     const workspaceStore = useWorkspaceStore();
     const sceneStore = useSceneStore();
@@ -181,7 +177,7 @@ describe('Mobile Editor Phase E2 — Prefs, Floating Toolbar & Responsive Layout
     expect(wrapper.find('[data-testid="mobile-drawer-backdrop"]').exists()).toBe(false);
   });
 
-  it('locks browser pinch-zoom only when authoringMobileMode is full', async () => {
+  it('locks browser pinch-zoom only when authoringMobileMode is active', async () => {
     let meta = document.querySelector('meta[name="viewport"]');
     if (!meta) {
       meta = document.createElement('meta');
@@ -190,7 +186,7 @@ describe('Mobile Editor Phase E2 — Prefs, Floating Toolbar & Responsive Layout
     }
 
     const mobile = useMobileEditor();
-    mobile.mobilePrefs.authoringMobileMode = 'full';
+    mobile.mobilePrefs.authoringMobileMode = 'active';
     await new Promise((r) => setTimeout(r, 0));
 
     expect(meta.getAttribute('content')).toContain('user-scalable=no');
@@ -275,7 +271,7 @@ describe('Mobile Editor Phase E2 — Prefs, Floating Toolbar & Responsive Layout
     });
     await wrapper.vm.$nextTick();
 
-    for (const mode of ['disable', 'partial', 'full']) {
+    for (const mode of ['disable', 'active']) {
       mobile.mobilePrefs.authoringMobileMode = mode;
       await wrapper.vm.$nextTick();
 

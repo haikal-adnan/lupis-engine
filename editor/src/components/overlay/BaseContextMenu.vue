@@ -11,6 +11,7 @@
         class="base-context-menu-fixed fixed min-w-[160px] max-w-[240px] p-1 bg-popover border border-border shadow-lg rounded-md flex flex-col gap-0.5 text-popover-foreground z-[9999] max-h-[85vh] overflow-y-auto overflow-x-hidden scrollbar-thin"
         :style="menuStyle"
         @contextmenu.prevent
+        @pointerdown.stop
         @mousedown.stop
         @click.stop
       >
@@ -38,7 +39,7 @@
                 item.disabled ? 'opacity-50 cursor-not-allowed text-muted-foreground' : 'hover:bg-accent hover:text-accent-foreground',
                 activeSubmenuIndex === index ? 'bg-accent text-accent-foreground' : ''
               ]"
-              @click.stop="handleAction(item)"
+              @click.stop="handleAction(item, index, $event)"
               @mouseenter="onItemEnter(index, $event)"
               @mouseleave="onItemLeave(item)"
             >
@@ -48,7 +49,7 @@
               </div>
 
               <div class="flex items-center gap-3 ml-4">
-                <span v-if="item.shortcut" class="text-[10px] text-muted-foreground font-mono tracking-wider">{{ item.shortcut }}</span>
+                <span v-if="item.shortcut && !hideShortcuts" class="text-[10px] text-muted-foreground font-mono tracking-wider">{{ item.shortcut }}</span>
                 <ChevronRight v-if="item.children?.length" class="w-3.5 h-3.5 text-muted-foreground/70" aria-hidden="true" />
               </div>
             </button>
@@ -70,11 +71,15 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
+import { useMobileEditor } from '@composables/useMobileEditor.js';
 
 defineOptions({ 
   name: 'BaseContextMenu',
   inheritAttrs: false
 });
+
+const { isPhoneDevice, showFloatingToolbar } = useMobileEditor();
+const hideShortcuts = computed(() => Boolean(isPhoneDevice.value || showFloatingToolbar.value));
 
 const props = defineProps({
   position: { type: Object, default: null },
@@ -115,31 +120,46 @@ const menuStyle = computed(() => ({
   top: `${coords.value.y}px`
 }));
 
-const onItemEnter = (index, event) => {
-  activeSubmenuIndex.value = index;
-  const itemEl = event.currentTarget;
+const updateSubmenuPosition = (itemEl) => {
+  if (!itemEl) return;
   const rect = itemEl.getBoundingClientRect();
   const { innerWidth } = window;
 
-  let childX = rect.right; 
-  let childY = rect.top - 4; 
+  let childX = rect.right;
+  let childY = rect.top - 4;
 
   if (childX + 200 > innerWidth) {
-    childX = rect.left - 200; 
+    childX = Math.max(0, rect.left - 200);
   }
   submenuPos.value = { x: childX, y: childY };
 };
 
+const onItemEnter = (index, event) => {
+  if (hideShortcuts.value) return;
+  activeSubmenuIndex.value = index;
+  updateSubmenuPosition(event.currentTarget);
+};
+
 const onItemLeave = (item) => {
+  if (hideShortcuts.value) return;
   if (!item.children?.length) {
     activeSubmenuIndex.value = null;
   }
 };
 
-const handleAction = (item) => {
+const handleAction = (item, index, event) => {
   if (item.disabled) return;
+  if (item.children?.length) {
+    if (activeSubmenuIndex.value === index) {
+      activeSubmenuIndex.value = null;
+    } else {
+      activeSubmenuIndex.value = index;
+      updateSubmenuPosition(event?.currentTarget);
+    }
+    return;
+  }
   if (item.action) item.action();
-  if (!item.children?.length) emit('close');
+  emit('close');
 };
 
 const handleClickOutside = (event) => {
@@ -159,14 +179,14 @@ const handleResize = () => {
 
 onMounted(() => {
   setTimeout(() => {
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside);
     window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('resize', handleResize);
   }, 50);
 });
 
 onUnmounted(() => {
-  document.removeEventListener('mousedown', handleClickOutside);
+  document.removeEventListener('pointerdown', handleClickOutside);
   window.removeEventListener('scroll', handleScroll, true);
   window.removeEventListener('resize', handleResize);
 });

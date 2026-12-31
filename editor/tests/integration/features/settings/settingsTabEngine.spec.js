@@ -5,7 +5,7 @@ import SettingsTabEngine from '@settings/projects/layouts/section/SettingsTabEng
 import { useProjectStore } from '@projects/projects.js';
 import { useSceneStore } from '@scenes/scenes.js';
 
-describe('SettingsTabEngine Integration - Engine & Canvas Settings', () => {
+describe('SettingsTabEngine Integration - Engine & Display Settings', () => {
   let projectStore;
   let sceneStore;
 
@@ -32,46 +32,39 @@ describe('SettingsTabEngine Integration - Engine & Canvas Settings', () => {
     };
   });
 
-  it('renders the Smart Guides checkbox in Viewport & Resolution section', () => {
+  it('removes Global Background, Override Nodes, Smart Guides, and In-Page Preview from Engine & Display', () => {
     const wrapper = mount(SettingsTabEngine, {
       props: {
-        info: { id: 'engine', label: 'Engine & Canvas', desc: 'Core game loop and canvas settings.' }
+        info: { id: 'engine', label: 'Engine & Display', desc: 'Engine settings.' }
       }
     });
 
-    const smartGuidesCheckbox = wrapper.find('[data-testid="settings-smart-guides-checkbox"]');
-    expect(smartGuidesCheckbox.exists()).toBe(true);
-    expect(smartGuidesCheckbox.text()).toContain('Enable Smart Guides (UI)');
+    expect(wrapper.text()).not.toContain('Global Background');
+    expect(wrapper.find('[data-testid="settings-engine-override-nodes-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="settings-smart-guides-checkbox"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="settings-inpage-preview-checkbox"]').exists()).toBe(false);
   });
 
-  it('toggles smartGuides setting in projectStore when checkbox is clicked', async () => {
+  it('renders Default Texture Filter and Audio Defaults and updates projectStore', async () => {
     const wrapper = mount(SettingsTabEngine, {
       props: {
-        info: { id: 'engine', label: 'Engine & Canvas', desc: 'Core game loop and canvas settings.' }
+        info: { id: 'engine', label: 'Engine & Display', desc: 'Engine settings.' }
       }
     });
 
-    expect(projectStore.project.settings.ui.smartGuides).toBe(true);
+    expect(wrapper.find('[data-testid="settings-default-filter-mode-select"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-audio-master-volume"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-audio-background-mute"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-audio-sfx-volume"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-audio-voice-mute"]').exists()).toBe(true);
 
-    const smartGuidesCheckbox = wrapper.find('[data-testid="settings-smart-guides-checkbox"] input[type="checkbox"]');
-    await smartGuidesCheckbox.setValue(false);
+    const masterVol = wrapper.find('[data-testid="settings-audio-master-volume"] input');
+    await masterVol.setValue('50');
+    await masterVol.trigger('blur');
+    expect(projectStore.project.settings.audio.master.volume).toBe(50);
 
-    expect(projectStore.project.settings.ui.smartGuides).toBe(false);
-
-    await smartGuidesCheckbox.setValue(true);
-    expect(projectStore.project.settings.ui.smartGuides).toBe(true);
-  });
-
-  it('disables smartGuides checkbox when UI layer is inactive', () => {
-    projectStore.project.settings.ui.active = false;
-
-    const wrapper = mount(SettingsTabEngine, {
-      props: {
-        info: { id: 'engine', label: 'Engine & Canvas', desc: 'Core game loop and canvas settings.' }
-      }
-    });
-
-    const smartGuidesInput = wrapper.find('[data-testid="settings-smart-guides-checkbox"] input[type="checkbox"]');
-    expect(smartGuidesInput.attributes('disabled')).toBeDefined();
+    const sfxMute = wrapper.find('[data-testid="settings-audio-sfx-mute"] input[type="checkbox"]');
+    await sfxMute.setValue(true);
+    expect(projectStore.project.settings.audio.sfx.isMute).toBe(true);
   });
 });

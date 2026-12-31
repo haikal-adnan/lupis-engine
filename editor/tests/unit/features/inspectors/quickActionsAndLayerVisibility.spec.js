@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { EditorProject } from '@inspectors/inspectors.js';
+import { EditorProject, EditorScene } from '@inspectors/inspectors.js';
 import { SettingsTabPreferences } from '@settings/settings.js';
 import { useProjectStore, projectSchema } from '@projects/projects.js';
 import { useSceneStore, sceneSchema } from '@scenes/scenes.js';
@@ -80,6 +80,70 @@ describe('Quick Actions & Layer Visibility Suite', () => {
 
       await worldBoundsToggle.setValue(false);
       expect(sceneStore.activeScene.settings.worldBounds.active).toBe(false);
+    });
+  });
+
+  describe('EditorScene Per-Scene Settings', () => {
+    it('renders physics, world boundaries, and camera sections and updates active scene settings', async () => {
+      projectStore.project.settings.camera = { x: 100, y: 100, zoom: 1, lerp: 0.1 };
+      sceneStore.activeScene.settings.camera = { x: 200, y: 150, zoom: 1.2, lerp: 0.05 };
+
+      const wrapper = mount(EditorScene);
+
+      expect(wrapper.find('[data-testid="scene-properties-section"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="scene-physics-section"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="scene-world-bounds-section"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="scene-camera-section"]').exists()).toBe(true);
+
+      await wrapper.find('[data-testid="scene-camera-section"] button').trigger('click');
+      const resetBtn = wrapper.find('[data-testid="scene-camera-reset-btn"]');
+      expect(resetBtn.exists()).toBe(true);
+      await resetBtn.trigger('click');
+
+      expect(sceneStore.activeScene.settings.camera.x).toBe(960);
+      expect(sceneStore.activeScene.settings.camera.y).toBe(540);
+      // Project camera remains unchanged (single per-scene source of truth)
+      expect(projectStore.project.settings.camera.x).toBe(100);
+      expect(projectStore.project.settings.camera.y).toBe(100);
+      wrapper.unmount();
+    });
+
+    it('resets each scene section to defaults via its More menu', async () => {
+      sceneStore.activeScene.settings.backgroundColor = '#ff0000';
+      sceneStore.activeScene.settings.physics = { gravity: 500, drag: 12 };
+      sceneStore.activeScene.settings.worldBounds = { active: true, x1: 0, x2: 100, y1: 0, y2: 100 };
+      sceneStore.activeScene.settings.camera = { x: 10, y: 20, zoom: 2.5, lerp: 0.8 };
+
+      const wrapper = mount(EditorScene);
+
+      const triggerReset = async (sectionTestId, btnTestId) => {
+        const menuTrigger = wrapper.find(`[data-testid="${sectionTestId}"] [data-element="section-menu-trigger"]`);
+        await menuTrigger.trigger('click');
+        const resetEl = document.body.querySelector(`[data-testid="${btnTestId}"]`);
+        if (!resetEl) return false;
+        resetEl.click();
+        await wrapper.vm.$nextTick();
+        return true;
+      };
+
+      expect(await triggerReset('scene-properties-section', 'scene-properties-reset-btn')).toBe(true);
+      expect(sceneStore.activeScene.settings.backgroundColor).toBe('#222222');
+
+      expect(await triggerReset('scene-physics-section', 'scene-physics-reset-btn')).toBe(true);
+      expect(sceneStore.activeScene.settings.physics).toEqual({ gravity: 1200, drag: 5 });
+
+      expect(await triggerReset('scene-world-bounds-section', 'scene-world-bounds-reset-btn')).toBe(true);
+      expect(sceneStore.activeScene.settings.worldBounds).toEqual({
+        active: false,
+        x1: -960,
+        x2: 2880,
+        y1: -540,
+        y2: 1620
+      });
+
+      expect(await triggerReset('scene-camera-section', 'scene-camera-menu-reset-btn')).toBe(true);
+      expect(sceneStore.activeScene.settings.camera).toEqual({ x: 960, y: 540, zoom: 1, lerp: 0.1 });
+      wrapper.unmount();
     });
   });
 

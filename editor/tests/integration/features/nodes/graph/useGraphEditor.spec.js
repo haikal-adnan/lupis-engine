@@ -379,6 +379,215 @@ describe('Graph Editor Integration', () => {
       expect(mockEvent.preventDefault).not.toHaveBeenCalled()
     })
 
+    it('copies and pastes selected nodes via Ctrl+C and Ctrl+V with 24px step offsets', async () => {
+      const nodeA = { id: 'node_a', position: { x: 96, y: 144 }, name: 'Node A' }
+      const nodeB = { id: 'node_b', position: { x: 240, y: 144 }, name: 'Node B' }
+
+      await setupMockScriptEnvironment({
+        scriptId: 'script_copypaste',
+        nodes: [nodeA, nodeB],
+        edges: []
+      })
+
+      scriptStore.setActiveScript(scriptStore.getScriptById('script_copypaste'))
+      scriptStore.setSelectedNodes(['node_a', 'node_b'])
+
+      const graphEditor = useGraphEditor()
+      const history = useScriptHistory()
+
+      const copyEvent = { target: { tagName: 'DIV' }, key: 'c', ctrlKey: true, metaKey: false, preventDefault: vi.fn() }
+      graphEditor.handleKeyDown(copyEvent)
+      expect(copyEvent.preventDefault).toHaveBeenCalled()
+
+      const pasteEvent1 = { target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, metaKey: false, preventDefault: vi.fn() }
+      graphEditor.handleKeyDown(pasteEvent1)
+      expect(pasteEvent1.preventDefault).toHaveBeenCalled()
+      expect(scriptStore.activeScript.nodes.length).toBe(4)
+      expect(scriptStore.selectedNodeIds.length).toBe(2)
+
+      const pasted1A = scriptStore.activeScript.nodes[2]
+      const pasted1B = scriptStore.activeScript.nodes[3]
+      expect(pasted1A.id).not.toBe('node_a')
+      expect(pasted1A.position).toEqual({ x: 120, y: 168 })
+      expect(pasted1B.position).toEqual({ x: 264, y: 168 })
+
+      const pasteEvent2 = { target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, metaKey: false, preventDefault: vi.fn() }
+      graphEditor.handleKeyDown(pasteEvent2)
+      expect(scriptStore.activeScript.nodes.length).toBe(6)
+      expect(scriptStore.activeScript.nodes[4].position).toEqual({ x: 144, y: 192 })
+      expect(scriptStore.activeScript.nodes[5].position).toEqual({ x: 288, y: 192 })
+
+      history.undo()
+      expect(scriptStore.activeScript.nodes.length).toBe(4)
+    })
+
+    it('copies a group with internal edges to another script preserving coordinates on first paste', async () => {
+      const nodeA = { id: 'ga', position: { x: 96, y: 144 }, name: 'A' }
+      const nodeB = { id: 'gb', position: { x: 336, y: 144 }, name: 'B' }
+      const nodeExt = { id: 'ext', position: { x: 576, y: 144 }, name: 'Ext' }
+      const edgeInternal = { id: 'e_int', source: 'ga', sourceHandle: 'execOut', target: 'gb', targetHandle: 'execIn' }
+      const edgeExternal = { id: 'e_ext', source: 'gb', sourceHandle: 'execOut', target: 'ext', targetHandle: 'execIn' }
+
+      await setupMockScriptEnvironment({
+        scriptId: 'script_src_group',
+        nodes: [nodeA, nodeB, nodeExt],
+        edges: [edgeInternal, edgeExternal]
+      })
+
+      const src = scriptStore.getScriptById('script_src_group')
+      const dst = { id: 'script_dst_group', scriptId: 'script_dst_group', type: 'component', localVariables: [], nodes: [], edges: [], groups: [] }
+      scriptStore.scripts.push(dst)
+      src.groups = [{ id: 'g1', title: 'Movement', color: '#52525b', nodeIds: ['ga', 'gb'], collapsed: true }]
+      scriptStore.setActiveScript(src)
+      scriptStore.setSelectedNodes(['ga', 'gb'])
+      scriptStore.setSelectedGroupIds(['g1'])
+
+      const editor = useGraphEditor()
+      const history = useScriptHistory()
+
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'c', ctrlKey: true, preventDefault: vi.fn() })
+
+      scriptStore.setActiveScript(scriptStore.getScriptById('script_dst_group'))
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() })
+
+      expect(scriptStore.activeScript.nodes.length).toBe(2)
+      expect(scriptStore.activeScript.edges.length).toBe(1)
+      expect(scriptStore.activeScript.groups.length).toBe(1)
+
+      const [pA, pB] = scriptStore.activeScript.nodes
+      expect(pA.id).not.toBe('ga')
+      expect(pB.id).not.toBe('gb')
+      expect(pA.position).toEqual({ x: 96, y: 144 })
+      expect(pB.position).toEqual({ x: 336, y: 144 })
+
+      const pEdge = scriptStore.activeScript.edges[0]
+      expect(pEdge.source).toBe(pA.id)
+      expect(pEdge.target).toBe(pB.id)
+
+      const pGroup = scriptStore.activeScript.groups[0]
+      expect(pGroup.id).not.toBe('g1')
+      expect(pGroup.title).toBe('Movement')
+      expect(pGroup.collapsed).toBe(true)
+      expect(pGroup.nodeIds).toEqual([pA.id, pB.id])
+      expect(scriptStore.selectedGroupIds).toEqual([pGroup.id])
+
+      // Second paste in target script steps by +24px
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() })
+      expect(scriptStore.activeScript.nodes.length).toBe(4)
+      expect(scriptStore.activeScript.nodes[2].position).toEqual({ x: 120, y: 168 })
+
+      // Undo removes entire second paste atomically
+      history.undo()
+      expect(scriptStore.activeScript.nodes.length).toBe(2)
+      expect(scriptStore.activeScript.edges.length).toBe(1)
+      expect(scriptStore.activeScript.groups.length).toBe(1)
+    })
+
+    it('cuts a group via Ctrl+X, pastes into another script once, and clears clipboard', async () => {
+      const nodeA = { id: 'ca', position: { x: 48, y: 48 } }
+      const nodeB = { id: 'cb', position: { x: 240, y: 48 } }
+      const edgeInternal = { id: 'e_cut', source: 'ca', sourceHandle: 'out', target: 'cb', targetHandle: 'in' }
+
+      await setupMockScriptEnvironment({
+        scriptId: 'script_cut_src',
+        nodes: [nodeA, nodeB],
+        edges: [edgeInternal]
+      })
+
+      const src = scriptStore.getScriptById('script_cut_src')
+      const dst = { id: 'script_cut_dst', scriptId: 'script_cut_dst', type: 'component', localVariables: [], nodes: [], edges: [], groups: [] }
+      scriptStore.scripts.push(dst)
+      src.groups = [{ id: 'gcut', title: 'CutGroup', color: '#52525b', nodeIds: ['ca', 'cb'], collapsed: false }]
+      scriptStore.setActiveScript(src)
+      scriptStore.setSelectedNodes(['ca', 'cb'])
+
+      const editor = useGraphEditor()
+
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'x', ctrlKey: true, preventDefault: vi.fn() })
+      expect(scriptStore.activeScript.nodes.length).toBe(0)
+      expect(scriptStore.activeScript.edges.length).toBe(0)
+      expect(scriptStore.activeScript.groups.length).toBe(0)
+
+      scriptStore.setActiveScript(scriptStore.getScriptById('script_cut_dst'))
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() })
+
+      expect(scriptStore.activeScript.nodes.length).toBe(2)
+      expect(scriptStore.activeScript.edges.length).toBe(1)
+      expect(scriptStore.activeScript.groups.length).toBe(1)
+      expect(scriptStore.activeScript.nodes[0].position).toEqual({ x: 48, y: 48 })
+
+      // Second paste does nothing because cut cleared the clipboard
+      const pasteAgain = { target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() }
+      editor.handleKeyDown(pasteAgain)
+      expect(pasteAgain.preventDefault).not.toHaveBeenCalled()
+      expect(scriptStore.activeScript.nodes.length).toBe(2)
+    })
+
+    it('centers pasted nodes in the viewport frame when copied nodes are outside the current view', async () => {
+      const nodeA = { id: 'far_a', position: { x: 2000, y: 2000 } }
+      const nodeB = { id: 'far_b', position: { x: 2240, y: 2000 } }
+
+      await setupMockScriptEnvironment({
+        scriptId: 'script_far_copy',
+        nodes: [nodeA, nodeB],
+        edges: []
+      })
+      scriptStore.setActiveScript(scriptStore.getScriptById('script_far_copy'))
+      scriptStore.setSelectedNodes(['far_a', 'far_b'])
+
+      const editor = useGraphEditor()
+      editor.updateCachedRect({ left: 0, top: 0, width: 800, height: 600 })
+
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'c', ctrlKey: true, preventDefault: vi.fn() })
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() })
+
+      expect(scriptStore.activeScript.nodes.length).toBe(4)
+      const p1A = scriptStore.activeScript.nodes[2]
+      const p1B = scriptStore.activeScript.nodes[3]
+      // Relative distance between A and B stays 240px and both sit inside 0..800 x 0..600
+      expect(p1B.position.x - p1A.position.x).toBe(240)
+      expect(p1B.position.y - p1A.position.y).toBe(0)
+      expect(p1A.position.x).toBeGreaterThanOrEqual(0)
+      expect(p1B.position.x + 200).toBeLessThanOrEqual(800)
+      expect(p1A.position.y).toBeGreaterThanOrEqual(0)
+      expect(p1A.position.y).toBeLessThanOrEqual(600)
+      expect(p1A.position.x % 24).toBe(0)
+      expect(p1A.position.y % 24).toBe(0)
+
+      // Second paste in the same viewport steps by +24px
+      editor.handleKeyDown({ target: { tagName: 'DIV' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() })
+      expect(scriptStore.activeScript.nodes.length).toBe(6)
+      expect(scriptStore.activeScript.nodes[4].position).toEqual({
+        x: p1A.position.x + 24,
+        y: p1A.position.y + 24
+      })
+    })
+
+    it('[Bad Path] ignores Ctrl+C, Ctrl+X and Ctrl+V when focused on text input element', async () => {
+      await setupMockScriptEnvironment({
+        scriptId: 'script_copypaste_input',
+        nodes: [{ id: 'node_orig', position: { x: 96, y: 96 } }],
+        edges: []
+      })
+
+      scriptStore.setActiveScript(scriptStore.getScriptById('script_copypaste_input'))
+      scriptStore.setSelectedNodes(['node_orig'])
+
+      const graphEditor = useGraphEditor()
+      const copyEvent = { target: { tagName: 'INPUT' }, key: 'c', ctrlKey: true, preventDefault: vi.fn() }
+      const cutEvent = { target: { tagName: 'INPUT' }, key: 'x', ctrlKey: true, preventDefault: vi.fn() }
+      const pasteEvent = { target: { tagName: 'TEXTAREA' }, key: 'v', ctrlKey: true, preventDefault: vi.fn() }
+
+      graphEditor.handleKeyDown(copyEvent)
+      graphEditor.handleKeyDown(cutEvent)
+      graphEditor.handleKeyDown(pasteEvent)
+
+      expect(copyEvent.preventDefault).not.toHaveBeenCalled()
+      expect(cutEvent.preventDefault).not.toHaveBeenCalled()
+      expect(pasteEvent.preventDefault).not.toHaveBeenCalled()
+      expect(scriptStore.activeScript.nodes.length).toBe(1)
+    })
+
     it('marquee selects collapsed group cards and expanded group headers, and preserves multi-selection when dragging a group header', async () => {
       await setupMockScriptEnvironment({
         scriptId: 'script_group_marquee',

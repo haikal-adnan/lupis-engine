@@ -4,6 +4,22 @@
     <ScrollArea v-if="targetInspectorNode" class="flex-1" data-testid="node-inspector-single-node-content">
       <div class="p-2 space-y-1">
         <NodeHeader />
+        <div
+          v-if="nodeValidationIssues.length > 0"
+          data-testid="node-inspector-validation-list"
+          class="rounded-md border border-border bg-muted/30 p-2 flex flex-col gap-1"
+        >
+          <div
+            v-for="(issue, idx) in nodeValidationIssues"
+            :key="idx"
+            data-testid="node-inspector-validation-item"
+            class="flex items-start gap-1.5 text-[11px] leading-snug"
+            :class="issue.severity === 'error' ? 'text-red-500' : 'text-amber-500'"
+          >
+            <span class="font-mono font-bold uppercase shrink-0">{{ issue.severity === 'error' ? 'ERR' : 'WARN' }}</span>
+            <span class="text-foreground break-words">{{ issue.message }}</span>
+          </div>
+        </div>
         <PropertySection
           v-if="hasExecInPort"
           title="Exec In"
@@ -173,9 +189,14 @@ import {
   IconButton
 } from '@components/components.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
+import { useProjectStore } from '@projects/projects.js';
+import { useSceneStore } from '@scenes/scenes.js';
+import { validateScriptGraph } from '@core/Script/ScriptValidator.js';
 import { getCustomInspectorForNode } from './custom/index.js';
 
 const workspaceStore = useWorkspaceStore();
+const projectStore = useProjectStore();
+const sceneStore = useSceneStore();
 const { selectedNode, scriptStore } = useNodeLogic();
 
 const selectedNodeIds = computed(() => scriptStore.selectedNodeIds);
@@ -191,6 +212,17 @@ const targetInspectorNode = computed(() => {
     return scriptStore.activeScript.nodes.find(n => n.id === tabNodeId);
   }
   return selectedNode.value;
+});
+
+const nodeValidationIssues = computed(() => {
+  const active = scriptStore.activeScript;
+  const node = targetInspectorNode.value;
+  if (!active || !node?.id) return [];
+  const list = validateScriptGraph(active, {
+    variables: projectStore.activeProject?.globalVariables || [],
+    sceneEntities: sceneStore.activeScene?.entities
+  }).byNodeId?.get(node.id) || [];
+  return list.filter(i => i.severity === 'error' || i.severity === 'warn');
 });
 
 const {

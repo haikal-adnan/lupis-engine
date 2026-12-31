@@ -35,18 +35,27 @@
       </button>
     </div>
 
-    <div class="flex-1 min-h-0 flex overflow-hidden">
+    <div
+      class="flex-1 min-h-0 flex overflow-hidden"
+      :class="isMobileLayout ? 'flex-col' : 'flex-row'"
+    >
       <nav
-        class="w-44 shrink-0 border-r border-border overflow-y-auto custom-scroll p-2 space-y-0.5"
+        data-testid="node-library-panel-categories"
+        :class="isMobileLayout
+          ? 'shrink-0 flex flex-row items-center gap-1 overflow-x-auto no-scrollbar border-b border-border p-2'
+          : 'w-44 shrink-0 border-r border-border overflow-y-auto custom-scroll p-2 space-y-0.5'"
         aria-label="Node categories"
       >
         <button
           type="button"
           data-testid="node-library-panel-category-recent"
-          class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer"
-          :class="!searchQuery && activeCategory === RECENT_KEY
-            ? 'bg-primary/10 text-primary font-medium'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+          class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer shrink-0 whitespace-nowrap"
+          :class="[
+            isMobileLayout ? '' : 'w-full',
+            !searchQuery && activeCategory === RECENT_KEY
+              ? 'bg-primary/10 text-primary font-medium'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          ]"
           @click="selectCategory(RECENT_KEY)"
         >
           <span class="truncate">Recent</span>
@@ -56,17 +65,20 @@
         <button
           type="button"
           data-testid="node-library-panel-category-all"
-          class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer"
-          :class="!searchQuery && activeCategory === ALL_KEY
-            ? 'bg-primary/10 text-primary font-medium'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+          class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer shrink-0 whitespace-nowrap"
+          :class="[
+            isMobileLayout ? '' : 'w-full',
+            !searchQuery && activeCategory === ALL_KEY
+              ? 'bg-primary/10 text-primary font-medium'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          ]"
           @click="selectCategory(ALL_KEY)"
         >
           <span class="truncate">All</span>
           <span class="text-[10px] opacity-70">{{ allItems.length }}</span>
         </button>
 
-        <div class="h-px bg-border my-1.5"></div>
+        <div :class="isMobileLayout ? 'w-px h-5 bg-border mx-1 shrink-0' : 'h-px bg-border my-1.5'"></div>
 
         <button
           v-for="group in libraryGroups"
@@ -74,10 +86,13 @@
           type="button"
           data-testid="node-library-panel-category-btn"
           :data-category-label="group.label"
-          class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer"
-          :class="!searchQuery && activeCategory === group.label
-            ? 'bg-primary/10 text-primary font-medium'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+          class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer shrink-0 whitespace-nowrap"
+          :class="[
+            isMobileLayout ? '' : 'w-full',
+            !searchQuery && activeCategory === group.label
+              ? 'bg-primary/10 text-primary font-medium'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          ]"
           @click="selectCategory(group.label)"
         >
           <span class="truncate">{{ group.label }}</span>
@@ -135,8 +150,8 @@ const { libraryGroups, searchQuery, filteredGroups, onDragNode } = useNodeBluepr
 const { recentNodes } = useNodePreferences();
 const scriptHistory = useScriptHistory();
 const { showPop } = usePopAlert();
-const { isPhoneDevice } = useMobileEditor();
-const isTouchDevice = computed(() => Boolean(isPhoneDevice.value));
+const { isPhoneDevice, isMobileLayout, showFloatingToolbar } = useMobileEditor();
+const isTouchDevice = computed(() => Boolean(isPhoneDevice.value || showFloatingToolbar.value));
 
 const activeCategory = ref(ALL_KEY);
 

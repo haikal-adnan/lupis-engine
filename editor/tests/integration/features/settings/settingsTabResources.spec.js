@@ -3,11 +3,12 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import SettingsTabResources from '@settings/projects/layouts/section/SettingsTabResources.vue';
+import SettingsTabPublish from '@settings/projects/layouts/section/SettingsTabPublish.vue';
 import { useProjectStore } from '@projects/projects.js';
 import { useResourcePrefs, RESOURCE_PREFS_STORAGE_KEY } from '@composables/useResourcePrefs.js';
 import { DEFAULT_RUNTIME_RESOURCES } from '@core/Schema/resourceSettings.js';
 
-describe('SettingsTabResources Integration - Performance & Presets', () => {
+describe('SettingsTabResources Integration - Performance & Debug', () => {
   let projectStore;
 
   beforeEach(() => {
@@ -19,7 +20,9 @@ describe('SettingsTabResources Integration - Performance & Presets', () => {
     projectStore.project = {
       id: 'proj_res_test',
       name: 'Resources Test',
+      version: '1.0.0',
       settings: {
+        debug: { active: true, position: 'top-right', width: 360, height: 220, maxLogs: 50 },
         resources: structuredClone(DEFAULT_RUNTIME_RESOURCES)
       }
     };
@@ -30,25 +33,22 @@ describe('SettingsTabResources Integration - Performance & Presets', () => {
     applyPreviewPreset('high');
   });
 
-  it('renders unified Editor, Preview, and Runtime sections without Desktop/Mobile split', () => {
+  it('renders Editor, Preview, and Mini Console Diagnostics without Runtime (moved to Publish)', () => {
     const wrapper = mount(SettingsTabResources, {
-      props: { info: { id: 'resources', label: 'Resources', desc: 'Performance settings.' } }
+      props: { info: { id: 'resources', label: 'Performance & Debug', desc: 'Performance settings.' } }
     });
 
     expect(wrapper.find('[data-testid="resources-section-editor"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="resources-section-preview"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="resources-section-runtime"]').exists()).toBe(true);
-    expect(wrapper.text()).not.toContain('temporarily disabled');
-    expect(wrapper.text()).not.toContain('Desktop');
-    expect(wrapper.text()).not.toContain('Mobile');
+    expect(wrapper.find('[data-testid="resources-section-debug"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="resources-section-runtime"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="resource-editor-fps-cap"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="resource-preview-fps-cap"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="resource-runtime-fps-cap"]').exists()).toBe(false);
   });
 
   it('applies editor preset and auto-switches to Custom when a field changes', async () => {
     const wrapper = mount(SettingsTabResources, {
-      props: { info: { id: 'resources', label: 'Resources' } }
+      props: { info: { id: 'resources', label: 'Performance & Debug' } }
     });
 
     const presetSelect = wrapper.findComponent('[data-testid="resource-editor-preset"]');
@@ -71,7 +71,7 @@ describe('SettingsTabResources Integration - Performance & Presets', () => {
 
   it('updates preview toggles and preset locally without marking project dirty', async () => {
     const wrapper = mount(SettingsTabResources, {
-      props: { info: { id: 'resources', label: 'Resources' } }
+      props: { info: { id: 'resources', label: 'Performance & Debug' } }
     });
 
     const previewPreset = wrapper.findComponent('[data-testid="resource-preview-preset"]');
@@ -88,10 +88,18 @@ describe('SettingsTabResources Integration - Performance & Presets', () => {
     expect(projectStore.isDirty).toBe(false);
   });
 
-  it('updates runtime settings in projectStore, marks project dirty, and tracks preset state', async () => {
-    const wrapper = mount(SettingsTabResources, {
-      props: { info: { id: 'resources', label: 'Resources' } }
+  it('updates runtime settings and version inside Publish & Export, marking project dirty', async () => {
+    const wrapper = mount(SettingsTabPublish, {
+      props: { info: { id: 'publish', label: 'Publish & Export' } }
     });
+
+    expect(wrapper.find('[data-testid="publish-release-metadata"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="resources-section-runtime"]').exists()).toBe(true);
+
+    const versionInput = wrapper.find('[data-testid="project-version-input"] input');
+    await versionInput.setValue('2.0.0');
+    await versionInput.trigger('blur');
+    expect(projectStore.project.version).toBe('2.0.0');
 
     const rtPreset = wrapper.findComponent('[data-testid="resource-runtime-preset"]');
     rtPreset.vm.$emit('update:modelValue', 'low');

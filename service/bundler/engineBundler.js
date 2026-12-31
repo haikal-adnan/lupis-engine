@@ -878,12 +878,14 @@ export function generateStandaloneIndexHtml(gameTitle = "Lupis Engine Game", mod
   const safeScaleMode = displayConfig?.scaleMode === "expand" ? "expand" : "fit";
   const safeOrientation = (displayConfig?.orientation === "landscape" || displayConfig?.orientation === "portrait") ? displayConfig.orientation : "auto";
   const safeShowFullscreenButton = displayConfig?.showFullscreenButton !== false;
+  const safeIconHref = displayConfig?.iconHref || "assets/logo.png";
+  const safeIconType = displayConfig?.iconType || "image/png";
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="icon" type="${safeIconType}" href="${safeIconHref}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>${safeTitle}</title>${modeBadge}
   <script>
@@ -1344,15 +1346,40 @@ export async function processProjectDataForExport({
     }
   }
 
-  // Read game title and canvas resolution from project.json before packing
+  // Read game title, version, icon, and canvas resolution from project.json before packing
   let gameTitle = "Lupis Engine Game";
+  let gameVersion = "1.0.0";
   let canvasWidth = 1920;
   let canvasHeight = 1080;
+  let iconHref = "assets/logo.png";
+  let iconType = "image/png";
+  let appIconBuffer = null;
+  let appIconExt = null;
   try {
     const projectJsonPath = path.join(projectExtractDir, "project.json");
     if (fs.existsSync(projectJsonPath)) {
       const pData = JSON.parse(fs.readFileSync(projectJsonPath, "utf-8"));
-      if (pData && pData.name) gameTitle = pData.name;
+      const customTitle = typeof pData?.gameTitle === "string" ? pData.gameTitle.trim() : "";
+      if (customTitle) {
+        gameTitle = customTitle;
+      } else if (pData && pData.name) {
+        gameTitle = pData.name;
+      }
+      if (pData?.version) {
+        gameVersion = String(pData.version).trim() || "1.0.0";
+      }
+      if (typeof pData?.appIcon === "string" && pData.appIcon.startsWith("data:image/")) {
+        const match = pData.appIcon.match(/^data:(image\/(?:png|jpeg|webp|svg\+xml|x-icon));base64,(.+)$/);
+        if (match) {
+          const extMap = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg", "image/x-icon": "ico" };
+          iconType = match[1];
+          appIconExt = extMap[iconType] || "png";
+          appIconBuffer = Buffer.from(match[2], "base64");
+          const fileName = appIconExt === "png" ? "logo.png" : `icon.${appIconExt}`;
+          fs.writeFileSync(path.join(assetsOutDir, fileName), appIconBuffer);
+          iconHref = `assets/${fileName}`;
+        }
+      }
       const uiSettings = pData?.settings?.ui;
       if (uiSettings?.width && !isNaN(Number(uiSettings.width)) && Number(uiSettings.width) > 0) {
         canvasWidth = Number(uiSettings.width);
@@ -1426,7 +1453,7 @@ export async function processProjectDataForExport({
     }
   }
 
-  return { gameTitle, canvasWidth, canvasHeight };
+  return { gameTitle, gameVersion, canvasWidth, canvasHeight, iconHref, iconType, appIconBuffer, appIconExt };
 }
 
 /**
@@ -1468,7 +1495,7 @@ export async function buildUnifiedWebPackage({
   }
 
   // 2. Process project data & assets directly into outputDir
-  const { gameTitle, canvasWidth, canvasHeight } = await processProjectDataForExport({
+  const { gameTitle, gameVersion, canvasWidth, canvasHeight, iconHref, iconType } = await processProjectDataForExport({
     projectExtractDir,
     outputDir,
     mode: normalizedMode,
@@ -1477,13 +1504,17 @@ export async function buildUnifiedWebPackage({
   });
 
   // 3. Generate index.html shell
-  const indexHtml = generateStandaloneIndexHtml(gameTitle, normalizedMode, canvasWidth, canvasHeight);
+  const indexHtml = generateStandaloneIndexHtml(gameTitle, normalizedMode, canvasWidth, canvasHeight, {
+    iconHref,
+    iconType
+  });
   fs.writeFileSync(path.join(outputDir, "index.html"), indexHtml, "utf-8");
 
   fs.writeFileSync(
     path.join(outputDir, "build-info.json"),
     JSON.stringify({
       gameTitle,
+      version: gameVersion,
       canvasWidth,
       canvasHeight,
       mode: normalizedMode,
@@ -1495,6 +1526,7 @@ export async function buildUnifiedWebPackage({
   return {
     mode: normalizedMode,
     gameTitle,
+    gameVersion,
     canvasWidth,
     canvasHeight,
     outputDir

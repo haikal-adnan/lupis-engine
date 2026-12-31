@@ -55,16 +55,21 @@ export function useInspectorBinding(
   function bindSettingProp(category, propName) {
     return computed({
       get: () => {
-        if (category === 'ui' || category === 'grid' || category === 'camera' || category === 'colliders' || category === 'world') {
+        if (category === 'ui' || category === 'grid' || category === 'colliders' || category === 'world') {
           const val = projectStore.project?.settings?.[category]?.[propName];
           if (category === 'colliders' && val === undefined) return true;
-          if (category === 'camera' && val === undefined) {
-            if (propName === 'zoom') return 1;
-            if (propName === 'lerp') return 0.1;
-            if (propName === 'x') return (projectStore.project?.settings?.ui?.width || 1920) / 2;
-            if (propName === 'y') return (projectStore.project?.settings?.ui?.height || 1080) / 2;
-          }
           return val;
+        }
+        if (category === 'camera') {
+          const sceneVal = sceneStore.activeScene?.settings?.camera?.[propName];
+          if (sceneVal !== undefined) return sceneVal;
+          const projVal = projectStore.project?.settings?.camera?.[propName];
+          if (projVal !== undefined) return projVal;
+          if (propName === 'zoom') return 1;
+          if (propName === 'lerp') return 0.1;
+          if (propName === 'x') return (projectStore.project?.settings?.ui?.width || 1920) / 2;
+          if (propName === 'y') return (projectStore.project?.settings?.ui?.height || 1080) / 2;
+          return undefined;
         }
         if (category === 'codeEditor') {
           const val = projectStore.project?.settings?.codeEditor?.[propName];
@@ -104,7 +109,9 @@ export function useInspectorBinding(
           else if (propName === 'visible' && val !== grid.visible) projectStore.toggleGrid();
           else if (propName === 'snap' && val !== grid.snap) projectStore.toggleMagnet();
         }
-        else if (category === 'camera') projectStore.updateCameraSettings({ [propName]: val });
+        else if (category === 'camera') {
+          if (sceneStore.activeScene) settingActions.updateCameraSettings({ [propName]: val });
+        }
         else if (!category && propName === 'tickRate') projectStore.setTickRate(val);
         // Handle saving initialSceneId to projectStore
         else if (!category && propName === 'initialSceneId') {
@@ -117,10 +124,6 @@ export function useInspectorBinding(
         }
         else if (category === 'worldBounds') {
           if (sceneStore.activeScene) settingActions.updateWorldBounds({ [propName]: val });
-          if (projectStore.project?.settings?.worldBounds) {
-            projectStore.project.settings.worldBounds[propName] = val;
-            projectStore.markAsDirty();
-          }
         }
         else if (category === 'physics') {
           if (sceneStore.activeScene) settingActions.updatePhysicsSettings({ [propName]: val });

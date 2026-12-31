@@ -136,11 +136,19 @@ const actualBottomBarHeight = computed(() => props.hideBottom ? 0 : CONFIG.BOTTO
 
 const overlayBottomStyle = computed(() => {
   const h = currentBottomHeight.value > 0 ? currentBottomHeight.value : 0
-  const totalBottom = h + actualBottomBarHeight.value + CONFIG.OVERLAY_MARGIN
+  const margin = isNarrowScreen.value ? 12 : CONFIG.OVERLAY_MARGIN
+  const totalBottom = h + actualBottomBarHeight.value + margin
   return { 
     bottom: `${totalBottom}px`, 
     transition: isBottomResizing.value ? 'none' : `bottom ${CONFIG.TRANSITION}`
   }
+})
+
+const isOverlayObstructed = computed(() => {
+  if (!isNarrowScreen.value || currentBottomHeight.value <= 0) return false
+  if (typeof window === 'undefined') return false
+  const remaining = window.innerHeight - CONFIG.HEADER_HEIGHT - actualBottomBarHeight.value - currentBottomHeight.value
+  return remaining < 110
 })
 
 const startBottomResize = () => {
@@ -234,7 +242,15 @@ const rightPanelInlineStyle = computed(() => {
 
 defineExpose({
     setBottomPanel: (isOpen) => {
-        if (isOpen) bottomHeight.value = lastOpenHeight.value < 150 ? 250 : lastOpenHeight.value
+        if (isOpen) {
+          if (isNarrowScreen.value) {
+            const winH = typeof window !== 'undefined' ? window.innerHeight : 600
+            const maxDefault = Math.min(200, Math.round(winH * 0.45))
+            bottomHeight.value = lastOpenHeight.value < 120 ? maxDefault : Math.min(lastOpenHeight.value, maxDefault)
+          } else {
+            bottomHeight.value = lastOpenHeight.value < 150 ? 250 : lastOpenHeight.value
+          }
+        }
         else handleClose()
     },
     bottomHeight
@@ -402,7 +418,7 @@ const canvasStyle = computed(() => ({
         <slot name="bottom-bar" />
       </div>
 
-      <div class="absolute inset-x-0 z-40 pointer-events-none" :style="overlayBottomStyle">
+      <div v-show="!isOverlayObstructed" class="absolute inset-x-0 z-40 pointer-events-none" :style="overlayBottomStyle">
          <slot name="overlays" />
       </div>
 

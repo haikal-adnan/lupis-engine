@@ -93,6 +93,30 @@
           >
             <Trash2 class="w-4 h-4" />
           </button>
+
+          <template v-if="isDiagram">
+            <div class="h-4 w-[1px] bg-border mx-1 shrink-0"></div>
+            <button
+              type="button"
+              data-testid="mobile-graph-snap-button"
+              aria-label="Snap to Grid"
+              :title="graphPrefs.snapToGrid ? 'Snap On' : 'Snap Off'"
+              :class="mobileBtnClass(graphPrefs.snapToGrid)"
+              @click="graphPrefs.snapToGrid = !graphPrefs.snapToGrid"
+            >
+              <Magnet class="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-graph-wires-button"
+              aria-label="Toggle Wires"
+              :title="graphPrefs.hideWires ? 'Show Wires' : 'Hide Wires'"
+              :class="mobileBtnClass(!graphPrefs.hideWires)"
+              @click="graphPrefs.hideWires = !graphPrefs.hideWires"
+            >
+              <Spline class="w-4 h-4" />
+            </button>
+          </template>
         </div>
 
         <div class="h-4 w-[1px] bg-border mx-1 shrink-0"></div>

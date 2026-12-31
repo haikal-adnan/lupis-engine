@@ -33,6 +33,7 @@ export function useEditorToEngine(projectStore, sceneStore, assetStore, workspac
           case 'toggleWorldVisibility': engineBridge.updateProjectSettings({ world: s.world }); break;
           case 'updateColliderSettings': engineBridge.updateProjectSettings({ colliders: args[0] }); break;
           case 'updateCameraSettings': engineBridge.updateProjectSettings({ camera: args[0] }); break;
+          case 'updateAudioSettings': engineBridge.updateProjectSettings({ audio: s.audio }); break;
           case 'updateResourceSettings': engineBridge.updateProjectSettings({ resources: s.resources }); break;
         }
       });

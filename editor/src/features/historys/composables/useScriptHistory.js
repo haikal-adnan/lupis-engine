@@ -553,11 +553,60 @@ export function useScriptHistory() {
     });
   };
 
+  const recordPasteGraph = (pastedNodes, pastedEdges = [], pastedGroups = []) => {
+    const targetScriptId = scriptStore.activeScript?.id;
+    if (!targetScriptId || !Array.isArray(pastedNodes) || pastedNodes.length === 0) return;
+
+    const clonedNodes = deepClone(pastedNodes);
+    const clonedEdges = deepClone(pastedEdges);
+    const clonedGroups = deepClone(pastedGroups);
+    const nodeIds = clonedNodes.map(n => n.id);
+    const nodeIdSet = new Set(nodeIds);
+    const edgeIdSet = new Set(clonedEdges.map(e => e.id));
+    const groupIdSet = new Set(clonedGroups.map(g => g.id));
+
+    record({
+      type: 'PASTE_GRAPH',
+      description: `Paste ${clonedNodes.length} node(s)`,
+      undo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        scriptStore.activeScript.nodes = scriptStore.activeScript.nodes.filter(n => !nodeIdSet.has(n.id));
+        if (edgeIdSet.size > 0) {
+          scriptStore.activeScript.edges = scriptStore.activeScript.edges.filter(e => !edgeIdSet.has(e.id));
+        }
+        if (groupIdSet.size > 0 && Array.isArray(scriptStore.activeScript.groups)) {
+          scriptStore.activeScript.groups = scriptStore.activeScript.groups.filter(g => !groupIdSet.has(g.id));
+        }
+        scheduleSave();
+        restoreSelection([]);
+      },
+      redo: () => {
+        if (scriptStore.activeScript?.id !== targetScriptId) return;
+        scriptStore.activeScript.nodes.push(...deepClone(clonedNodes));
+        if (clonedEdges.length > 0) {
+          scriptStore.activeScript.edges.push(...deepClone(clonedEdges));
+        }
+        if (clonedGroups.length > 0) {
+          if (!Array.isArray(scriptStore.activeScript.groups)) {
+            scriptStore.activeScript.groups = [];
+          }
+          scriptStore.activeScript.groups.push(...deepClone(clonedGroups));
+        }
+        scheduleSave();
+        restoreSelection(nodeIds);
+        if (clonedGroups.length > 0 && scriptStore.setSelectedGroupIds) {
+          scriptStore.setSelectedGroupIds(clonedGroups.map(g => g.id));
+        }
+      }
+    });
+  };
+
   return {
     startTransaction,
     endTransactionWithDelay,
     recordMoveNodes,
     recordAddNode,
+    recordPasteGraph,
     recordRemoveNodes,
     recordAddGroup,
     recordUpdateGroup,

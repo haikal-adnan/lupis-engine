@@ -112,18 +112,26 @@
             class="relative -left-1.5 w-3 h-3 rounded-full border-2 transition-colors hover:ring-2 hover:ring-blue-400 cursor-crosshair pointer-events-auto z-30 border-slate-400 dark:border-slate-600"
             :class="[
               { 'opacity-40': input.id === 'execIn' && isExecInAutoTrigger },
-              largeTouch ? 'before:content-[\'\'] before:absolute before:-inset-2.5' : '',
-              isPortPending(input.id, 'input') ? 'ring-2 ring-primary scale-125' : ''
+              largeTouch ? 'before:content-[\'\'] before:absolute before:-inset-x-3 before:-inset-y-1.5' : '',
+              getPortVisualClass(input, 'input')
             ]"
             :style="{ backgroundColor: input.color }" 
             @pointerdown.stop="$emit('connect-start',$event, input.id, 'input')" 
-            @pointerup="$emit('connect-end', input.id)"
             @click.stop="$emit('port-tap', input.id, 'input')"
             @mouseenter="!isTouchDevice && $emit('port-hover', $event, input.dataType)" 
             @mouseleave="!isTouchDevice && $emit('port-leave')"
           ></div>
           
-          <span class="ml-2 text-[10px] font-medium truncate opacity-90 text-slate-600 dark:text-slate-300">
+          <span
+            data-testid="graph-node-input-label"
+            class="ml-2 text-[10px] font-medium truncate opacity-90 text-slate-600 dark:text-slate-300"
+            :class="[
+              canTapLabel ? 'pointer-events-auto cursor-pointer py-1' : '',
+              isPortDimmed(input, 'input') ? 'opacity-30' : ''
+            ]"
+            @pointerdown="onLabelPointerDown($event, input.id, 'input')"
+            @click="onLabelClick($event, input.id, 'input')"
+          >
             {{ input.label || input.id }}
           </span>
         </div>
@@ -136,7 +144,16 @@
           class="absolute right-0 w-full h-[24px] flex items-center justify-end"
           :style="{ top: (12 + (index * 24) - 6) + 'px' }"
         >
-          <span class="mr-2 text-[10px] font-medium truncate opacity-90 text-right text-slate-600 dark:text-slate-300">
+          <span
+            data-testid="graph-node-output-label"
+            class="mr-2 text-[10px] font-medium truncate opacity-90 text-right text-slate-600 dark:text-slate-300"
+            :class="[
+              canTapLabel ? 'pointer-events-auto cursor-pointer py-1' : '',
+              isPortDimmed(output, 'output') ? 'opacity-30' : ''
+            ]"
+            @pointerdown="onLabelPointerDown($event, output.id, 'output')"
+            @click="onLabelClick($event, output.id, 'output')"
+          >
             {{ output.label || output.id }}
           </span>
 
@@ -146,8 +163,8 @@
             :data-port-type="output.dataType"
             class="relative -right-1.5 w-3 h-3 rounded-full border-2 transition-colors hover:ring-2 hover:ring-blue-400 cursor-crosshair pointer-events-auto z-30 border-slate-400 dark:border-slate-600"
             :class="[
-              largeTouch ? 'before:content-[\'\'] before:absolute before:-inset-2.5' : '',
-              isPortPending(output.id, 'output') ? 'ring-2 ring-primary scale-125' : ''
+              largeTouch ? 'before:content-[\'\'] before:absolute before:-inset-x-3 before:-inset-y-1.5' : '',
+              getPortVisualClass(output, 'output')
             ]"
             :style="{ backgroundColor: output.color }" 
             @pointerdown.stop="$emit('connect-start',$event, output.id, 'output')"
@@ -175,12 +192,16 @@ const props = defineProps({
   isDimmed: Boolean,
   isDragging: Boolean,
   pendingPort: { type: Object, default: null },
+  connectMode: { type: Boolean, default: false },
+  isPortCompatible: { type: Function, default: null },
   largeTouch: { type: Boolean, default: false },
   isExecInConnected: { type: Boolean, default: false },
   variableNameMap: { type: Object, default: null },
   validationIssues: { type: Array, default: () => [] },
   isTouchDevice: { type: Boolean, default: false }
 })
+
+const canTapLabel = computed(() => Boolean(props.connectMode || props.largeTouch))
 
 const isPortPending = (portId, direction) => {
   return Boolean(
@@ -191,7 +212,40 @@ const isPortPending = (portId, direction) => {
   )
 }
 
-defineEmits(['drag-start', 'connect-start', 'connect-end', 'port-tap', 'port-hover', 'port-leave', 'node-contextmenu'])
+const isPortDimmed = (port, direction) => {
+  if (!props.pendingPort) return false
+  if (isPortPending(port.id, direction)) return false
+  if (props.pendingPort.nodeId === props.data?.id) return true
+  if (props.pendingPort.direction === direction) return true
+  if (port.enabled === false) return true
+  if (typeof props.isPortCompatible === 'function') {
+    const srcType = props.pendingPort.dataType || 'any'
+    const tgtType = port.dataType || 'any'
+    return !props.isPortCompatible(srcType, tgtType)
+  }
+  return false
+}
+
+const getPortVisualClass = (port, direction) => {
+  if (!props.pendingPort) return ''
+  if (isPortPending(port.id, direction)) return 'ring-2 ring-primary scale-125'
+  if (isPortDimmed(port, direction)) return 'opacity-30'
+  return 'ring-2 ring-emerald-500/80 scale-110'
+}
+
+const emit = defineEmits(['drag-start', 'connect-start', 'port-tap', 'port-hover', 'port-leave', 'node-contextmenu'])
+
+const onLabelPointerDown = (event, portId, direction) => {
+  if (!props.connectMode) return
+  event.stopPropagation()
+  emit('connect-start', event, portId, direction)
+}
+
+const onLabelClick = (event, portId, direction) => {
+  if (!canTapLabel.value) return
+  event.stopPropagation()
+  emit('port-tap', portId, direction)
+}
 
 const { prompt } = usePrompt()
 

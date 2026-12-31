@@ -433,6 +433,7 @@ export async function obfuscateAndProtectProject(projectDir) {
     try {
       const proj = JSON.parse(fs.readFileSync(projectJsonPath, "utf-8"));
       delete proj.thumbnailUrl;
+      delete proj.appIcon;
       delete proj.snapshotUrl;
       if (proj.settings?.grid) {
         proj.settings.grid.visible = false;
@@ -996,7 +997,7 @@ app.post("/api/export-app/exe", (req, res) => {
       await extractZipBuffer(req.file.buffer, tempProjectExtractDir);
 
       // 4. In 1 single pass: process project data directly into jobFolder/web
-      const { gameTitle, canvasWidth, canvasHeight } = await processProjectDataForExport({
+      const { gameTitle, gameVersion, canvasWidth, canvasHeight, iconHref, iconType, appIconBuffer, appIconExt } = await processProjectDataForExport({
         projectExtractDir: tempProjectExtractDir,
         outputDir: runnerWebDir,
         mode: buildMode,
@@ -1004,21 +1005,29 @@ app.post("/api/export-app/exe", (req, res) => {
         packDirectoryToLupisProjectFileFn: packDirectoryToLupisProjectFile
       });
 
+      if (appIconBuffer && appIconExt === "png") {
+        fs.writeFileSync(jobIconPath, appIconBuffer);
+      }
+
       // Remove temporary extraction folder
       fs.rmSync(tempProjectExtractDir, { recursive: true, force: true });
 
-      // 5. Generate index.html shell (with project title & canvas dimensions) & write build-info.json
+      // 5. Generate index.html shell (with project title, icon & canvas dimensions) & write build-info.json
       const effectiveAppTitle = gameTitle || clientProjectName || "Lupis Engine Game";
+      const effectiveVersion = gameVersion || "1.0.0";
       const safeAppTitle = String(effectiveAppTitle).trim().replace(/[/\\?%*:|"<>]/g, '').replace(/\s+/g, '_');
       const safePkgName = safeAppTitle.toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") || "lupis-game";
 
-      // Update package.json in jobFolder so electron-builder uses project name as product and application name
+      // Update package.json in jobFolder so electron-builder uses project name and version
       const jobPkgPath = path.join(jobFolder, "package.json");
       if (fs.existsSync(jobPkgPath)) {
         try {
           const jobPkg = JSON.parse(fs.readFileSync(jobPkgPath, "utf-8"));
           jobPkg.name = safePkgName;
           jobPkg.productName = effectiveAppTitle;
+          if (/^\d+\.\d+\.\d+/.test(effectiveVersion)) {
+            jobPkg.version = effectiveVersion;
+          }
           if (!jobPkg.build) jobPkg.build = {};
           jobPkg.build.productName = effectiveAppTitle;
           if (jobPkg.build.win) {
@@ -1030,7 +1039,10 @@ app.post("/api/export-app/exe", (req, res) => {
         }
       }
 
-      const indexHtml = generateStandaloneIndexHtml(effectiveAppTitle, buildMode, canvasWidth, canvasHeight);
+      const indexHtml = generateStandaloneIndexHtml(effectiveAppTitle, buildMode, canvasWidth, canvasHeight, {
+        iconHref,
+        iconType
+      });
       fs.writeFileSync(path.join(runnerWebDir, "index.html"), indexHtml, "utf-8");
 
       fs.writeFileSync(
@@ -1038,6 +1050,7 @@ app.post("/api/export-app/exe", (req, res) => {
         JSON.stringify({
           projectId,
           gameTitle: effectiveAppTitle,
+          version: effectiveVersion,
           canvasWidth,
           canvasHeight,
           mode: buildMode,

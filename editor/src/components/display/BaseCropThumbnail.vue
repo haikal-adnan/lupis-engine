@@ -54,7 +54,7 @@
       >
         <div
           v-if="isOpen"
-          class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-2 sm:p-4 md:p-6"
+          class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-0 md:p-6"
           @click.self="closeModal"
           role="dialog"
           aria-modal="true"
@@ -63,44 +63,49 @@
         >
           <div
             class="
-              bg-background border border-border rounded-xl shadow-2xl flex flex-col
-              w-full max-w-5xl h-[min(850px,calc(100vh-1.5rem))] sm:h-[min(850px,calc(100vh-2.5rem))] max-h-[calc(100vh-1.5rem)] sm:max-h-[calc(100vh-2.5rem)] overflow-hidden
+              bg-background flex flex-col overflow-hidden
+              w-full h-[100dvh] max-h-[100dvh] rounded-none border-0
+              md:max-w-5xl md:h-[min(850px,calc(100dvh-2.5rem))] md:max-h-[calc(100dvh-2.5rem)] md:rounded-xl md:border md:border-border md:shadow-2xl
             "
           >
             <!-- Header -->
-            <div class="px-4 py-2.5 border-b border-border bg-muted/40 flex justify-between items-center shrink-0">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="p-1 rounded bg-primary/10 text-primary">
+            <div
+              class="py-2 border-b border-border bg-muted/40 flex justify-between items-center gap-2 shrink-0"
+              style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px)); padding-left: max(0.75rem, env(safe-area-inset-left, 0px)); padding-right: max(0.75rem, env(safe-area-inset-right, 0px));"
+            >
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="p-1 rounded bg-primary/10 text-primary shrink-0 hidden sm:flex">
                   <Crop class="w-4 h-4" />
                 </div>
-                <div class="truncate">
-                  <h3 id="crop-modal-title" class="text-sm font-semibold text-foreground truncate">
+                <div class="min-w-0">
+                  <h3 id="crop-modal-title" class="text-xs sm:text-sm font-semibold text-foreground truncate">
                     {{ name }}
                   </h3>
-                  <div class="flex items-center gap-2 text-[10px] text-muted-foreground font-mono">
-                    <span>Original: {{ imgMeta.w }}×{{ imgMeta.h }}px</span>
-                    <span>•</span>
-                    <span class="text-primary font-medium">Crop: {{ localRect.w }}×{{ localRect.h }}px (X:{{ localRect.x }}, Y:{{ localRect.y }})</span>
+                  <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground font-mono truncate">
+                    <span class="hidden sm:inline">Original: {{ imgMeta.w }}×{{ imgMeta.h }}px</span>
+                    <span class="hidden sm:inline">•</span>
+                    <span class="text-primary font-medium">{{ localRect.w }}×{{ localRect.h }}px ({{ localRect.x }}, {{ localRect.y }})</span>
                   </div>
                 </div>
               </div>
 
               <!-- Top Right Controls -->
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   @click="resetToFullImage"
-                  class="px-2.5 py-1 text-xs font-medium rounded border border-border bg-secondary/50 hover:bg-secondary text-foreground hover:text-primary transition-colors flex items-center gap-1.5"
+                  class="px-2 sm:px-2.5 py-1.5 sm:py-1 text-xs font-medium rounded border border-border bg-secondary/50 hover:bg-secondary text-foreground hover:text-primary transition-colors flex items-center gap-1.5"
                   title="Reset crop to full image bounds"
                 >
-                  <RotateCcw class="w-3 h-3" />
-                  <span>Reset Full</span>
+                  <RotateCcw class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                  <span class="hidden sm:inline">Reset Full</span>
+                  <span class="sm:hidden">Reset</span>
                 </button>
 
                 <button
                   type="button"
                   @click="closeModal"
-                  class="text-muted-foreground hover:text-foreground hover:bg-destructive/10 hover:text-destructive p-1.5 rounded transition-colors"
+                  class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive p-1.5 rounded transition-colors"
                   title="Close (Esc)"
                   aria-label="Close modal"
                 >
@@ -112,14 +117,15 @@
             <!-- Interactive Viewport Canvas -->
             <div
               ref="viewportRef"
-              class="relative flex-1 w-full h-full overflow-hidden bg-[#121214] flex items-center justify-center select-none"
+              class="relative flex-1 min-h-0 w-full h-full overflow-hidden bg-[#121214] flex items-center justify-center select-none touch-none"
               :class="[
                 isPanning ? 'cursor-grabbing' : (isSpacePressed ? 'cursor-grab' : 'cursor-default')
               ]"
               @wheel.prevent="handleWheel"
-              @mousedown="handleViewportMouseDown"
-              @mousemove="handleGlobalMouseMove"
-              @mouseup="handleGlobalMouseUp"
+              @pointerdown="handleViewportPointerDown"
+              @pointermove="handleGlobalPointerMove"
+              @pointerup="handleGlobalPointerUp"
+              @pointercancel="handleGlobalPointerUp"
               @dblclick.self="toggleCropMode"
               data-testid="crop-viewport"
             >
@@ -241,8 +247,8 @@
                   >
                     <!-- Crop Box Body (Draggable inside image bounds) -->
                     <div
-                      class="w-full h-full border-2 border-primary relative cursor-move bg-primary/5 hover:bg-primary/10 transition-colors"
-                      @mousedown.stop.prevent="startDrag('move', $event)"
+                      class="w-full h-full border-2 border-primary relative cursor-move touch-none bg-primary/5 hover:bg-primary/10 transition-colors"
+                      @pointerdown.stop.prevent="startDrag('move', $event)"
                       title="Drag to reposition crop box"
                     >
                       <!-- Rule of Thirds Grid Lines -->
@@ -264,73 +270,73 @@
 
                     <!-- Corner: Top-Left -->
                     <div
-                      class="absolute -top-1.5 -left-1.5 w-4 h-4 cursor-nwse-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('nw', $event)"
+                      class="absolute -top-5 -left-5 w-10 h-10 md:-top-2 md:-left-2 md:w-5 md:h-5 cursor-nwse-resize touch-none z-40 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('nw', $event)"
                     >
-                      <div class="w-2.5 h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-3 h-3 md:w-2.5 md:h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Edge: Top -->
                     <div
-                      class="absolute -top-1.5 left-1/2 -translate-x-1/2 w-6 h-3 cursor-ns-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('n', $event)"
+                      class="absolute -top-4 left-1/2 -translate-x-1/2 w-12 h-8 md:-top-2 md:w-7 md:h-4 cursor-ns-resize touch-none z-30 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('n', $event)"
                     >
-                      <div class="w-4 h-1.5 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-5 h-1.5 md:w-4 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Corner: Top-Right -->
                     <div
-                      class="absolute -top-1.5 -right-1.5 w-4 h-4 cursor-nesw-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('ne', $event)"
+                      class="absolute -top-5 -right-5 w-10 h-10 md:-top-2 md:-right-2 md:w-5 md:h-5 cursor-nesw-resize touch-none z-40 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('ne', $event)"
                     >
-                      <div class="w-2.5 h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-3 h-3 md:w-2.5 md:h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Edge: Right -->
                     <div
-                      class="absolute top-1/2 -translate-y-1/2 -right-1.5 w-3 h-6 cursor-ew-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('e', $event)"
+                      class="absolute top-1/2 -translate-y-1/2 -right-4 w-8 h-12 md:-right-2 md:w-4 md:h-7 cursor-ew-resize touch-none z-30 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('e', $event)"
                     >
-                      <div class="w-1.5 h-4 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-1.5 h-5 md:h-4 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Corner: Bottom-Right -->
                     <div
-                      class="absolute -bottom-1.5 -right-1.5 w-4 h-4 cursor-nwse-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('se', $event)"
+                      class="absolute -bottom-5 -right-5 w-10 h-10 md:-bottom-2 md:-right-2 md:w-5 md:h-5 cursor-nwse-resize touch-none z-40 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('se', $event)"
                     >
-                      <div class="w-2.5 h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-3 h-3 md:w-2.5 md:h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Edge: Bottom -->
                     <div
-                      class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-6 h-3 cursor-ns-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('s', $event)"
+                      class="absolute -bottom-4 left-1/2 -translate-x-1/2 w-12 h-8 md:-bottom-2 md:w-7 md:h-4 cursor-ns-resize touch-none z-30 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('s', $event)"
                     >
-                      <div class="w-4 h-1.5 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-5 h-1.5 md:w-4 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Corner: Bottom-Left -->
                     <div
-                      class="absolute -bottom-1.5 -left-1.5 w-4 h-4 cursor-nesw-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('sw', $event)"
+                      class="absolute -bottom-5 -left-5 w-10 h-10 md:-bottom-2 md:-left-2 md:w-5 md:h-5 cursor-nesw-resize touch-none z-40 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('sw', $event)"
                     >
-                      <div class="w-2.5 h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-3 h-3 md:w-2.5 md:h-2.5 bg-white border border-black/80 rounded-[2px] shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
 
                     <!-- Edge: Left -->
                     <div
-                      class="absolute top-1/2 -translate-y-1/2 -left-1.5 w-3 h-6 cursor-ew-resize z-30 flex items-center justify-center group/h"
-                      @mousedown.stop.prevent="startDrag('w', $event)"
+                      class="absolute top-1/2 -translate-y-1/2 -left-4 w-8 h-12 md:-left-2 md:w-4 md:h-7 cursor-ew-resize touch-none z-30 flex items-center justify-center group/h"
+                      @pointerdown.stop.prevent="startDrag('w', $event)"
                     >
-                      <div class="w-1.5 h-4 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
+                      <div class="w-1.5 h-5 md:h-4 bg-white border border-black/80 rounded-full shadow-sm group-hover/h:scale-125 group-hover/h:bg-primary transition-transform"></div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- Viewport Hint Overlay -->
-              <div class="absolute top-3 left-3 text-[10px] text-white/70 bg-black/80 px-2.5 py-1 rounded-md pointer-events-none flex items-center gap-2">
+              <!-- Viewport Hint Overlay (Desktop only) -->
+              <div class="hidden md:flex absolute top-3 left-3 text-[10px] text-white/70 bg-black/80 px-2.5 py-1 rounded-md pointer-events-none items-center gap-2">
                 <span>Drag handles to crop</span>
                 <span>•</span>
                 <span>Space + drag to pan</span>
@@ -339,10 +345,92 @@
               </div>
             </div>
 
+            <!-- Mobile Expandable Rect & Snap Controls -->
+            <div
+              v-if="showMobileRectPanel"
+              class="md:hidden px-3 py-2 border-t border-border bg-muted/40 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 font-mono text-xs"
+              data-testid="crop-mobile-rect-panel"
+            >
+              <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center bg-background border border-border rounded px-1.5 py-1">
+                  <span class="text-[10px] text-muted-foreground mr-1">X</span>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    v-model.number="inputX"
+                    :min="0"
+                    :max="Math.max(0, imgMeta.w - 1)"
+                    class="w-12 text-xs bg-transparent text-foreground outline-none text-right font-mono"
+                  />
+                </div>
+                <div class="flex items-center bg-background border border-border rounded px-1.5 py-1">
+                  <span class="text-[10px] text-muted-foreground mr-1">Y</span>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    v-model.number="inputY"
+                    :min="0"
+                    :max="Math.max(0, imgMeta.h - 1)"
+                    class="w-12 text-xs bg-transparent text-foreground outline-none text-right font-mono"
+                  />
+                </div>
+                <div class="flex items-center bg-background border border-border rounded px-1.5 py-1">
+                  <span class="text-[10px] text-muted-foreground mr-1">W</span>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    v-model.number="inputW"
+                    :min="1"
+                    :max="imgMeta.w"
+                    class="w-12 text-xs bg-transparent text-foreground outline-none text-right font-mono font-bold text-primary"
+                  />
+                </div>
+                <div class="flex items-center bg-background border border-border rounded px-1.5 py-1">
+                  <span class="text-[10px] text-muted-foreground mr-1">H</span>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    v-model.number="inputH"
+                    :min="1"
+                    :max="imgMeta.h"
+                    class="w-12 text-xs bg-transparent text-foreground outline-none text-right font-mono font-bold text-primary"
+                  />
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1 pl-2 border-l border-border shrink-0">
+                <span class="text-[10px] font-sans text-muted-foreground">Snap</span>
+                <button
+                  v-for="step in [1, 16, 32, 64]"
+                  :key="step"
+                  type="button"
+                  @click="gridSnap = step"
+                  class="px-2 py-1 text-[10px] rounded transition-colors"
+                  :class="gridSnap === step ? 'bg-primary text-primary-foreground font-bold' : 'bg-secondary/60 text-muted-foreground'"
+                >
+                  {{ step === 1 ? 'Off' : `${step}px` }}
+                </button>
+              </div>
+            </div>
+
             <!-- Bottom Toolbar & Inputs -->
-            <div class="px-4 py-2.5 border-t border-border bg-muted/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <!-- Left: Numeric Inputs for Direct Precision Editing -->
-              <div class="flex flex-wrap items-center gap-2 font-mono text-xs">
+            <div
+              class="py-2 border-t border-border bg-muted/30 flex items-center justify-between gap-2 sm:gap-3 shrink-0"
+              style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px)); padding-left: max(0.75rem, env(safe-area-inset-left, 0px)); padding-right: max(0.75rem, env(safe-area-inset-right, 0px));"
+            >
+              <!-- Mobile Rect Toggle -->
+              <button
+                type="button"
+                @click="showMobileRectPanel = !showMobileRectPanel"
+                data-testid="crop-mobile-rect-toggle"
+                class="md:hidden px-2.5 py-1.5 text-xs font-medium rounded border transition-colors shrink-0"
+                :class="showMobileRectPanel ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background text-foreground'"
+              >
+                Rect
+              </button>
+
+              <!-- Desktop: Numeric Inputs for Direct Precision Editing -->
+              <div class="hidden md:flex flex-wrap items-center gap-2 font-mono text-xs">
                 <span class="text-[11px] font-sans font-bold text-muted-foreground uppercase tracking-wide mr-1">Source Rect</span>
                 <div class="flex items-center gap-1.5">
                   <div class="flex items-center bg-background border border-border rounded px-1.5 py-0.5 shadow-sm">
@@ -407,13 +495,14 @@
               </div>
 
               <!-- Right: Zoom Controls & Done Button -->
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 ml-auto">
                 <div class="flex items-center bg-background/80 border border-border rounded-md shadow-sm p-0.5">
                   <button
                     type="button"
                     @click="zoomOut"
-                    class="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground transition-colors"
+                    class="p-1.5 sm:p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground transition-colors"
                     title="Zoom Out"
+                    aria-label="Zoom out"
                   >
                     <ZoomOut class="w-3.5 h-3.5" />
                   </button>
@@ -430,8 +519,9 @@
                   <button
                     type="button"
                     @click="zoomIn"
-                    class="p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground transition-colors"
+                    class="p-1.5 sm:p-1 hover:bg-secondary rounded text-muted-foreground hover:text-foreground transition-colors"
                     title="Zoom In"
+                    aria-label="Zoom in"
                   >
                     <ZoomIn class="w-3.5 h-3.5" />
                   </button>
@@ -478,6 +568,7 @@ const resolvedSrc = ref(null)
 const imgMeta = reactive({ w: 0, h: 0 })
 const isOpen = ref(false)
 const cropModeActive = ref(true)
+const showMobileRectPanel = ref(false)
 
 // Viewport zoom & pan
 const triggerRef = ref(null)
@@ -488,6 +579,9 @@ const pan = reactive({ x: 0, y: 0 })
 const isPanning = ref(false)
 const isSpacePressed = ref(false)
 const panStart = { x: 0, y: 0 }
+const activePointers = new Map()
+let pinchState = null
+let activePanPointerId = null
 
 // Grid snapping for sprite tiles (1 = off, 8, 16, 32, 64)
 const gridSnap = ref(1)
@@ -701,8 +795,9 @@ const inputH = computed({
 const fitToView = () => {
   if (!viewportRef.value || !workspaceWidth.value || !workspaceHeight.value) return
   const rect = viewportRef.value.getBoundingClientRect()
-  const availW = rect.width - 60
-  const availH = rect.height - 60
+  const margin = rect.width < 640 ? 24 : 60
+  const availW = Math.max(1, rect.width - margin)
+  const availH = Math.max(1, rect.height - margin)
 
   const scaleW = availW / workspaceWidth.value
   const scaleH = availH / workspaceHeight.value
@@ -719,6 +814,7 @@ const openModal = () => {
   if (props.disabled) return
   isOpen.value = true
   cropModeActive.value = true
+  showMobileRectPanel.value = false
 
   // Ensure initial rect is valid
   if ((localRect.w === 0 || localRect.h === 0) && imgMeta.w > 0) {
@@ -735,6 +831,11 @@ const openModal = () => {
 
 const closeModal = () => {
   isOpen.value = false
+  activePointers.clear()
+  pinchState = null
+  activePanPointerId = null
+  activeDrag.value = null
+  isPanning.value = false
   notifyRectChange()
 }
 
@@ -755,19 +856,87 @@ const resetToFullImage = () => {
 // Drag & Resize handles logic
 const activeDrag = ref(null)
 
+const getPinchMetrics = () => {
+  const pts = Array.from(activePointers.values())
+  const dx = pts[1].x - pts[0].x
+  const dy = pts[1].y - pts[0].y
+  return {
+    distance: Math.hypot(dx, dy) || 1,
+    midX: (pts[0].x + pts[1].x) / 2,
+    midY: (pts[0].y + pts[1].y) / 2
+  }
+}
+
+const startPinch = () => {
+  if (activePointers.size !== 2) return
+  const { distance, midX, midY } = getPinchMetrics()
+  pinchState = {
+    startDistance: distance,
+    startMidX: midX,
+    startMidY: midY,
+    startZoom: zoom.value,
+    startPanX: pan.x,
+    startPanY: pan.y
+  }
+  if (activeDrag.value) {
+    activeDrag.value = null
+    if (notifyRaf) {
+      cancelAnimationFrame(notifyRaf)
+      notifyRaf = null
+    }
+    notifyRectChange()
+  }
+  isPanning.value = false
+  activePanPointerId = null
+}
+
+const trackPointerDown = (event) => {
+  if (event.pointerId == null) return
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  try {
+    event.currentTarget?.setPointerCapture?.(event.pointerId)
+  } catch {
+    // Ignore if pointer capture is unsupported in current environment
+  }
+}
+
 const startDrag = (handle, event) => {
   event.stopPropagation()
+  trackPointerDown(event)
+
+  // Second touch finger switches to pinch-zoom instead of fighting the handle drag
+  if (event.pointerType === 'touch' && activePointers.size >= 2) {
+    startPinch()
+    return
+  }
+
   activeDrag.value = {
     handle,
+    pointerId: event.pointerId ?? null,
     startX: event.clientX,
     startY: event.clientY,
     initialRect: { ...localRect }
   }
 }
 
-const handleGlobalMouseMove = (event) => {
+const handleGlobalPointerMove = (event) => {
+  if (event.pointerId != null && activePointers.has(event.pointerId)) {
+    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  }
+
+  // Two-finger pinch zoom & pan
+  if (pinchState && activePointers.size >= 2) {
+    const { distance, midX, midY } = getPinchMetrics()
+    const scale = distance / pinchState.startDistance
+    const nextZoom = clamp(pinchState.startZoom * scale, 0.1, 25)
+    zoom.value = parseFloat(nextZoom.toFixed(2))
+    pan.x = pinchState.startPanX + (midX - pinchState.startMidX)
+    pan.y = pinchState.startPanY + (midY - pinchState.startMidY)
+    return
+  }
+
   // Viewport panning
-  if (isPanning.value) {
+  if (isPanning.value && (activePanPointerId == null || event.pointerId === activePanPointerId)) {
     pan.x += event.clientX - panStart.x
     pan.y += event.clientY - panStart.y
     panStart.x = event.clientX
@@ -777,6 +946,9 @@ const handleGlobalMouseMove = (event) => {
 
   // Handle crop resizing / moving
   if (!activeDrag.value) return
+  if (activeDrag.value.pointerId != null && event.pointerId != null && event.pointerId !== activeDrag.value.pointerId) {
+    return
+  }
 
   const { handle, startX, startY, initialRect } = activeDrag.value
   const currentZoom = zoom.value || 1
@@ -835,6 +1007,8 @@ const handleGlobalMouseMove = (event) => {
   scheduleNotify()
 }
 
+const handleGlobalMouseMove = (event) => handleGlobalPointerMove(event)
+
 let notifyRaf = null
 const scheduleNotify = () => {
   if (notifyRaf) return
@@ -844,8 +1018,26 @@ const scheduleNotify = () => {
   })
 }
 
-const handleGlobalMouseUp = () => {
-  if (activeDrag.value) {
+const handleGlobalPointerUp = (event) => {
+  if (event?.pointerId != null) {
+    activePointers.delete(event.pointerId)
+  } else {
+    activePointers.clear()
+  }
+
+  if (pinchState && activePointers.size < 2) {
+    pinchState = null
+    // Seamlessly continue panning if one finger stays down
+    if (activePointers.size === 1) {
+      const [[remainingId, pt]] = activePointers.entries()
+      isPanning.value = true
+      activePanPointerId = remainingId
+      panStart.x = pt.x
+      panStart.y = pt.y
+    }
+  }
+
+  if (activeDrag.value && (event?.pointerId == null || activeDrag.value.pointerId == null || event.pointerId === activeDrag.value.pointerId)) {
     activeDrag.value = null
     if (notifyRaf) {
       cancelAnimationFrame(notifyRaf)
@@ -853,15 +1045,30 @@ const handleGlobalMouseUp = () => {
     }
     notifyRectChange()
   }
-  isPanning.value = false
+
+  if (activePanPointerId == null || event?.pointerId == null || event.pointerId === activePanPointerId) {
+    isPanning.value = false
+    activePanPointerId = null
+  }
 }
 
+const handleGlobalMouseUp = (event) => handleGlobalPointerUp(event)
+
 // Viewport pan & zoom
-const handleViewportMouseDown = (event) => {
-  // Middle click (button 1) or Space + Left click
-  if (event.button === 1 || (event.button === 0 && isSpacePressed.value)) {
+const handleViewportPointerDown = (event) => {
+  trackPointerDown(event)
+
+  if (event.pointerType === 'touch' && activePointers.size >= 2) {
+    startPinch()
+    return
+  }
+
+  const isTouchPan = event.pointerType === 'touch'
+  const isMousePan = event.button === 1 || (event.button === 0 && isSpacePressed.value)
+  if (isTouchPan || isMousePan) {
     event.preventDefault()
     isPanning.value = true
+    activePanPointerId = event.pointerId ?? null
     panStart.x = event.clientX
     panStart.y = event.clientY
   }
@@ -918,8 +1125,9 @@ let resizeObserver = null
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('keyup', handleKeyUp)
-  window.addEventListener('mouseup', handleGlobalMouseUp)
-  window.addEventListener('mousemove', handleGlobalMouseMove)
+  window.addEventListener('pointerup', handleGlobalPointerUp)
+  window.addEventListener('pointercancel', handleGlobalPointerUp)
+  window.addEventListener('pointermove', handleGlobalPointerMove)
   updateContainerSize()
   if (typeof window !== 'undefined' && window.ResizeObserver && triggerRef.value) {
     resizeObserver = new ResizeObserver(() => updateContainerSize())
@@ -930,8 +1138,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('keyup', handleKeyUp)
-  window.removeEventListener('mouseup', handleGlobalMouseUp)
-  window.removeEventListener('mousemove', handleGlobalMouseMove)
+  window.removeEventListener('pointerup', handleGlobalPointerUp)
+  window.removeEventListener('pointercancel', handleGlobalPointerUp)
+  window.removeEventListener('pointermove', handleGlobalPointerMove)
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null

@@ -5,6 +5,7 @@
   >
     <SettingsSidebar
       :tabs="TABS"
+      :about-tab="ABOUT_TAB"
       v-model:active="activeTab"
     />
 
@@ -17,25 +18,31 @@
 
 <script setup>
 import { ref, computed, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
-import { Activity, Wind, Grid3X3, FolderSync, Database, BugPlay, Box, SlidersHorizontal, Info } from 'lucide-vue-next';
+import { Activity, FolderSync, Database, Box, SlidersHorizontal, Info } from 'lucide-vue-next';
 
 import { SettingsSidebar, SettingsContent } from '@settings/settings.js';
 import { useResourcePrefs, useConfirm } from '@composables/composables.js';
 
 const TABS = [
-  { id: 'project', label: 'Project Info', icon: FolderSync, desc: 'Project metadata, identity, and auto-save configuration.' },
-  { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal, desc: 'Editor appearance, theme, and workspace preferences.' },
-  { id: 'engine', label: 'Engine & Canvas', icon: Activity, desc: 'Core game loop configuration and canvas resolution parameters.' },
-  { id: 'physics', label: 'Physics & Bounds', icon: Wind, desc: 'Global gravity force, drag coefficients, and active world boundary limits.' },
-  { id: 'grid', label: 'Grid & Camera', icon: Grid3X3, desc: 'Visual guidelines for the editor and default viewport camera perspectives.' },
-  { id: 'resources', label: 'Resources', icon: Database, desc: 'Performance and memory settings for editor, preview, and exported runtime.' },
-  { id: 'debug', label: 'Debugging', icon: BugPlay, desc: 'Visual utility tools for tracking and measuring game runtime performance.' },
-  { id: 'publish', label: 'Publish & Export', icon: Box, desc: 'Compile and bundle your project into independent standalone applications.' },
-  { id: 'about', label: 'About', icon: Info, desc: 'Engine version details, official repository, and community channels.' }
+  { id: 'project', group: 'project', label: 'General', icon: FolderSync, desc: 'Project identity, tags, backup archive, and maintenance.' },
+  { id: 'engine', group: 'project', label: 'Engine & Display', icon: Activity, desc: 'Core game loop, viewport resolution, default texture filter, and audio defaults.' },
+  { id: 'preferences', group: 'editor', label: 'Preferences', icon: SlidersHorizontal, desc: 'Editor appearance, grid & guides, code editor, mobile controls, and local reset.' },
+  { id: 'resources', group: 'editor', label: 'Performance & Debug', icon: Database, desc: 'Editor and preview performance limits plus mini console diagnostics.' },
+  { id: 'publish', group: 'build', label: 'Publish & Export', icon: Box, desc: 'Release metadata, runtime profile, and standalone build targets.' }
 ];
 
+const ABOUT_TAB = {
+  id: 'about',
+  label: 'About',
+  icon: Info,
+  desc: 'Engine version details, official repository, and community channels.'
+};
+
 const activeTab = ref('project');
-const currentTabInfo = computed(() => TABS.find(t => t.id === activeTab.value) || TABS[0]);
+const currentTabInfo = computed(() => {
+  if (activeTab.value === ABOUT_TAB.id) return ABOUT_TAB;
+  return TABS.find(t => t.id === activeTab.value) || TABS[0];
+});
 
 const { resourcePrefs } = useResourcePrefs();
 const { confirm } = useConfirm();

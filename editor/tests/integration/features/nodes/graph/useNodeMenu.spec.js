@@ -146,11 +146,11 @@ describe('useNodeMenu Integration', () => {
       // Act
       duplicateAction()
 
-      // Assert: Node terduplikasi dengan offset +40px pada koordinat x & y
+      // Assert: Node terduplikasi dengan offset +24px (GRID_SIZE) pada koordinat x & y
       expect(scriptStore.activeScript.nodes.length).toBe(2)
       const duplicatedNode = scriptStore.activeScript.nodes.find(n => n.id !== 'node_orig')
       expect(duplicatedNode).toBeDefined()
-      expect(duplicatedNode.position).toEqual({ x: 140, y: 190 })
+      expect(duplicatedNode.position).toEqual({ x: 124, y: 174 })
       expect(projectStore.syncStatus).toBe('dirty')
 
       // Undo duplikasi via history

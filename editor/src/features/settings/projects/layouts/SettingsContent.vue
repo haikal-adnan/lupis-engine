@@ -12,10 +12,7 @@
       <SettingsTabProject v-if="activeTabId === 'project'" :info="activeTabInfo" />
       <SettingsTabPreferences v-else-if="activeTabId === 'preferences'" :info="activeTabInfo" />
       <SettingsTabEngine v-else-if="activeTabId === 'engine'" :info="activeTabInfo" />
-      <SettingsTabPhysics v-else-if="activeTabId === 'physics'" :info="activeTabInfo" />
-      <SettingsTabGrid v-else-if="activeTabId === 'grid'" :info="activeTabInfo" />
       <SettingsTabResources v-else-if="activeTabId === 'resources'" :info="activeTabInfo" />
-      <SettingsTabDebug v-else-if="activeTabId === 'debug'" :info="activeTabInfo" />
       <SettingsTabPublish v-else-if="activeTabId === 'publish'" :info="activeTabInfo" />
       <SettingsTabAbout v-else-if="activeTabId === 'about'" :info="activeTabInfo" />
     </div>
@@ -26,10 +23,7 @@
 import { ref, watch } from 'vue';
 import {
   SettingsTabEngine,
-  SettingsTabPhysics,
-  SettingsTabGrid,
   SettingsTabResources,
-  SettingsTabDebug,
   SettingsTabPublish,
   SettingsTabProject,
   SettingsTabPreferences,

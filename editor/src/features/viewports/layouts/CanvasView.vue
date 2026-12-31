@@ -171,7 +171,7 @@ const handlePointerUp = (e) => {
 
     if (
         showFloatingToolbar.value &&
-        mobilePrefs.authoringMobileMode !== 'full' &&
+        mobilePrefs.authoringMobileMode !== 'active' &&
         autoContextMenu.value &&
         activeMobileTool.value !== 'pan' &&
         clickStart.inside &&
@@ -362,7 +362,7 @@ const getWorldPosition = (pointerX, pointerY) => {
 };
 
 const handleContextMenu = (e) => {
-    if (mobilePrefs.authoringMobileMode === 'full') return;
+    if (mobilePrefs.authoringMobileMode === 'active') return;
     const engine = workspaceStore.engine;
     if (!engine) return;
 
@@ -460,7 +460,7 @@ const clearLongPress = () => {
 
 const handleCanvasTouchStart = (e) => {
     clearLongPress();
-    if (mobilePrefs.authoringMobileMode === 'full') return;
+    if (mobilePrefs.authoringMobileMode === 'active') return;
     if (!e.touches || e.touches.length !== 1) return;
     if (activeMobileTool.value === 'pan') return;
     const t = e.touches[0];

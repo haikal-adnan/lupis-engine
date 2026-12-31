@@ -321,6 +321,18 @@ export const useProjectStore = defineStore('project', {
       this.markAsDirty();
     },
 
+    updateProjectGameTitle(title) {
+      if (!this.project) return;
+      this.project.gameTitle = (title || '').trim();
+      this.markAsDirty();
+    },
+
+    updateProjectAppIcon(appIcon) {
+      if (!this.project) return;
+      this.project.appIcon = appIcon || null;
+      this.markAsDirty();
+    },
+
     updateProjectThumbnail(thumbnailUrl) {
       if (!this.project) return;
       this.project.thumbnailUrl = thumbnailUrl || null;
@@ -490,6 +502,37 @@ export const useProjectStore = defineStore('project', {
         this.project.settings.codeEditor = { zoom: 100 };
       }
       Object.assign(this.project.settings.codeEditor, updates);
+      this.markAsDirty();
+    },
+
+    setDefaultFilterMode(mode) {
+      if (!this.project) return;
+      if (!this.project.settings) this.project.settings = {};
+      this.project.settings.defaultFilterMode = mode === 'smooth' ? 'smooth' : 'pixelated';
+      this.markAsDirty();
+    },
+
+    updateAudioSettings(bus, updates) {
+      if (!this.project || !['master', 'background', 'sfx', 'voice'].includes(bus)) return;
+      if (!this.project.settings) this.project.settings = {};
+      if (!this.project.settings.audio) {
+        this.project.settings.audio = {
+          master: { volume: 100, isMute: false },
+          background: { volume: 100, isMute: false },
+          sfx: { volume: 100, isMute: false },
+          voice: { volume: 100, isMute: false }
+        };
+      }
+      if (!this.project.settings.audio[bus]) {
+        this.project.settings.audio[bus] = { volume: 100, isMute: false };
+      }
+      if (updates.volume !== undefined) {
+        const clamped = Math.max(0, Math.min(100, Number(updates.volume) || 0));
+        this.project.settings.audio[bus].volume = clamped;
+      }
+      if (updates.isMute !== undefined) {
+        this.project.settings.audio[bus].isMute = Boolean(updates.isMute);
+      }
       this.markAsDirty();
     },
 

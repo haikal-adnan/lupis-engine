@@ -49,7 +49,11 @@
             </div>
 
             <!-- Helper Badge -->
-            <div class="px-2 py-1 text-[9px] text-muted-foreground bg-muted/30 rounded border border-border flex items-center justify-between font-mono">
+            <div
+              v-if="!isTouchOrMobile"
+              data-testid="variable-panel-drag-hint"
+              class="px-2 py-1 text-[9px] text-muted-foreground bg-muted/30 rounded border border-border flex items-center justify-between font-mono"
+            >
               <span><kbd class="px-1 bg-muted rounded text-[8px]">Ctrl</kbd> + Drag : Get</span>
               <span><kbd class="px-1 bg-muted rounded text-[8px]">Alt</kbd> + Drag : Set</span>
             </div>
@@ -128,6 +132,30 @@
                     Configure List/Map structure in Variables tab
                   </div>
                 </div>
+
+                <div
+                  v-if="isTouchOrMobile && isGraphEditor"
+                  class="flex items-center gap-1.5 pt-0.5"
+                  @mousedown.stop
+                  @pointerdown.stop
+                >
+                  <button
+                    type="button"
+                    data-testid="variable-panel-add-get-btn"
+                    class="flex-1 h-7 rounded border border-border bg-background text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+                    @click.stop="handleQuickAddNode(item, 'variableGet')"
+                  >
+                    Get
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="variable-panel-add-set-btn"
+                    class="flex-1 h-7 rounded border border-border bg-background text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+                    @click.stop="handleQuickAddNode(item, 'variableSet')"
+                  >
+                    Set
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -186,6 +214,7 @@ import {
 import { useVariableLogic, useVariableConfig } from '@nodes/nodes.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useScriptStore } from '@scripts/useScriptStore.js';
+import { useMobileEditor } from '@composables/composables.js';
 
 const props = defineProps({
   scope: { type: String, default: 'Local' },
@@ -195,6 +224,8 @@ const props = defineProps({
 
 const workspaceStore = useWorkspaceStore();
 const scriptStore = useScriptStore();
+const { isMobileLayout, isPhoneDevice } = useMobileEditor();
+const isTouchOrMobile = computed(() => Boolean(isMobileLayout.value || isPhoneDevice.value));
 const { getVarColor } = useVariableConfig();
 
 const isGraphEditor = computed(() => workspaceStore.activeTab?.type !== 'code_editor');
@@ -257,5 +288,10 @@ const handleDragStart = (event, item) => {
   }
 
   targetLogic.onDragStart(event, item, actionType);
+};
+
+const handleQuickAddNode = (item, actionType) => {
+  const targetLogic = item.scope === 'Global' ? globalLogic : localLogic;
+  targetLogic.addNodeToCanvas(item, null, actionType, false);
 };
 </script>

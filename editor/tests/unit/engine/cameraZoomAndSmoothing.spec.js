@@ -169,6 +169,27 @@ describe('Camera Zoom & Smoothing System', () => {
             expect(fakeGame.camera.defaultLerp).toBe(0.03);
         });
 
+        it('applies scene-specific camera settings when provided on target scene', async () => {
+            Config.ENGINE_MODE = 'runtime';
+            sceneSystem.setSceneCache([
+                {
+                    id: 'scene_custom',
+                    scriptId: 'custom_scene',
+                    settings: {
+                        camera: { x: 250, y: 150, zoom: 2.2, lerp: 0.2 }
+                    }
+                }
+            ]);
+
+            await sceneSystem.loadScene('scene_custom');
+
+            expect(fakeGame.camera.x).toBe(250);
+            expect(fakeGame.camera.y).toBe(150);
+            expect(fakeGame.camera.scale).toBe(2.2);
+            expect(fakeGame.camera.lerp).toBe(0.2);
+            expect(fakeGame.camera.defaultLerp).toBe(0.2);
+        });
+
         it('retains default editor scale 0.5 and center coordinates in editor mode', async () => {
             Config.ENGINE_MODE = 'editor';
 

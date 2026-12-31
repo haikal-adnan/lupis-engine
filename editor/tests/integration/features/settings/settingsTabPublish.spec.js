@@ -445,4 +445,46 @@ describe('SettingsTabPublish & Unified Export Architecture (Development vs Relea
     expect(desktopMaximized.width).toBe('1422px');
     expect(desktopMaximized.height).toBe('800px');
   });
+
+  it('applies gameTitle override, version, and custom appIcon in processProjectDataForExport and index.html', async () => {
+    const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'lupis-release-meta-'));
+    try {
+      const projDir = path.join(tmpBase, 'proj');
+      const outDir = path.join(tmpBase, 'out');
+      fs.mkdirSync(path.join(projDir, 'assets'), { recursive: true });
+      const fakePngBase64 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64');
+      fs.writeFileSync(
+        path.join(projDir, 'project.json'),
+        JSON.stringify({
+          name: 'Draft Name',
+          gameTitle: 'Final Game Title',
+          version: '2.3.4',
+          appIcon: `data:image/png;base64,${fakePngBase64}`
+        })
+      );
+
+      const result = await processProjectDataForExport({
+        projectExtractDir: projDir,
+        outputDir: outDir,
+        mode: 'development'
+      });
+
+      expect(result.gameTitle).toBe('Final Game Title');
+      expect(result.gameVersion).toBe('2.3.4');
+      expect(result.iconHref).toBe('assets/logo.png');
+      expect(result.iconType).toBe('image/png');
+      expect(result.appIconExt).toBe('png');
+      expect(Buffer.isBuffer(result.appIconBuffer)).toBe(true);
+      expect(fs.existsSync(path.join(outDir, 'assets', 'logo.png'))).toBe(true);
+
+      const html = generateStandaloneIndexHtml(result.gameTitle, 'release', 1280, 720, {
+        iconHref: 'assets/icon.webp',
+        iconType: 'image/webp'
+      });
+      expect(html).toContain('<title>Final Game Title</title>');
+      expect(html).toContain('<link rel="icon" type="image/webp" href="assets/icon.webp" />');
+    } finally {
+      fs.rmSync(tmpBase, { recursive: true, force: true });
+    }
+  });
 });

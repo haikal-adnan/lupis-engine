@@ -27,9 +27,22 @@ describe('ProjectSettingsPanel Integration', () => {
     await nextTick();
 
     expect(wrapper.find('[data-testid="project-settings-panel"]').exists()).toBe(true);
-    expect(wrapper.find('h1').text()).toBe('Project Info');
+    expect(wrapper.find('h1').text()).toBe('General');
     expect(wrapper.text()).not.toContain('On this page');
     expect(wrapper.text()).toContain('Project Identity');
+    expect(wrapper.text()).toContain('Project');
+    expect(wrapper.text()).toContain('Editor');
+    expect(wrapper.text()).toContain('Build');
+    expect(wrapper.find('[data-testid="settings-sidebar-version"]').text()).toBe('v0.2.0');
+
+    expect(wrapper.find('[data-testid="settings-tab-physics"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="settings-tab-grid"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="settings-tab-debug"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="settings-tab-project"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-tab-engine"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-tab-preferences"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-tab-resources"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-tab-publish"]').exists()).toBe(true);
 
     const aboutTabBtn = wrapper.find('[data-testid="settings-tab-about"]');
     expect(aboutTabBtn.exists()).toBe(true);

@@ -36,19 +36,6 @@
             class="w-full"
           />
         </PropertyRow>
-
-        <!-- Project Version -->
-        <PropertyRow label="Version">
-          <BaseInput 
-            data-testid="project-version-input"
-            v-model="projectVersion"
-            prefix="v"
-            placeholder="1.0.0"
-            height="2.5rem"
-            text-size="text-sm"
-            class="w-full"
-          />
-        </PropertyRow>
       </div>
     </section>
 
@@ -157,11 +144,71 @@
       </div>
     </section>
 
-    <!-- Section 3: Data Management & Auto-Save -->
+    <!-- Section 3: Tags -->
+    <section class="space-y-5" data-testid="settings-section-tags">
+      <div class="border-b border-border pb-2">
+        <h4 class="text-sm font-bold text-foreground">Tags</h4>
+        <p class="text-xs text-muted-foreground mt-0.5">Manage global tags shared across all scenes. Inspector can only assign tags from this list.</p>
+      </div>
+
+      <div class="space-y-4">
+        <div class="flex items-center gap-2">
+          <BaseInput
+            data-testid="settings-tag-add-input"
+            v-model="newTagInput"
+            placeholder="New tag name (a-z, 0-9, _)"
+            height="2.25rem"
+            text-size="text-xs"
+            class="flex-1"
+            @keyup.enter="handleCreateTag"
+          />
+          <BaseButton
+            data-testid="settings-tag-add-btn"
+            height-class="h-9"
+            text-size="text-xs"
+            @click="handleCreateTag"
+          >
+            Add
+          </BaseButton>
+        </div>
+
+        <div class="border border-border rounded-lg divide-y divide-border" data-testid="settings-tags-list">
+          <div
+            v-for="tag in projectTags"
+            :key="tag"
+            :data-testid="`settings-tag-row-${tag}`"
+            class="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+          >
+            <span class="font-mono font-medium text-foreground truncate">{{ tag }}</span>
+            <div v-if="String(tag).toLowerCase() !== 'untagged'" class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                :data-testid="`settings-tag-rename-${tag}`"
+                @click="handleRenameTag(tag)"
+                class="px-2 py-1 text-[11px] rounded border border-border bg-background hover:bg-muted text-foreground cursor-pointer"
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                :data-testid="`settings-tag-delete-${tag}`"
+                @click="handleDeleteTag(tag)"
+                class="px-2 py-1 text-[11px] rounded border border-border bg-background hover:bg-destructive hover:text-destructive-foreground text-muted-foreground cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+            <span v-else class="text-[11px] text-muted-foreground">Default</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Data Management & Auto-Save -->
     <section class="space-y-5">
       <div class="border-b border-border pb-2">
         <h4 class="text-sm font-bold text-foreground">Data Management & Auto-Save</h4>
-        <p class="text-xs text-muted-foreground mt-0.5">Configure storage synchronization, automatic background saving, and persistence.</p>
+        <p class="text-xs text-muted-foreground mt-0.5">Configure storage synchronization, automatic background saving, and project backup archive.</p>
       </div>
 
       <div class="space-y-6">
@@ -185,7 +232,6 @@
                 <BaseNumber 
                   data-testid="project-autosave-interval-input"
                   v-model="autoSaveInterval" 
-                  prefix="Min" 
                   height="2.5rem" 
                   text-size="text-sm" 
                   label-size="text-sm" 
@@ -261,6 +307,49 @@
           </div>
         </div>
 
+        <!-- Project Archive Backup -->
+        <PropertyRow label="Project Archive">
+          <div class="flex items-center justify-between w-full gap-4">
+            <span class="text-xs text-muted-foreground">Export raw project data, scenes, and assets into a single backup file.</span>
+            <BaseButton
+              data-testid="export-project-archive-btn"
+              ghost
+              height-class="h-9"
+              text-size="text-xs"
+              class="shrink-0"
+              :disabled="isOpfsLoading || workspaceStore.isLoading"
+              @click="handleProjectExport"
+            >
+              {{ isOpfsLoading ? 'Saving Archive...' : 'Export (.lupisproject)' }}
+            </BaseButton>
+          </div>
+        </PropertyRow>
+
+      </div>
+    </section>
+
+    <!-- Section 5: Maintenance -->
+    <section class="space-y-5" data-testid="settings-section-maintenance">
+      <div class="border-b border-border pb-2">
+        <h4 class="text-sm font-bold text-foreground">Maintenance</h4>
+        <p class="text-xs text-muted-foreground mt-0.5">Project-wide blueprint maintenance actions.</p>
+      </div>
+
+      <div class="space-y-4">
+        <PropertyRow label="Override Nodes">
+          <div class="flex items-center justify-between w-full gap-4">
+            <span class="text-xs text-muted-foreground">Override all script nodes across the entire project while preserving existing compatible values.</span>
+            <button
+              data-testid="settings-engine-override-nodes-btn"
+              @click="triggerOverrideAllNodes"
+              class="px-3 py-1.5 text-xs font-semibold rounded-md border border-border bg-background hover:bg-accent text-foreground transition-colors flex items-center gap-2 shrink-0 cursor-pointer shadow-sm"
+              title="Override all nodes in all project scripts with latest blueprints"
+            >
+              <RefreshCw class="w-3.5 h-3.5 text-amber-500" />
+              <span>Override Nodes</span>
+            </button>
+          </div>
+        </PropertyRow>
       </div>
     </section>
   </div>
@@ -268,8 +357,8 @@
 
 <script setup>
 import { ref, computed } from 'vue';
-import { 
-  Info, CloudUpload, RotateCcw, UploadCloud, Trash2, Camera, Gamepad2, Github 
+import {
+  Info, CloudUpload, RotateCcw, UploadCloud, Trash2, Camera, Gamepad2, RefreshCw
 } from 'lucide-vue-next';
 
 import {
@@ -279,24 +368,31 @@ import {
   BaseNumber,
   BaseCheckbox,
   BaseButton,
-  DiscordIcon,
 } from '@components/components.js';
-
-import { ENGINE_VERSION, GITHUB_URL, DISCORD_URL } from '@utils/constanta.js';
 
 import { useProjectStore } from '@projects/projects.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
-import { useConfirm, usePopAlert } from '@composables/composables.js';
+import { useSceneStore } from '@scenes/scenes.js';
+import { useOPFSActions } from '@opfs/opfs.js';
+import { useNodeOverride } from '@nodes/nodes.js';
+import { engineBridge } from '@engines/engines.js';
+import { useConfirm, usePrompt, useAlert, usePopAlert } from '@composables/composables.js';
 
 defineProps({ info: Object });
 
 const projectStore = useProjectStore();
 const workspaceStore = useWorkspaceStore();
+const sceneStore = useSceneStore();
+const { exportToLupisProject, isLoading: isOpfsLoading } = useOPFSActions();
+const { triggerOverrideAllNodes } = useNodeOverride();
 const { confirm } = useConfirm();
+const { prompt } = usePrompt();
+const { alert } = useAlert();
 const { showPop } = usePopAlert();
 
 const nameError = ref('');
 const thumbnailFileInput = ref(null);
+const newTagInput = ref('');
 
 // Two-way bindings for Project Identity
 const projectName = computed({
@@ -319,12 +415,172 @@ const projectDescription = computed({
   }
 });
 
-const projectVersion = computed({
-  get: () => projectStore.project?.version || '1.0.0',
-  set: (val) => {
-    projectStore.updateProjectVersion(val);
+const sanitizeTagName = (val) => {
+  if (!val) return '';
+  return String(val).trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+};
+
+const projectTags = computed(() => projectStore.project?.tags || ['Untagged', 'Player', 'Enemy']);
+
+const renameTagAcrossAllScenes = (oldTag, newTag) => {
+  const oldLower = String(oldTag).trim().toLowerCase();
+  const scenes = sceneStore.scenes || [];
+
+  for (const scene of scenes) {
+    if (!Array.isArray(scene.entities)) continue;
+    for (const ent of scene.entities) {
+      let changed = false;
+      if (Array.isArray(ent.tags)) {
+        const nextTags = [];
+        const seen = new Set();
+        for (const t of ent.tags) {
+          const mapped = String(t).trim().toLowerCase() === oldLower ? newTag : t;
+          const mappedLower = mapped.toLowerCase();
+          if (!seen.has(mappedLower)) {
+            seen.add(mappedLower);
+            nextTags.push(mapped);
+          }
+        }
+        if (JSON.stringify(nextTags) !== JSON.stringify(ent.tags)) {
+          ent.tags = nextTags;
+          ent.tag = nextTags[0] || 'untagged';
+          changed = true;
+        }
+      } else if (ent.tag && String(ent.tag).trim().toLowerCase() === oldLower) {
+        ent.tag = newTag;
+        ent.tags = [newTag];
+        changed = true;
+      }
+
+      if (changed && engineBridge?.updateEntityProp) {
+        engineBridge.updateEntityProp({ id: ent.id, prop: 'tags', value: ent.tags });
+        engineBridge.updateEntityProp({ id: ent.id, prop: 'tag', value: ent.tag });
+      }
+    }
   }
-});
+};
+
+const removeTagAcrossAllScenes = (tagToRemove) => {
+  const targetLower = String(tagToRemove).trim().toLowerCase();
+  const scenes = sceneStore.scenes || [];
+
+  for (const scene of scenes) {
+    if (!Array.isArray(scene.entities)) continue;
+    for (const ent of scene.entities) {
+      let changed = false;
+      if (Array.isArray(ent.tags)) {
+        const nextTags = ent.tags.filter(t => String(t).trim().toLowerCase() !== targetLower);
+        if (nextTags.length !== ent.tags.length) {
+          ent.tags = nextTags;
+          ent.tag = nextTags[0] || 'untagged';
+          changed = true;
+        }
+      } else if (ent.tag && String(ent.tag).trim().toLowerCase() === targetLower) {
+        ent.tag = 'untagged';
+        ent.tags = [];
+        changed = true;
+      }
+
+      if (changed && engineBridge?.updateEntityProp) {
+        engineBridge.updateEntityProp({ id: ent.id, prop: 'tags', value: ent.tags });
+        engineBridge.updateEntityProp({ id: ent.id, prop: 'tag', value: ent.tag });
+      }
+    }
+  }
+};
+
+async function handleCreateTag() {
+  const cleanTag = sanitizeTagName(newTagInput.value);
+  if (!cleanTag) {
+    await alert({
+      title: 'Invalid Tag',
+      message: 'Tag name can only contain letters, numbers, and underscores (a-zA-Z0-9_).',
+      type: 'warning'
+    });
+    return;
+  }
+
+  const currentTags = projectTags.value;
+  if (currentTags.some(t => t.toLowerCase() === cleanTag.toLowerCase())) {
+    await alert({
+      title: 'Tag Exists',
+      message: `Tag "${cleanTag}" already exists.`,
+      type: 'warning'
+    });
+    return;
+  }
+
+  projectStore.addTag(cleanTag);
+  newTagInput.value = '';
+}
+
+async function handleRenameTag(tagToRename) {
+  if (String(tagToRename).toLowerCase() === 'untagged') return;
+
+  const rawInput = await prompt({
+    title: 'Rename Tag',
+    message: `Enter new name for "${tagToRename}" (a-z, A-Z, 0-9, _):`,
+    placeholder: tagToRename,
+    confirmText: 'Rename'
+  });
+  if (!rawInput) return;
+
+  const newCleanTag = sanitizeTagName(rawInput);
+  if (!newCleanTag) {
+    await alert({
+      title: 'Invalid Tag',
+      message: 'Tag name can only contain letters, numbers, and underscores (a-zA-Z0-9_).',
+      type: 'warning'
+    });
+    return;
+  }
+
+  if (newCleanTag === tagToRename) return;
+
+  const duplicate = projectTags.value.some(t => t.toLowerCase() === newCleanTag.toLowerCase() && t.toLowerCase() !== tagToRename.toLowerCase());
+  if (duplicate) {
+    await alert({
+      title: 'Tag Exists',
+      message: `Tag "${newCleanTag}" already exists.`,
+      type: 'warning'
+    });
+    return;
+  }
+
+  projectStore.renameTag(tagToRename, newCleanTag);
+  renameTagAcrossAllScenes(tagToRename, newCleanTag);
+}
+
+async function handleDeleteTag(tagToDelete) {
+  if (String(tagToDelete).toLowerCase() === 'untagged') return;
+
+  const confirmed = await confirm({
+    title: 'Delete Tag?',
+    message: `Delete tag "${tagToDelete}" from project? It will be removed from all entities.`,
+    type: 'danger',
+    confirmText: 'Delete'
+  });
+  if (confirmed) {
+    projectStore.removeTag(tagToDelete);
+    removeTagAcrossAllScenes(tagToDelete);
+  }
+}
+
+async function handleProjectExport() {
+  const pid = projectStore.project?.id || workspaceStore.activeProjectId;
+  const pName = projectStore.projectName || projectStore.project?.name || pid || 'Project';
+  if (!pid || isOpfsLoading.value) {
+    if (!pid) {
+      showPop({
+        title: 'Export Failed',
+        message: 'No active project ID found in workspace.',
+        type: 'error'
+      });
+    }
+    return;
+  }
+  await exportToLupisProject(pid, pName);
+}
 
 // Thumbnail and Scene Snapshot handlers
 const hasCustomThumbnail = computed(() => {

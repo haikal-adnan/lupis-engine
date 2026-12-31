@@ -5,6 +5,7 @@ import { GenerateUUID, sanitizeScriptId, getValidUniqueScriptId, isScriptIdDupli
 import { useVariableConfig } from '@nodes/nodes.js';
 import { usePopAlert } from '@composables/composables.js';
 import { useScriptHistory } from '@historys/historys.js';
+import { GRAPH_GRID_SIZE } from '../../nodeConstants.js';
 
 // Manages variable definitions, collections, drag-and-drop, and variable node instantiation
 export function useVariableLogic(scopeProps) {
@@ -318,10 +319,10 @@ return;`;
       let targetPos = { x: baseX, y: baseY };
       const nodes = scriptStore.activeScript.nodes || [];
       let offset = 0;
-      while (nodes.some(n => Math.abs(n.position.x - targetPos.x) < 25 && Math.abs(n.position.y - targetPos.y) < 25) && offset < 10) {
+      while (nodes.some(n => Math.abs(n.position.x - targetPos.x) < GRAPH_GRID_SIZE && Math.abs(n.position.y - targetPos.y) < GRAPH_GRID_SIZE) && offset < 10) {
         offset++;
-        targetPos.x += 30;
-        targetPos.y += 30;
+        targetPos.x += GRAPH_GRID_SIZE;
+        targetPos.y += GRAPH_GRID_SIZE;
       }
       finalPosition = targetPos;
     }

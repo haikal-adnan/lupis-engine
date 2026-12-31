@@ -16,21 +16,24 @@ test.describe('Project Settings & Preferences Management', () => {
   test('opens settings tab, switches configuration sections, and closes tab', async ({ settingsModal }) => {
     await settingsModal.openFromMenu();
     await expect(settingsModal.modal).toBeVisible();
-    await expect(settingsModal.contentHeaderTitle).toHaveText('Project Info');
+    await expect(settingsModal.contentHeaderTitle).toHaveText('General');
     await expect(settingsModal.projectTabContent).toBeVisible();
 
-    // Switch across sidebar configuration tabs
+    // Switch across sidebar configuration tabs (5 final tabs)
     await settingsModal.switchTab('preferences');
     await expect(settingsModal.contentHeaderTitle).toHaveText('Preferences');
 
     await settingsModal.switchTab('engine');
-    await expect(settingsModal.contentHeaderTitle).toHaveText('Engine & Canvas');
+    await expect(settingsModal.contentHeaderTitle).toHaveText('Engine & Display');
 
-    await settingsModal.switchTab('physics');
-    await expect(settingsModal.contentHeaderTitle).toHaveText('Physics & Bounds');
+    await settingsModal.switchTab('resources');
+    await expect(settingsModal.contentHeaderTitle).toHaveText('Performance & Debug');
+
+    await settingsModal.switchTab('publish');
+    await expect(settingsModal.contentHeaderTitle).toHaveText('Publish & Export');
 
     await settingsModal.switchTab('project');
-    await expect(settingsModal.contentHeaderTitle).toHaveText('Project Info');
+    await expect(settingsModal.contentHeaderTitle).toHaveText('General');
 
     // Close settings tab
     await settingsModal.close();
@@ -45,14 +48,17 @@ test.describe('Project Settings & Preferences Management', () => {
     await expect(settingsModal.headerProjectName).toHaveText('Updated Engine Project');
     await expect(settingsModal.syncStatusIndicator).toHaveAttribute('data-sync-status', 'dirty');
 
-    // Update description and version
+    // Update description
     await settingsModal.setProjectDescription('A comprehensive 2D game project.');
     await expect(settingsModal.projectDescInput).toHaveValue('A comprehensive 2D game project.');
 
+    // Version moved to Publish & Export tab
+    await settingsModal.switchTab('publish');
     await settingsModal.setProjectVersion('2.0.0');
     await expect(settingsModal.projectVersionInput).toHaveValue('2.0.0');
 
-    // Save changes
+    // Save changes from General tab
+    await settingsModal.switchTab('project');
     await settingsModal.saveNow();
     await expect(settingsModal.syncStatusIndicator).toHaveAttribute('data-sync-status', 'synced');
 

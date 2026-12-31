@@ -97,17 +97,19 @@
 
     <div ref="scrollContainerRef" class="w-full flex-1 min-h-0 bg-background overflow-y-auto custom-scroll">
       <div class="max-w-5xl mx-auto w-full px-4 sm:px-6 py-5 pb-16 flex flex-col">
-        <div v-if="displayItems.length > 0" class="flex items-center gap-2 pl-9 pr-12 mb-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
-          <div v-if="isRootLevel" class="w-8 text-center shrink-0" title="Expose variable">Panel</div>
-          <div v-if="isRootLevel" class="w-40">Variable Name</div>
-          <div v-else-if="currentType?.toLowerCase() === 'map'" class="w-36">Map Key</div>
-          <div v-else class="w-10 text-center">Index</div>
+        <div class="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 custom-scroll" data-testid="variable-modal-scroll-area">
+          <div class="min-w-[540px]">
+            <div v-if="displayItems.length > 0" class="flex items-center gap-2 pl-9 pr-12 mb-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
+              <div v-if="isRootLevel" class="w-8 text-center shrink-0" title="Expose variable">Panel</div>
+              <div v-if="isRootLevel" class="w-40">Variable Name</div>
+              <div v-else-if="currentType?.toLowerCase() === 'map'" class="w-36">Map Key</div>
+              <div v-else class="w-10 text-center">Index</div>
 
-          <div class="w-32">Type</div>
-          <div class="flex-1">Value / Structure</div>
-        </div>
+              <div class="w-32">Type</div>
+              <div class="flex-1">Value / Structure</div>
+            </div>
 
-        <TransitionGroup name="list-reorder" tag="div" class="flex flex-col gap-2 relative">
+            <TransitionGroup name="list-reorder" tag="div" class="flex flex-col gap-2 relative">
           <div
             v-for="(item, idx) in displayItems"
             :key="item.keyId || item.id || idx"
@@ -226,6 +228,27 @@
 
                 <template #default="{ close }">
                   <div class="w-auto whitespace-nowrap flex flex-col py-1 text-xs min-w-[140px]">
+                    <template v-if="canReorderRows">
+                      <button
+                        type="button"
+                        data-testid="variable-modal-move-up-btn"
+                        :disabled="idx === 0"
+                        class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        @click="handleMoveItem(idx, -1); close()"
+                      >
+                        Move Up
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="variable-modal-move-down-btn"
+                        :disabled="idx === displayItems.length - 1"
+                        class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        @click="handleMoveItem(idx, 1); close()"
+                      >
+                        Move Down
+                      </button>
+                      <div class="h-px bg-border my-1"></div>
+                    </template>
                     <button @click="handleDuplicate(item); close()" data-testid="variable-modal-duplicate-btn" class="flex items-center px-2 py-1.5 hover:bg-accent hover:text-accent-foreground text-left cursor-pointer">
                       <Copy class="w-3.5 h-3.5 mr-2 text-muted-foreground" /> Duplicate
                     </button>
@@ -247,6 +270,8 @@
             </div>
           </div>
         </TransitionGroup>
+          </div>
+        </div>
 
         <div v-if="displayItems.length === 0" class="py-12 text-center border border-dashed border-border rounded-lg bg-muted/5 mb-4 mt-2 select-none">
           <p class="text-sm text-muted-foreground">
@@ -665,6 +690,36 @@ const onDragStart = (e, idx) => {
 const onDragEnd = () => {
   dragIndex.value = null;
   window.getSelection()?.removeAllRanges();
+};
+
+const canReorderRows = computed(() => isRootLevel.value || currentType.value?.toLowerCase() === 'list');
+
+const handleMoveItem = (displayIdx, delta) => {
+  const targetDisplayIdx = displayIdx + delta;
+  if (targetDisplayIdx < 0 || targetDisplayIdx >= displayItems.value.length) return;
+
+  const fromItem = displayItems.value[displayIdx];
+  const toItem = displayItems.value[targetDisplayIdx];
+  if (!fromItem || !toItem) return;
+
+  if (isRootLevel.value) {
+    const fromRealIdx = variables.value.findIndex(v => v.id === fromItem.id);
+    const toRealIdx = variables.value.findIndex(v => v.id === toItem.id);
+    if (fromRealIdx !== -1 && toRealIdx !== -1 && fromRealIdx !== toRealIdx) {
+      reorderVariables(fromRealIdx, toRealIdx);
+    }
+  } else {
+    const parentRef = currentLevel.value.targetRef;
+    if (Array.isArray(parentRef)) {
+      const fromRealIdx = typeof fromItem.index === 'number' ? fromItem.index : parentRef.indexOf(fromItem.value);
+      const toRealIdx = typeof toItem.index === 'number' ? toItem.index : parentRef.indexOf(toItem.value);
+      if (fromRealIdx !== -1 && toRealIdx !== -1 && fromRealIdx !== toRealIdx) {
+        const moved = parentRef.splice(fromRealIdx, 1)[0];
+        parentRef.splice(toRealIdx, 0, moved);
+        commitCurrentChanges();
+      }
+    }
+  }
 };
 
 const onDrop = (e, dropIndex) => {

@@ -13,6 +13,8 @@ import {
   CONTEXT_ROOT_PROPERTIES
 } from '@core/Script/contract/contextContract.js';
 
+export const GRAPH_GRID_SIZE = 24;
+
 export const PORT_ID_REGEX = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
 
 export const PROTECTED_PORTS = Object.freeze([

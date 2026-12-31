@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { Copy, Trash2, Code, RotateCcw, RefreshCw, Cpu, Save } from 'lucide-vue-next'
+import { Copy, Scissors, ClipboardPaste, Trash2, Code, RotateCcw, RefreshCw, Cpu, Save } from 'lucide-vue-next'
 import { GenerateUUID } from '@utils/utils.js'
 import { useScriptStore } from '@scripts/scripts.js'
 import { useWorkspaceStore } from '@workspaces/workspaces.js'
@@ -10,9 +10,11 @@ import { resetNodeToDefault, overrideNodeFromBlueprint } from '@nodes/library/co
 import { createCustomNodeInstance } from '@nodes/library/composables/useNodeBlueprint.js'
 import { isUserCustomNode, saveCustomBlueprintToLibrary } from '../../inspector/layouts/custom/index.js'
 import { findGroupForNode } from '@nodes/graph/composables/useGroupFrames.js'
+import { GRAPH_GRID_SIZE } from '../../nodeConstants.js'
 
 // Manages context menus for canvas nodes and background actions
-export function useNodeMenu() {
+export function useNodeMenu(actions = {}) {
+  const { copySelectedNodes, cutSelectedNodes, pasteNodes } = actions
   const store = useScriptStore()
   const workspaceStore = useWorkspaceStore()
   const scriptHistory = useScriptHistory()
@@ -28,7 +30,8 @@ export function useNodeMenu() {
   const handlers = {
     // Clones selected or target nodes with position offset
     duplicateNode: (nodeId) => {
-      const targetIds = store.selectedNodeIds.length > 0 ? store.selectedNodeIds : [nodeId]
+      const targetIds = store.selectedNodeIds.length > 0 ? [...store.selectedNodeIds] : [nodeId]
+      const newIds = []
 
       targetIds.forEach(id => {
         const originalNode = store.activeScript.nodes.find(n => n.id === id)
@@ -36,12 +39,17 @@ export function useNodeMenu() {
 
         const newNode = JSON.parse(JSON.stringify(originalNode))
         newNode.id = GenerateUUID()
-        newNode.position.x += 40
-        newNode.position.y += 40
+        newNode.position.x += GRAPH_GRID_SIZE
+        newNode.position.y += GRAPH_GRID_SIZE
         
         store.addNodeToActive(newNode)
         scriptHistory.recordAddNode(newNode)
+        newIds.push(newNode.id)
       })
+
+      if (newIds.length > 0) {
+        store.setSelectedNodes(newIds)
+      }
     },
     
     // Removes selected nodes and connected edges, recording undo history
@@ -276,6 +284,18 @@ export function useNodeMenu() {
         action: () => handlers.resetNode(node.id)
       },
       { separator: true },
+      ...(typeof copySelectedNodes === 'function' ? [{
+        label: count > 1 ? `Copy Selected (${count})` : 'Copy Node',
+        icon: Copy,
+        shortcut: 'Ctrl+C',
+        action: () => copySelectedNodes()
+      }] : []),
+      ...(typeof cutSelectedNodes === 'function' ? [{
+        label: count > 1 ? `Cut Selected (${count})` : 'Cut Node',
+        icon: Scissors,
+        shortcut: 'Ctrl+X',
+        action: () => cutSelectedNodes()
+      }] : []),
       { 
         label: duplicateLabel, 
         icon: Copy, 
@@ -340,6 +360,19 @@ export function useNodeMenu() {
       }
     ]
 
+    if (typeof pasteNodes === 'function') {
+      items.push(
+        { separator: true },
+        {
+          label: 'Paste',
+          icon: ClipboardPaste,
+          shortcut: 'Ctrl+V',
+          disabled: workspaceStore.clipboard?.type !== 'graph_nodes',
+          action: () => pasteNodes()
+        }
+      )
+    }
+
     contextMenu.value = {
       visible: true,
       x: event.clientX,
@@ -368,6 +401,19 @@ export function useNodeMenu() {
       }
     ]
 
+    if (typeof pasteNodes === 'function') {
+      items.push(
+        { separator: true },
+        {
+          label: 'Paste',
+          icon: ClipboardPaste,
+          shortcut: 'Ctrl+V',
+          disabled: workspaceStore.clipboard?.type !== 'graph_nodes',
+          action: () => pasteNodes()
+        }
+      )
+    }
+
     contextMenu.value = {
       visible: true,
       x: event.clientX,
@@ -386,6 +432,9 @@ export function useNodeMenu() {
     openMenu,
     openGroupMenu,
     openBackgroundMenu,
-    closeMenu
+    closeMenu,
+    copySelectedNodes,
+    cutSelectedNodes,
+    pasteNodes
   }
 }

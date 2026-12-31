@@ -174,6 +174,12 @@ export default class RuntimeLoader {
                     ui: { ...defSettings.ui, ...userSettings.ui },
                     camera: { ...defSettings.camera, ...userSettings.camera },
                     grid: { ...defSettings.grid, ...userSettings.grid },
+                    audio: {
+                        master: { volume: 100, isMute: false, ...defSettings.audio?.master, ...userSettings.audio?.master },
+                        background: { volume: 100, isMute: false, ...defSettings.audio?.background, ...userSettings.audio?.background },
+                        sfx: { volume: 100, isMute: false, ...defSettings.audio?.sfx, ...userSettings.audio?.sfx },
+                        voice: { volume: 100, isMute: false, ...defSettings.audio?.voice, ...userSettings.audio?.voice }
+                    },
                     resources: normalizeRuntimeResources(userSettings.resources)
                 }
             },
@@ -237,12 +243,17 @@ export default class RuntimeLoader {
                 gravity: sceneSettings.physics?.gravity ?? 1200,
                 drag: sceneSettings.physics?.drag ?? 5
             },
-            camera: projSettings.camera, 
+            camera: sceneSettings.camera ?? projSettings.camera, 
             grid: projSettings.grid,
             showRulers: sceneSettings.showRulers ?? false,
             ui: projSettings.ui,
+            audio: projSettings.audio,
             resources: projSettings.resources
         };
+
+        if (game.audioSystem && typeof game.audioSystem.applyDefaults === 'function') {
+            game.audioSystem.applyDefaults(projSettings.audio);
+        }
     }
 
     _initScriptLibrary(world, scripts) {

@@ -38,6 +38,10 @@ export class SettingsSyncHandler {
         if (payload.tickRate !== undefined) {
             this.ctx.world.settings.tickRate = payload.tickRate;
         }
+        if (payload.audio && typeof payload.audio === 'object') {
+            this.ctx.world.settings.audio = payload.audio;
+            this.ctx.game?.audioSystem?.applyDefaults?.(payload.audio);
+        }
         if (payload.resources) {
             const current = normalizeRuntimeResources(this.ctx.world.settings.resources);
             this.ctx.world.settings.resources = normalizeRuntimeResources({
@@ -67,6 +71,10 @@ export class SettingsSyncHandler {
 
         if (payload.physics) Object.assign(this.ctx.world.settings.physics, payload.physics);
         if (payload.worldBounds) Object.assign(this.ctx.world.settings.worldBounds, payload.worldBounds);
+        if (payload.camera) {
+            if (!this.ctx.world.settings.camera) this.ctx.world.settings.camera = {};
+            Object.assign(this.ctx.world.settings.camera, payload.camera);
+        }
         if (payload.world) {
             if (!this.ctx.world.settings.world) this.ctx.world.settings.world = {};
             Object.assign(this.ctx.world.settings.world, payload.world);

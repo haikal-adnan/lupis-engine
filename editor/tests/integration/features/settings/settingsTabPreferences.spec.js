@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import SettingsTabPreferences from '@settings/projects/layouts/section/SettingsTabPreferences.vue';
 
-import { useTheme } from '@composables/composables.js';
+import { useTheme, useMobileEditor } from '@composables/composables.js';
 import { useProjectStore } from '@projects/projects.js';
 
 describe('SettingsTabPreferences Integration', () => {
@@ -19,7 +19,9 @@ describe('SettingsTabPreferences Integration', () => {
       name: 'Test Project',
       settings: {
         codeEditor: { zoom: 100 },
-        showRulers: true
+        showRulers: true,
+        ui: { active: true, showUIBorder: true, smartGuides: true },
+        grid: { visible: true, snap: false, width: 32, height: 32, color: '#ffffff', opacity: 0.1 }
       }
     };
   });
@@ -64,5 +66,55 @@ describe('SettingsTabPreferences Integration', () => {
     await toggleBtn.trigger('click');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(toggleBtn.attributes('data-theme')).toBe('light');
+  });
+
+  it('disables the three touch checkboxes when authoringMobileMode is disable while keeping In-Page Preview active', async () => {
+    const { mobilePrefs } = useMobileEditor();
+    mobilePrefs.authoringMobileMode = 'disable';
+    mobilePrefs.inPagePreview = false;
+
+    const wrapper = mount(SettingsTabPreferences);
+
+    const inPageInput = wrapper.find('[data-testid="settings-inpage-preview-checkbox"] input[type="checkbox"]');
+    expect(inPageInput.exists()).toBe(true);
+    expect(inPageInput.attributes('disabled')).toBeUndefined();
+    await inPageInput.setValue(true);
+    expect(mobilePrefs.inPagePreview).toBe(true);
+
+    const ids = [
+      'preferences-mobile-one-finger-pan',
+      'preferences-mobile-large-handles',
+      'preferences-mobile-tap-connect'
+    ];
+
+    for (const id of ids) {
+      const input = wrapper.find(`[data-testid="${id}"] input[type="checkbox"]`);
+      expect(input.attributes('disabled')).toBeDefined();
+    }
+
+    mobilePrefs.authoringMobileMode = 'active';
+    await wrapper.vm.$nextTick();
+
+    for (const id of ids) {
+      const input = wrapper.find(`[data-testid="${id}"] input[type="checkbox"]`);
+      expect(input.attributes('disabled')).toBeUndefined();
+    }
+  });
+
+  it('renders Grid & Guides controls (grid, rulers, UI bounds, smart guides) and Reset Local Preferences', async () => {
+    const projectStore = useProjectStore();
+    const wrapper = mount(SettingsTabPreferences);
+
+    expect(wrapper.find('[data-testid="settings-section-grid-guides"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="preferences-grid-visible-toggle"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="preferences-grid-snap-toggle"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="preferences-show-rulers-toggle"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="preferences-show-ui-bounds-toggle"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-smart-guides-checkbox"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="preferences-reset-local-btn"]').exists()).toBe(true);
+
+    const smartGuidesInput = wrapper.find('[data-testid="settings-smart-guides-checkbox"] input[type="checkbox"]');
+    await smartGuidesInput.setValue(false);
+    expect(projectStore.project.settings.ui.smartGuides).toBe(false);
   });
 });

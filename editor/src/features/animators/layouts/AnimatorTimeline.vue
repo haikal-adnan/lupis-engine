@@ -105,7 +105,7 @@
         </PropertyRow>
 
         <!-- Source Crop Thumbnail Preview -->
-        <div class="flex gap-2.5 my-2.5 p-2 rounded-lg border border-border/60 bg-muted/20 items-center">
+        <div class="flex gap-2.5 my-2.5 p-2 rounded-lg border border-border bg-muted/20 items-center">
           <BaseCropThumbnail 
             ref="cropThumbnailRef"
             :src="resolvedAssetUrl"

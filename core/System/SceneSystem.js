@@ -134,7 +134,7 @@ export default class SceneSystem {
 
         if (this.game.camera) {
             if (Config.ENGINE_MODE === "runtime") {
-                const camSettings = world.settings?.camera;
+                const camSettings = targetSceneData.settings?.camera || world.settings?.camera;
                 const camX = (camSettings?.x !== undefined && camSettings?.x !== null && !isNaN(camSettings.x))
                     ? Number(camSettings.x)
                     : rw / 2;

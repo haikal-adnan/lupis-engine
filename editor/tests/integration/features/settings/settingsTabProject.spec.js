@@ -65,9 +65,10 @@ describe('SettingsTabProject Integration', () => {
     expect(descTextarea.exists()).toBe(true);
     expect(descTextarea.element.value).toBe('Initial description');
 
-    const versionInput = wrapper.find('[data-testid="project-version-input"] input');
-    expect(versionInput.exists()).toBe(true);
-    expect(versionInput.element.value).toBe('1.0.0');
+    expect(wrapper.find('[data-testid="project-version-input"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="settings-section-tags"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="export-project-archive-btn"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-engine-override-nodes-btn"]').exists()).toBe(true);
 
     const syncText = wrapper.find('[data-testid="project-sync-indicator-text"]');
     expect(syncText.text()).toBe('Synced with Storage');
@@ -102,7 +103,8 @@ describe('SettingsTabProject Integration', () => {
     expect(wrapper.text()).toContain('Project name cannot be empty');
   });
 
-  it('updates project description and version reactively', async () => {
+  it('updates project description reactively and manages global tags', async () => {
+    projectStore.project.tags = ['Untagged', 'Player'];
     const wrapper = mount(SettingsTabProject);
 
     const descTextarea = wrapper.find('[data-testid="project-desc-input"] textarea');
@@ -110,10 +112,11 @@ describe('SettingsTabProject Integration', () => {
     expect(projectStore.project.description).toBe('New game concept description');
     expect(projectStore.syncStatus).toBe('dirty');
 
-    const versionInput = wrapper.find('[data-testid="project-version-input"] input');
-    await versionInput.setValue('2.0.0');
-    await versionInput.trigger('blur');
-    expect(projectStore.project.version).toBe('2.0.0');
+    const tagInput = wrapper.find('[data-testid="settings-tag-add-input"] input');
+    await tagInput.setValue('Enemy');
+    await tagInput.trigger('blur');
+    await wrapper.find('[data-testid="settings-tag-add-btn"]').trigger('click');
+    expect(projectStore.project.tags).toContain('Enemy');
   });
 
   it('manages custom thumbnail and falls back to scene snapshot when removed', async () => {

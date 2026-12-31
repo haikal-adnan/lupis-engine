@@ -103,7 +103,7 @@ const handleOpenSettings = () => {
 };
 
 const { isLoading } = useAppInit();
-const { isMobileLayout: isNarrowScreen } = useMobileEditor();
+const { isMobileLayout: isNarrowScreen, activeMobileTool, setMobileTool } = useMobileEditor();
 const { isInPagePreviewOpen, inPagePreviewUrl, closeInPagePreview } = usePreview();
 
 const {
@@ -144,6 +144,9 @@ watch(
     if (!currentTab) return;
 
     if (currentTab.type === 'diagram') {
+      if (activeMobileTool.value === 'move' || activeMobileTool.value === 'resize') {
+        setMobileTool('pan');
+      }
       const targetScript = scriptStore.getScriptById(newTabId);
       if (targetScript) {
         scriptStore.setActiveScript(targetScript);
