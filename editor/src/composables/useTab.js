@@ -1,14 +1,15 @@
 import { computed, markRaw } from 'vue'
 import { useWorkspaceStore } from '@workspaces/workspaces.js'
 import { useSceneStore } from '@scenes/scenes.js'
-import { Box, Grid, Network, LayoutTemplate, Film, Shapes, Code } from 'lucide-vue-next'
+import { Box, Grid, Network, LayoutTemplate, Film, Shapes, Code, Settings2, SlidersHorizontal } from 'lucide-vue-next'
 
 import { SceneHierarchy } from '@scenes/scenes.js'
 import { PropertyPanel } from '@inspectors/inspectors.js'
 import { CanvasView } from '@viewports/viewports.js'
 import { ShapePanel, TilemapPanel } from '@builders/builders.js'
-import { GraphPanel, VariablePanel, NodePanel, CodePanel } from '@nodes/nodes.js'
+import { GraphPanel, VariablePanel, VariableManagerPanel, NodePanel, CodePanel } from '@nodes/nodes.js'
 import { AnimatorClip, AnimatorHelper, AnimatorPanel } from '@animators/animators.js'
+import { ProjectSettingsPanel } from '@settings/settings.js'
 
 export function useTab() {
   const workspaceStore = useWorkspaceStore()
@@ -74,7 +75,7 @@ export function useTab() {
       right: markRaw(NodePanel),
       rightTitle: 'Node Settings',
       center: markRaw(GraphPanel),
-      showBottom: false,
+      showBottom: true,
       overlay: {
         showCoords: false,
         showGrid: false,
@@ -100,6 +101,22 @@ export function useTab() {
       center: markRaw(CodePanel),
       showBottom: false,
       overlay: null
+    },
+
+    settings: {
+      left: null,
+      right: null,
+      center: markRaw(ProjectSettingsPanel),
+      showBottom: false,
+      overlay: null
+    },
+
+    variables: {
+      left: null,
+      right: null,
+      center: markRaw(VariableManagerPanel),
+      showBottom: false,
+      overlay: null
     }
   }
 
@@ -110,7 +127,9 @@ export function useTab() {
     shape_editor: { icon: markRaw(Shapes), color: 'text-amber-500' },
     diagram: { icon: markRaw(Network), color: 'text-blue-500' },
     animator: { icon: markRaw(Film), color: 'text-rose-500' },
-    code_editor: { icon: markRaw(Code), color: 'text-cyan-500' }
+    code_editor: { icon: markRaw(Code), color: 'text-cyan-500' },
+    settings: { icon: markRaw(Settings2), color: 'text-muted-foreground' },
+    variables: { icon: markRaw(SlidersHorizontal), color: 'text-amber-500' }
   }
 
   const tabs = computed(() => {

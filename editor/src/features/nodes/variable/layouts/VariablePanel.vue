@@ -24,14 +24,14 @@
               <div class="flex items-center bg-muted/50 p-0.5 rounded-md border border-border flex-1">
                 <button 
                   @click="activeScope = 'All'" data-testid="variable-panel-scope-all-btn"
-                  class="flex-1 py-1 text-[10px] font-medium rounded transition-all text-center"
+                  class="flex-1 py-1 text-[10px] font-medium rounded transition-all text-center cursor-pointer"
                   :class="activeScope === 'All' ? 'bg-background text-foreground font-bold shadow-sm' : 'text-muted-foreground hover:text-foreground'"
                 >
                   All
                 </button>
                 <button 
                   @click="activeScope = 'Global'" data-testid="variable-panel-scope-global-btn"
-                  class="flex-1 py-1 text-[10px] font-medium rounded transition-all flex items-center justify-center gap-1"
+                  class="flex-1 py-1 text-[10px] font-medium rounded transition-all flex items-center justify-center gap-1 cursor-pointer"
                   :class="activeScope === 'Global' ? 'bg-background text-primary font-bold shadow-sm' : 'text-muted-foreground hover:text-foreground'"
                 >
                   <Globe class="w-3 h-3 text-sky-500" />
@@ -39,7 +39,7 @@
                 </button>
                 <button 
                   @click="activeScope = 'Local'" data-testid="variable-panel-scope-local-btn"
-                  class="flex-1 py-1 text-[10px] font-medium rounded transition-all flex items-center justify-center gap-1"
+                  class="flex-1 py-1 text-[10px] font-medium rounded transition-all flex items-center justify-center gap-1 cursor-pointer"
                   :class="activeScope === 'Local' ? 'bg-background text-primary font-bold shadow-sm' : 'text-muted-foreground hover:text-foreground'"
                 >
                   <FileCode class="w-3 h-3 text-amber-500" />
@@ -125,7 +125,7 @@
                     class="text-xs h-7" 
                   />
                   <div v-else class="text-[10px] text-muted-foreground italic px-1 py-0.5">
-                    Configure List/Map structure in Modal
+                    Configure List/Map structure in Variables tab
                   </div>
                 </div>
               </div>
@@ -137,16 +137,38 @@
           </div>
         </PropertySection>
 
-        <!-- Hide NodeLibrary if active tab is of type 'code_editor' -->
-        <NodeLibrary v-if="isGraphEditor" />
+        <PropertySection
+          v-if="isGraphEditor"
+          title="Scripts"
+          :showMenu="false"
+          :defaultOpen="true"
+          test-id="script-quick-switch-section"
+        >
+          <div v-if="scriptList.length > 0" class="flex flex-col gap-1.5 py-1">
+            <button
+              v-for="script in scriptList"
+              :key="script.id"
+              type="button"
+              data-testid="script-quick-switch-item"
+              :data-script-id="script.id"
+              class="w-full text-left px-3 py-2 rounded-lg border bg-card flex items-center justify-between gap-2 cursor-pointer"
+              :class="activeScriptId === script.id
+                ? 'border-primary bg-primary/10 text-foreground'
+                : 'border-border text-foreground hover:border-primary/50 hover:bg-muted/40'"
+              @click="openScript(script)"
+            >
+              <span class="text-xs font-medium truncate">{{ script.scriptId }}</span>
+              <span class="text-[10px] font-mono text-muted-foreground shrink-0">
+                {{ script.nodes?.length || 0 }} nodes
+              </span>
+            </button>
+          </div>
+          <div v-else class="text-xs text-muted-foreground text-center py-4 border border-dashed border-border rounded-lg select-none">
+            No scripts
+          </div>
+        </PropertySection>
       </div>
     </ScrollArea>
-
-    <VariableManagerModal
-      :is-open="isManagerOpen"
-      :initial-scope="modalScope"
-      @close="isManagerOpen = false"
-    />
   </div>
 </template>
 
@@ -161,8 +183,9 @@ import {
   BaseSelect,
   ScrollArea
 } from '@components/components.js';
-import { useVariableLogic, VariableManagerModal, NodeLibrary, useVariableConfig } from '@nodes/nodes.js';
+import { useVariableLogic, useVariableConfig } from '@nodes/nodes.js';
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
+import { useScriptStore } from '@scripts/useScriptStore.js';
 
 const props = defineProps({
   scope: { type: String, default: 'Local' },
@@ -171,13 +194,22 @@ const props = defineProps({
 });
 
 const workspaceStore = useWorkspaceStore();
+const scriptStore = useScriptStore();
 const { getVarColor } = useVariableConfig();
 
 const isGraphEditor = computed(() => workspaceStore.activeTab?.type !== 'code_editor');
+const scriptList = computed(() => scriptStore.scripts || []);
+const activeScriptId = computed(() => scriptStore.activeScript?.id || workspaceStore.activeTabId);
 
-const isManagerOpen = ref(false);
-const activeScope = ref('All'); 
-const modalScope = ref('Local');
+const openScript = (script) => {
+  workspaceStore.openTab({
+    id: script.id,
+    name: script.scriptId,
+    type: 'diagram'
+  });
+};
+
+const activeScope = ref('All');
 
 const globalLogic = useVariableLogic('Global');
 const localLogic = useVariableLogic('Local');
@@ -211,8 +243,7 @@ const handleValueUpdate = (item, newValue) => {
 };
 
 const openManager = (targetScope) => {
-  modalScope.value = targetScope === 'All' ? 'Local' : targetScope;
-  isManagerOpen.value = true;
+  workspaceStore.openVariableManagerTab(targetScope === 'All' ? 'Local' : targetScope);
 };
 
 const handleDragStart = (event, item) => {

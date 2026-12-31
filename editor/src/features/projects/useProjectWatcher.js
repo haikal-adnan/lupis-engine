@@ -45,8 +45,8 @@ export function useProjectWatcher() {
     'activeScript',
     'activeSceneId',
     'selectedEntityIds',
-    'isSettingsModalOpen',
     'isResizeModalOpen',
+    'variableManagerScope',
     'camera'
   ];
 

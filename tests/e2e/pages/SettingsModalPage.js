@@ -13,9 +13,7 @@ export class SettingsModalPage {
   }
 
   get modal() {
-    return this.page
-      .getByRole('dialog', { name: 'Project Settings' })
-      .or(this.page.getByTestId('editor-settings-modal'));
+    return this.page.getByTestId('project-settings-panel');
   }
 
   get projectMenuButton() {
@@ -52,11 +50,11 @@ export class SettingsModalPage {
   }
 
   get closeButton() {
-    return this.page.getByTestId('close-settings-modal-btn');
+    return this.page.locator('[data-tab-id="project_settings"] [data-testid="close-tab-button"]');
   }
 
   get contentHeaderTitle() {
-    return this.modal.locator('h3');
+    return this.modal.locator('h1');
   }
 
   get projectTabContent() {
@@ -181,8 +179,7 @@ export class SettingsModalPage {
   }
 
   async closeByEscape() {
-    await this.page.keyboard.press('Escape');
-    await expect(this.modal).toBeHidden();
+    await this.close();
   }
 
   async switchTab(tabId) {

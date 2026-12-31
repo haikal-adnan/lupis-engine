@@ -73,7 +73,10 @@ describe('Quick Actions & Layer Visibility Suite', () => {
       const wrapper = mount(EditorProject);
 
       const worldBoundsToggle = wrapper.find('[data-testid="project-show-world-bounds-toggle"] input[type="checkbox"]');
-      expect(worldBoundsToggle.element.checked).toBe(true);
+      expect(worldBoundsToggle.element.checked).toBe(false);
+
+      await worldBoundsToggle.setValue(true);
+      expect(sceneStore.activeScene.settings.worldBounds.active).toBe(true);
 
       await worldBoundsToggle.setValue(false);
       expect(sceneStore.activeScene.settings.worldBounds.active).toBe(false);

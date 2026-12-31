@@ -5,7 +5,8 @@ import { markRaw } from 'vue';
 import { useSceneStore } from '@scenes/scenes.js'; 
 
 const TAB_SPECIFIC_BOTTOM_TABS = {
-  animator: ['timeline']
+  animator: ['timeline'],
+  diagram: ['nodes']
 }
 
 export const useWorkspaceStore = defineStore('workspace', {
@@ -39,9 +40,9 @@ export const useWorkspaceStore = defineStore('workspace', {
     tilemapContext: { showOthers: true, opacity: 0.3, showGrid: true, marqueeMode: false },
 
     isResizeModalOpen: false, 
-    isSettingsModalOpen: false,
     isPlayMode: false,
     isPaused: false,
+    variableManagerScope: 'Local',
 
     activeTabId: 'scene',
     tabs: [
@@ -166,16 +167,21 @@ export const useWorkspaceStore = defineStore('workspace', {
       this.isResizeModalOpen = false;
     },
 
-    openSettingsModal() {
-      this.isSettingsModalOpen = true;
+    openProjectSettingsTab() {
+      this.openTab({
+        id: 'project_settings',
+        name: 'Project Settings',
+        type: 'settings'
+      });
     },
 
-    closeSettingsModal() {
-      this.isSettingsModalOpen = false;
-    },
-
-    toggleSettingsModal() {
-      this.isSettingsModalOpen = !this.isSettingsModalOpen;
+    openVariableManagerTab(scope = 'Local') {
+      this.variableManagerScope = scope;
+      this.openTab({
+        id: 'variable_manager',
+        name: 'Variables',
+        type: 'variables'
+      });
     },
 
     // Switches active tab and resets tab-specific bottom panels
@@ -200,6 +206,10 @@ export const useWorkspaceStore = defineStore('workspace', {
         if (specificTabs.includes(this.activeBottomTabId)) {
           this.isBottomBarOpen = false;
           this.activeBottomTabId = 'assets';
+        }
+        if (nextTab.type === 'diagram' && !['nodes', 'console'].includes(this.activeBottomTabId)) {
+          this.isBottomBarOpen = false;
+          this.activeBottomTabId = 'nodes';
         }
       }
 

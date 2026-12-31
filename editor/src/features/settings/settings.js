@@ -1,4 +1,4 @@
-export { default as EditorSettingsModal } from '@settings/projects/layouts/EditorSettingsModal.vue'
+export { default as ProjectSettingsPanel } from '@settings/projects/layouts/ProjectSettingsPanel.vue'
 export { default as SettingsContent } from '@settings/projects/layouts/SettingsContent.vue'
 export { default as SettingsSidebar } from '@settings/projects/layouts/SettingsSidebar.vue'
 

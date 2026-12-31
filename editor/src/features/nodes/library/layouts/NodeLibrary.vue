@@ -9,7 +9,7 @@
       
       <BaseButton 
         data-testid="node-library-open-modal-btn"
-        @click="isModalOpen = true"
+        @click="openNodesPanel"
         variant="outline"
         class="w-full justify-center gap-2 border-dashed border-2 hover:border-primary/50 hover:bg-primary/5 text-foreground hover:text-primary transition-colors"
       >
@@ -84,7 +84,7 @@
             data-testid="node-library-add-custom-node-btn"
             title="Add Custom Node directly to Graph"
           >
-            <span>+ Add Custom Node</span>
+            <span>Custom Script</span>
           </button>
         </div>
 
@@ -141,11 +141,6 @@
 
     </div>
   </PropertySection>
-
-  <NodeBlueprintModal 
-    :is-open="isModalOpen" 
-    @close="isModalOpen = false" 
-  />
 </template>
 
 <script setup>
@@ -153,14 +148,18 @@ import { ref, computed, unref } from 'vue';
 import { Component, Clock, X, Search, Plus } from 'lucide-vue-next';
 
 import { BaseButton, PropertySection } from '@components/components.js';
-import { NodeBlueprintModal } from '@nodes/nodes.js'; 
 import { useNodeBlueprint, useNodePreferences, useGraphEditor, createCustomNodeInstance } from '@nodes/nodes.js';
 import { useScriptHistory } from '@historys/historys.js';
 import { usePopAlert, useMobileEditor } from '@composables/composables.js';
+import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { GenerateUUID } from '@utils/utils.js';
 
-const isModalOpen = ref(false);
+const workspaceStore = useWorkspaceStore();
 const sidebarSearchQuery = ref('');
+
+const openNodesPanel = () => {
+  workspaceStore.setActiveBottomTab('nodes');
+};
 
 const { nodeGroups, onDragNode } = useNodeBlueprint();
 const { recentNodes, addToRecent } = useNodePreferences();

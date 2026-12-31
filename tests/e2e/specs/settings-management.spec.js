@@ -13,7 +13,7 @@ test.use({
 });
 
 test.describe('Project Settings & Preferences Management', () => {
-  test('opens settings modal, switches configuration tabs, and dismisses via escape shortcut', async ({ settingsModal }) => {
+  test('opens settings tab, switches configuration sections, and closes tab', async ({ settingsModal }) => {
     await settingsModal.openFromMenu();
     await expect(settingsModal.modal).toBeVisible();
     await expect(settingsModal.contentHeaderTitle).toHaveText('Project Info');
@@ -32,8 +32,8 @@ test.describe('Project Settings & Preferences Management', () => {
     await settingsModal.switchTab('project');
     await expect(settingsModal.contentHeaderTitle).toHaveText('Project Info');
 
-    // Dismiss modal via escape shortcut
-    await settingsModal.closeByEscape();
+    // Close settings tab
+    await settingsModal.close();
     await expect(settingsModal.modal).toBeHidden();
   });
 

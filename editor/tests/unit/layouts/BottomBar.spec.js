@@ -48,4 +48,24 @@ describe('BottomBar Layout Component', () => {
 
     expect(workspaceStore.isBottomBarOpen).toBe(false);
   });
+
+  it('shows only Nodes and Console tabs in diagram mode and resets when leaving', async () => {
+    workspaceStore.openTab({ id: 'script_1', name: 'MainScript', type: 'diagram' });
+
+    const wrapper = mount(BottomBar);
+
+    expect(wrapper.find('[data-testid="bottom-tab-nodes"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="bottom-tab-console"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="bottom-tab-assets"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="bottom-tab-scripts"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="bottom-tab-prefabs"]').exists()).toBe(false);
+    expect(workspaceStore.activeBottomTabId).toBe('nodes');
+
+    await wrapper.find('[data-testid="bottom-tab-nodes"]').trigger('click');
+    expect(workspaceStore.isBottomBarOpen).toBe(true);
+
+    workspaceStore.setActiveTab('scene');
+    expect(workspaceStore.isBottomBarOpen).toBe(false);
+    expect(workspaceStore.activeBottomTabId).toBe('assets');
+  });
 });

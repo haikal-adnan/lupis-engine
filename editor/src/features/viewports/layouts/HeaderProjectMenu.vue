@@ -140,7 +140,7 @@ function closeMenu() {
 
 function handleOpenSettings() {
   closeMenu();
-  workspaceStore.openSettingsModal();
+  workspaceStore.openProjectSettingsTab();
 }
 
 async function handleExportProject() {

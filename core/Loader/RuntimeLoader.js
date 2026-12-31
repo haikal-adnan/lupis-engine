@@ -232,7 +232,7 @@ export default class RuntimeLoader {
             tickRate: projSettings.tickRate,
             debug: projSettings.debug,
             backgroundColor: sceneSettings.backgroundColor ?? "#1a1a1a",
-            worldBounds: sceneSettings.worldBounds ?? { x1: -1920, x2: 1920, y1: -1080, y2: 1080, active: true },
+            worldBounds: sceneSettings.worldBounds ?? { x1: -1920, x2: 1920, y1: -1080, y2: 1080, active: false },
             physics: {
                 gravity: sceneSettings.physics?.gravity ?? 1200,
                 drag: sceneSettings.physics?.drag ?? 5

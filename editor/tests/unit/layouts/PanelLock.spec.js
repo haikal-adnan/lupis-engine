@@ -3,9 +3,8 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import LeftPanel from '@/layouts/parts/LeftPanel.vue'
 import RightPanel from '@/layouts/parts/RightPanel.vue'
-import EditorSettingsModal from '@settings/projects/layouts/EditorSettingsModal.vue'
 
-describe('Panel Locking and Modal Scroll Behavior', () => {
+describe('Panel Locking Behavior', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
@@ -66,22 +65,5 @@ describe('Panel Locking and Modal Scroll Behavior', () => {
     const scrollContainer = wrapper.find('.scrollbar-thin')
     expect(scrollContainer.classes()).toContain('overflow-y-auto')
     expect(scrollContainer.classes()).not.toContain('overflow-hidden')
-  })
-
-  it('EditorSettingsModal contains overscroll-none on backdrop and overscroll-contain on modal card', () => {
-    mount(EditorSettingsModal, {
-      props: {
-        isOpen: true
-      },
-      attachTo: document.body
-    })
-
-    const backdrop = document.body.querySelector('[data-testid="editor-settings-modal"]')
-    expect(backdrop).not.toBeNull()
-    expect(backdrop.classList.contains('overscroll-none')).toBe(true)
-
-    const modalCard = backdrop.querySelector('.max-w-\\[1100px\\]')
-    expect(modalCard).not.toBeNull()
-    expect(modalCard.classList.contains('overscroll-contain')).toBe(true)
   })
 })

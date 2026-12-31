@@ -17,9 +17,9 @@ export default class World {
         this.settings = {
             tickRate: 60,
             backgroundColor: "#222222",
-            worldBounds: { x: -1000, y: -1000, width: 2000, height: 2000, active: true },
+            worldBounds: { x: -1000, y: -1000, width: 2000, height: 2000, active: false },
             grid: {
-                width: 32, height: 32, color: "#ffffff", opacity: 0.1, visible: true, snap: true
+                width: 32, height: 32, color: "#ffffff", opacity: 0.1, visible: false, snap: true
             },
             ui: {
                 width: 1920, height: 1080, showUIBorder: true, active: true, smartGuides: true, visible: true

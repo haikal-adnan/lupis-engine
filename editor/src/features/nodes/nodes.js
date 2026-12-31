@@ -29,7 +29,7 @@ export { default as CodePanel } from '@nodes/graph/layouts/CodePanel.vue'
 
 export { useVariableLogic } from '@nodes/variable/composables/useVariableLogic.js'
 
-export { default as VariableManagerModal } from '@nodes/variable/layouts/VariableManagerModal.vue'
+export { default as VariableManagerPanel } from '@nodes/variable/layouts/VariableManagerPanel.vue'
 export { default as VariablePanel } from '@nodes/variable/layouts/VariablePanel.vue'
 
 export { useNodeBlueprint, createCustomNodeInstance } from '@nodes/library/composables/useNodeBlueprint.js'
@@ -43,7 +43,7 @@ export {
   overrideAllProjectNodes 
 } from '@nodes/library/composables/useNodeOverride.js'
 
-export { default as NodeBlueprintModal } from '@nodes/library/layouts/NodeBlueprintModal.vue'
+export { default as NodeBlueprintPanel } from '@nodes/library/layouts/NodeBlueprintPanel.vue'
 export { default as NodeLibrary } from '@nodes/library/layouts/NodeLibrary.vue'
 export { default as NodeListItem } from '@nodes/library/layouts/NodeListItem.vue'
 

@@ -27,7 +27,7 @@ export const sceneSchema = (data = {}, projectId = null) => {
         x2: Number(data.settings?.worldBounds?.x2 ?? 2880),
         y1: Number(data.settings?.worldBounds?.y1 ?? -540),
         y2: Number(data.settings?.worldBounds?.y2 ?? 1620),
-        active: data.settings?.worldBounds?.active ?? true,
+        active: data.settings?.worldBounds?.active ?? false,
       },
 
       colliders: {

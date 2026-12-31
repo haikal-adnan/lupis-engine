@@ -1,6 +1,7 @@
 // Project storage operations, directory scaffolding, and manifest synchronization.
 
 import { APP_STORAGE_DIR } from '@utils/constanta.js';
+import { buildProjectFromTemplate } from '@projects/templates/index.js';
 import {
   resetDirtyDocuments,
   markSceneDirty,
@@ -137,66 +138,75 @@ export function useProjectActions() {
     };
   };
 
-  // Scaffolds a new project directory in OPFS with default scene and layer hierarchies
-  const createProject = async ({ projectName, description = ""}) => {
+  // Scaffolds a new project directory in OPFS from the selected template
+  const createProject = async ({ projectName, description = "", templateId = "empty" }) => {
     const projectId = 'proj_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
     const projectsDir = await getUserProjectsDir();
     const newProjectDir = await projectsDir.getDirectoryHandle(projectId, { create: true });
     const scenesDir = await newProjectDir.getDirectoryHandle('scenes', { create: true });
     await newProjectDir.getDirectoryHandle('assets', { create: true });
-    await newProjectDir.getDirectoryHandle('prefabs', { create: true });
-    await newProjectDir.getDirectoryHandle('scripts', { create: true });
+    const prefabsDir = await newProjectDir.getDirectoryHandle('prefabs', { create: true });
+    const scriptsDir = await newProjectDir.getDirectoryHandle('scripts', { create: true });
     const workspacesDir = await newProjectDir.getDirectoryHandle('workspaces', { create: true });
 
-    const defaultSceneId = 'scene_main_' + Date.now();
+    const payload = buildProjectFromTemplate(templateId, {
+      projectId,
+      projectName,
+      description
+    });
 
-    const defaultSceneMeta = [{
-      id: defaultSceneId,
-      scriptId: 'Main_Scene',
-      projectId: projectId,
-      folderId: null
-    }];
+    const scenes = payload.scenes || [];
+    const prefabs = payload.prefabs || [];
+    const scripts = payload.scripts || [];
+    const assets = payload.assets || [];
+    const folders = payload.folders || [];
 
-    const defaultSceneData = {
-      id: defaultSceneId,
-      scriptId: 'Main_Scene',
-      entities: [],
-      layersWorld: [
-        { id: 'layer_world_default', scriptId: 'World_Layer', visible: true, locked: false }
-      ],
-      layersUI: [
-        { id: 'layer_ui_default', scriptId: 'UI_Layer', visible: true, locked: false }
-      ],
-      settings: { backgroundColor: '#1a1a1a' }
-    };
+    const sceneMetas = scenes.map((s) => ({
+      id: s.id,
+      scriptId: s.scriptId,
+      projectId,
+      folderId: s.folderId ?? null
+    }));
 
-    const newProjectData = {
-      id: projectId,
-      projectId: projectId,
-      name: projectName,
-      description: description,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      settings: {
-        initialSceneId: defaultSceneId,
-        tickRate: 60,
-        grid: { visible: true, snap: true, width: 32, height: 32, color: '#333333', opacity: 0.5 },
-        ui: { showUIBorder: true },
-        camera: { zoom: 1 },
-        debug: { active: true, position: 'top-right', width: 360, height: 220, maxLogs: 50 }
-      },
-      tags: ['Untagged']
-    };
+    const prefabMetas = prefabs.map((p) => ({
+      id: p.id,
+      scriptId: p.scriptId,
+      projectId,
+      folderId: p.folderId ?? null,
+      type: p.type
+    }));
 
-    await _writeJsonFile(newProjectDir, 'project.json', newProjectData);
-    await _writeJsonFile(workspacesDir, 'assets.json', []);
-    await _writeJsonFile(workspacesDir, 'scenes.json', defaultSceneMeta);
-    await _writeJsonFile(scenesDir, `${defaultSceneId}.json`, defaultSceneData);
-    await _writeJsonFile(workspacesDir, 'prefabs.json', []);
-    await _writeJsonFile(workspacesDir, 'scripts.json', []);
-    await _writeJsonFile(workspacesDir, 'folders.json', []);
+    const scriptMetas = scripts.map((s) => ({
+      id: s.id,
+      scriptId: s.scriptId,
+      projectId,
+      folderId: s.folderId ?? null,
+      type: s.type
+    }));
 
-    return newProjectData;
+    await _writeJsonFile(newProjectDir, 'project.json', payload.project);
+    await _writeJsonFile(workspacesDir, 'assets.json', assets);
+    await _writeJsonFile(workspacesDir, 'scenes.json', sceneMetas);
+    for (const scene of scenes) {
+      const { projectId: _p, folderId: _f, ...cleanScene } = scene;
+      await _writeJsonFile(scenesDir, `${scene.id}.json`, cleanScene);
+    }
+
+    await _writeJsonFile(workspacesDir, 'prefabs.json', prefabMetas);
+    for (const prefab of prefabs) {
+      const { projectId: _p, folderId: _f, ...cleanPrefab } = prefab;
+      await _writeJsonFile(prefabsDir, `${prefab.id}.json`, cleanPrefab);
+    }
+
+    await _writeJsonFile(workspacesDir, 'scripts.json', scriptMetas);
+    for (const script of scripts) {
+      const { projectId: _p, folderId: _f, ...cleanScript } = script;
+      await _writeJsonFile(scriptsDir, `${script.id}.json`, cleanScript);
+    }
+
+    await _writeJsonFile(workspacesDir, 'folders.json', folders);
+
+    return payload.project;
   };
 
   const updateProject = async (projectId, updateData) => {

@@ -59,7 +59,7 @@ export const DEFAULT_PROJECT_PAYLOAD = {
           x2: 1920,
           y1: -1080,
           y2: 1080,
-          active: true
+          active: false
         },
         physics: {
           gravity: 1200,

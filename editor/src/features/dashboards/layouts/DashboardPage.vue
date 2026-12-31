@@ -94,7 +94,8 @@ const handleCreateProject = async (projectData) => {
   try {
     const newProject = await createProject({
       projectName: projectData.name,
-      description: projectData.description
+      description: projectData.description,
+      templateId: projectData.templateId || 'empty'
     });
 
     await router.push(`/editor/${newProject.id}`);

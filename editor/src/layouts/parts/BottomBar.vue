@@ -33,7 +33,7 @@
 
 <script setup>
 import { markRaw, watch, computed } from 'vue'
-import { FolderOpen, Terminal, Library, ScrollText, Film } from 'lucide-vue-next'
+import { FolderOpen, Terminal, Library, ScrollText, Film, Component } from 'lucide-vue-next'
 import { useWorkspaceStore } from '@workspaces/workspaces.js';
 import { useFolderStore } from '@folders/folders.js';
 
@@ -42,6 +42,7 @@ import { ConsolePanel } from '@consoles/consoles.js'
 import { PrefabPanel } from '@prefabs/prefabs.js'
 import { ScriptPanel } from '@scripts/scripts.js'
 import { AnimatorTimeline } from '@animators/animators.js'
+import { NodeBlueprintPanel } from '@nodes/nodes.js'
 
 const emit = defineEmits(['update:component'])
 const workspaceStore = useWorkspaceStore()
@@ -52,7 +53,8 @@ const allTabDefinitions = {
   scripts: { id: 'scripts', label: 'Scripts', icon: ScrollText, component: markRaw(ScriptPanel) },
   console: { id: 'console', label: 'Console', icon: Terminal, component: markRaw(ConsolePanel) },
   prefabs: { id: 'prefabs', label: 'Prefabs', icon: Library, component: markRaw(PrefabPanel) },
-  timeline: { id: 'timeline', label: 'Timeline', icon: Film, component: markRaw(AnimatorTimeline) }
+  timeline: { id: 'timeline', label: 'Timeline', icon: Film, component: markRaw(AnimatorTimeline) },
+  nodes: { id: 'nodes', label: 'Nodes', icon: Component, component: markRaw(NodeBlueprintPanel) }
 }
 
 const visibleTabs = computed(() => {
@@ -60,6 +62,13 @@ const visibleTabs = computed(() => {
     return [
       allTabDefinitions.timeline,
       allTabDefinitions.assets
+    ]
+  }
+
+  if (workspaceStore.activeTab?.type === 'diagram') {
+    return [
+      allTabDefinitions.nodes,
+      allTabDefinitions.console
     ]
   }
 

@@ -67,7 +67,7 @@ export const projectSchema = (data = {}) => {
         height: Number(data.settings?.grid?.height ?? 32),
         color: data.settings?.grid?.color || '#ffffff',
         opacity: Number(data.settings?.grid?.opacity ?? 0.1),
-        visible: data.settings?.grid?.visible ?? true,
+        visible: data.settings?.grid?.visible ?? false,
         snap: data.settings?.grid?.snap ?? true       
       },
 

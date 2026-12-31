@@ -154,7 +154,7 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
     expect(runner._getNodeOutputValue(getNode, 'value')).toBe(-1);
   });
 
-  it('VariableManagerModal shows Set to Persist / Disable Persist and Persist badge only for Global variables', async () => {
+  it('VariableManagerPanel shows Persist option only for Global variables and omits Add Get/Set menu items', async () => {
     const globalVars = ref([
       { id: 'g1', name: 'bestScore', type: 'number', defaultValue: 0, isExposed: false, persist: false }
     ]);
@@ -166,9 +166,28 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
       if (target) target[key] = val;
     });
 
+    const scripts = [
+      { id: 's1', scriptId: 'PlayerScript', localVariables: localVars.value },
+      { id: 's2', scriptId: 'EnemyScript', localVariables: [] }
+    ];
+    const setActiveScript = vi.fn((s) => {
+      mockScriptStore.activeScript = s;
+    });
+    const mockScriptStore = {
+      scripts,
+      activeScript: scripts[0],
+      setActiveScript
+    };
+
     vi.resetModules();
     vi.doMock('@composables/composables.js', () => ({
       usePopAlert: () => ({ showPop: vi.fn() })
+    }));
+    vi.doMock('@workspaces/workspaces.js', () => ({
+      useWorkspaceStore: () => ({ variableManagerScope: 'Global' })
+    }));
+    vi.doMock('@scripts/useScriptStore.js', () => ({
+      useScriptStore: () => mockScriptStore
     }));
     vi.doMock('@nodes/nodes.js', () => ({
       useVariableConfig: () => ({
@@ -189,18 +208,15 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
         updateVariable,
         duplicateVariable: vi.fn(),
         deleteVariable: vi.fn(),
-        reorderVariables: vi.fn(),
-        addNodeToCanvas: vi.fn()
+        reorderVariables: vi.fn()
       })
     }));
 
-    const { default: VariableManagerModal } = await import('@nodes/variable/layouts/VariableManagerModal.vue');
-    const wrapper = mount(VariableManagerModal, {
-      props: { isOpen: false, initialScope: 'Global' },
+    const { default: VariableManagerPanel } = await import('@nodes/variable/layouts/VariableManagerPanel.vue');
+    const wrapper = mount(VariableManagerPanel, {
+      props: { initialScope: 'Global' },
       global: {
         stubs: {
-          Teleport: { template: '<div><slot /></div>' },
-          Transition: { template: '<div><slot /></div>' },
           TransitionGroup: { template: '<div><slot /></div>' },
           BaseDropdown: { template: '<div><slot name="trigger" /><slot :close="() => {}" /></div>' },
           BaseSearchInput: true,
@@ -212,7 +228,8 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
       }
     });
 
-    await wrapper.setProps({ isOpen: true });
+    expect(wrapper.find('[data-testid="variable-modal-add-get-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="variable-modal-add-set-btn"]').exists()).toBe(false);
 
     // Initially not persisted
     expect(wrapper.find('[data-testid="variable-modal-persist-badge"]').exists()).toBe(false);
@@ -223,7 +240,6 @@ describe('StorageContextHandler, Storage Nodes & Persistent Global Variables', (
     // Enable persist
     await persistBtn.trigger('click');
     expect(updateVariable).toHaveBeenCalledWith('g1', 'persist', true);
-    await wrapper.setProps({ initialScope: 'Global' });
     await wrapper.vm.$nextTick();
     expect(wrapper.find('[data-testid="variable-modal-persist-badge"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="variable-modal-persist-btn"]').text()).toBe('Disable Persist');

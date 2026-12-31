@@ -3,9 +3,12 @@
     data-testid="node-library-item"
     :data-node-type="item.type"
     :data-node-label="item.label"
+    :draggable="draggable"
+    @dragstart="$emit('dragstart', $event)"
     @click="isTouchDevice && $emit('add')"
     @dblclick="!isTouchDevice && $emit('add')"
-    class="group flex items-center gap-3 p-2.5 rounded-lg border border-transparent hover:border-border hover:bg-muted cursor-pointer transition-colors select-none"
+    class="group flex items-center gap-3 p-2.5 rounded-lg border border-transparent hover:border-border hover:bg-muted transition-colors select-none"
+    :class="draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'"
     title="Double-click or tap + to add to graph"
   >
     <div 
@@ -36,9 +39,10 @@ import { Plus } from 'lucide-vue-next';
 import { useMobileEditor } from '@composables/composables.js';
 
 defineProps({
-  item: Object
+  item: Object,
+  draggable: { type: Boolean, default: false }
 });
-defineEmits(['add']);
+defineEmits(['add', 'dragstart']);
 
 const { isPhoneDevice } = useMobileEditor();
 const isTouchDevice = computed(() => Boolean(isPhoneDevice.value));

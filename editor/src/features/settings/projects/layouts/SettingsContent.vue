@@ -1,42 +1,29 @@
 <template>
-  <div class="flex-1 flex flex-col min-w-0 bg-background">
-    <div class="h-12 sm:h-14 px-4 sm:px-6 md:px-8 border-b border-border flex items-center justify-between shrink-0 bg-background z-10">
-      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-        <component :is="activeTabInfo.icon" class="w-4 h-4 sm:w-5 sm:h-5 text-muted-foreground shrink-0" />
-        <div class="truncate">
-          <h3 class="text-xs sm:text-sm font-bold text-foreground truncate">{{ activeTabInfo.label }}</h3>
-        </div>
+  <main
+    ref="scrollContainer"
+    class="flex-1 min-w-0 h-full overflow-y-auto custom-scroll bg-background"
+  >
+    <div class="max-w-3xl mx-auto w-full px-6 py-8 lg:px-10 pb-24">
+      <div class="border-b border-border pb-5 mb-8">
+        <h1 class="text-2xl font-bold tracking-tight text-foreground">{{ activeTabInfo?.label }}</h1>
+        <p v-if="activeTabInfo?.desc" class="text-sm text-muted-foreground mt-1.5">{{ activeTabInfo.desc }}</p>
       </div>
-      <IconButton 
-        data-testid="close-settings-modal-btn"
-        ghost
-        tooltip="Close (Esc)"
-        aria-label="Close Settings"
-        @click="$emit('close')"
-      >
-        <X class="w-4 h-4" />
-      </IconButton>
-    </div>
 
-    <div class="flex-1 overflow-y-auto custom-scroll p-4 sm:p-6 md:p-8 overscroll-contain">
-      <div class="max-w-2xl mx-auto w-full">
-        <SettingsTabProject v-if="activeTabId === 'project'" :info="activeTabInfo" />
-        <SettingsTabPreferences v-else-if="activeTabId === 'preferences'" :info="activeTabInfo" />
-        <SettingsTabEngine v-else-if="activeTabId === 'engine'" :info="activeTabInfo" />
-        <SettingsTabPhysics v-else-if="activeTabId === 'physics'" :info="activeTabInfo" />
-        <SettingsTabGrid v-else-if="activeTabId === 'grid'" :info="activeTabInfo" />
-        <SettingsTabResources v-else-if="activeTabId === 'resources'" :info="activeTabInfo" />
-        <SettingsTabDebug v-else-if="activeTabId === 'debug'" :info="activeTabInfo" />
-        <SettingsTabPublish v-else-if="activeTabId === 'publish'" :info="activeTabInfo" />
-        <SettingsTabAbout v-else-if="activeTabId === 'about'" :info="activeTabInfo" />
-      </div>
+      <SettingsTabProject v-if="activeTabId === 'project'" :info="activeTabInfo" />
+      <SettingsTabPreferences v-else-if="activeTabId === 'preferences'" :info="activeTabInfo" />
+      <SettingsTabEngine v-else-if="activeTabId === 'engine'" :info="activeTabInfo" />
+      <SettingsTabPhysics v-else-if="activeTabId === 'physics'" :info="activeTabInfo" />
+      <SettingsTabGrid v-else-if="activeTabId === 'grid'" :info="activeTabInfo" />
+      <SettingsTabResources v-else-if="activeTabId === 'resources'" :info="activeTabInfo" />
+      <SettingsTabDebug v-else-if="activeTabId === 'debug'" :info="activeTabInfo" />
+      <SettingsTabPublish v-else-if="activeTabId === 'publish'" :info="activeTabInfo" />
+      <SettingsTabAbout v-else-if="activeTabId === 'about'" :info="activeTabInfo" />
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup>
-import { X } from 'lucide-vue-next';
-import { IconButton } from '@components/components.js';
+import { ref, watch } from 'vue';
 import {
   SettingsTabEngine,
   SettingsTabPhysics,
@@ -47,18 +34,27 @@ import {
   SettingsTabProject,
   SettingsTabPreferences,
   SettingsTabAbout
-} from '@settings/settings.js'
+} from '@settings/settings.js';
 
-defineProps({
+const props = defineProps({
   activeTabInfo: Object,
   activeTabId: String
 });
 
-defineEmits(['close']);
+const scrollContainer = ref(null);
+
+watch(
+  () => props.activeTabId,
+  () => {
+    if (scrollContainer.value) {
+      scrollContainer.value.scrollTop = 0;
+    }
+  }
+);
 </script>
 
 <style scoped>
-.custom-scroll { scrollbar-width: thin; scrollbar-color: rgba(156, 163, 175, 0.4) transparent; }
-.custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.custom-scroll::-webkit-scrollbar-thumb { background-color: rgba(156, 163, 175, 0.4); border-radius: 9999px; }
+.custom-scroll { scrollbar-width: thin; scrollbar-color: rgba(156, 163, 175, 0.35) transparent; }
+.custom-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+.custom-scroll::-webkit-scrollbar-thumb { background-color: rgba(156, 163, 175, 0.35); border-radius: 9999px; }
 </style>
