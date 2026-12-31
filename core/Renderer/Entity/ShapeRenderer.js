@@ -8,7 +8,7 @@ export default class ShapeRenderer {
         this.isWebGL2 = typeof WebGL2RenderingContext !== "undefined" && this.gl instanceof WebGL2RenderingContext;
 
         this.maxVerts = 8192;
-        this.floatsPerVert = 6; 
+        this.floatsPerVert = 16;
         this.data = new Float32Array(this.maxVerts * this.floatsPerVert);
         this.index = 0;
         this.currentProjection = null;
@@ -20,32 +20,95 @@ export default class ShapeRenderer {
 
     _createShader() {
         const gl = this.gl;
+        const hasDeriv = this.isWebGL2 || (typeof gl.getExtension === "function" && !!gl.getExtension("OES_standard_derivatives"));
+
         const vs = this.isWebGL2 ? `#version 300 es
             layout(location=0) in vec2 aPos;
             layout(location=1) in vec4 aColor;
+            layout(location=2) in vec2 aLocal;
+            layout(location=3) in vec4 aStrokeColor;
+            layout(location=4) in vec4 aParams;
             uniform mat4 uProjection;
             out vec4 vColor;
+            out vec2 vLocal;
+            out vec4 vStrokeColor;
+            out vec4 vParams;
             void main() {
                 vColor = aColor;
+                vLocal = aLocal;
+                vStrokeColor = aStrokeColor;
+                vParams = aParams;
                 gl_Position = uProjection * vec4(aPos, 0.0, 1.0);
             }` : `
             attribute vec2 aPos;
             attribute vec4 aColor;
+            attribute vec2 aLocal;
+            attribute vec4 aStrokeColor;
+            attribute vec4 aParams;
             uniform mat4 uProjection;
             varying vec4 vColor;
+            varying vec2 vLocal;
+            varying vec4 vStrokeColor;
+            varying vec4 vParams;
             void main() {
                 vColor = aColor;
+                vLocal = aLocal;
+                vStrokeColor = aStrokeColor;
+                vParams = aParams;
                 gl_Position = uProjection * vec4(aPos, 0.0, 1.0);
             }`;
 
+        const aaExpr = hasDeriv ? "max(fwidth(d), 1e-4)" : "0.001";
+        const sdfBody = `
+            if (vParams.w > 0.5) {
+                vec2 r = max(vParams.xy, vec2(1e-3));
+                float maxR = max(r.x, r.y);
+                vec2 rn = r / maxR;
+                vec2 q = (vLocal / maxR) / rn;
+                float k0 = length(q);
+                float k1 = length(q / rn);
+                // Normalized gradient ellipse SDF (reduces to length(vLocal) - r for circles).
+                float d = (k0 < 1e-4) ? -min(r.x, r.y) : (maxR * k0 * (k0 - 1.0) / max(k1, 1e-4));
+                float aa = ${aaExpr};
+                float halfAA = aa * 0.5;
+                float halfW = vParams.z;
+
+                float fillCov = 1.0 - smoothstep(-halfAA, halfAA, d);
+                vec4 col = vec4(vColor.rgb, vColor.a * fillCov);
+
+                if (halfW > 0.0 && vStrokeColor.a > 0.0) {
+                    float strokeCov = 1.0 - smoothstep(halfW - halfAA, halfW + halfAA, abs(d));
+                    float sA = vStrokeColor.a * strokeCov;
+                    float outA = sA + col.a * (1.0 - sA);
+                    vec3 outRGB = outA > 1e-5 ? (vStrokeColor.rgb * sA + col.rgb * col.a * (1.0 - sA)) / outA : vec3(0.0);
+                    col = vec4(outRGB, outA);
+                }
+
+                if (col.a < 0.001) discard;
+                OUT_COLOR = col;
+                return;
+            }
+            OUT_COLOR = vColor;`;
+
         const fs = this.isWebGL2 ? `#version 300 es
-            precision mediump float;
+            precision highp float;
             in vec4 vColor;
+            in vec2 vLocal;
+            in vec4 vStrokeColor;
+            in vec4 vParams;
             out vec4 outColor;
-            void main() { outColor = vColor; }` : `
+            void main() {${sdfBody.replaceAll("OUT_COLOR", "outColor")}
+            }` : `${hasDeriv ? "#extension GL_OES_standard_derivatives : enable\n" : ""}#ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             varying vec4 vColor;
-            void main() { gl_FragColor = vColor; }`;
+            varying vec2 vLocal;
+            varying vec4 vStrokeColor;
+            varying vec4 vParams;
+            void main() {${sdfBody.replaceAll("OUT_COLOR", "gl_FragColor")}
+            }`;
 
         const compile = (t, s) => { 
             const sh = gl.createShader(t); 
@@ -62,7 +125,10 @@ export default class ShapeRenderer {
         
         if (!this.isWebGL2) { 
             gl.bindAttribLocation(this.program, 0, "aPos"); 
-            gl.bindAttribLocation(this.program, 1, "aColor"); 
+            gl.bindAttribLocation(this.program, 1, "aColor");
+            gl.bindAttribLocation(this.program, 2, "aLocal");
+            gl.bindAttribLocation(this.program, 3, "aStrokeColor");
+            gl.bindAttribLocation(this.program, 4, "aParams");
         }
         
         gl.linkProgram(this.program);
@@ -83,6 +149,12 @@ export default class ShapeRenderer {
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
         gl.enableVertexAttribArray(1); 
         gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 8);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 24);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 32);
+        gl.enableVertexAttribArray(4);
+        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, stride, 48);
         
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         this.cache.bindVAO(null);
@@ -93,7 +165,56 @@ export default class ShapeRenderer {
         let i = this.index;
         d[i++] = x; d[i++] = y;
         d[i++] = color[0]; d[i++] = color[1]; d[i++] = color[2]; d[i++] = color[3];
+        d[i++] = 0; d[i++] = 0;
+        d[i++] = 0; d[i++] = 0; d[i++] = 0; d[i++] = 0;
+        d[i++] = 0; d[i++] = 0; d[i++] = 0; d[i++] = 0;
         this.index = i;
+    }
+
+    _pushSDFVertex(x, y, lx, ly, fillCol, strokeCol, rx, ry, halfStrokeW) {
+        const d = this.data;
+        let i = this.index;
+        d[i++] = x; d[i++] = y;
+        d[i++] = fillCol[0]; d[i++] = fillCol[1]; d[i++] = fillCol[2]; d[i++] = fillCol[3];
+        d[i++] = lx; d[i++] = ly;
+        d[i++] = strokeCol[0]; d[i++] = strokeCol[1]; d[i++] = strokeCol[2]; d[i++] = strokeCol[3];
+        d[i++] = rx; d[i++] = ry; d[i++] = halfStrokeW; d[i++] = 1;
+        this.index = i;
+    }
+
+    _pushSDFEllipse(cx, cy, rx, ry, fillCol, strokeCol, strokeW, rot, projection) {
+        const hasFill = fillCol && fillCol[3] > 0;
+        const hasStroke = strokeW > 0 && strokeCol && strokeCol[3] > 0;
+        if (rx <= 0 || ry <= 0 || (!hasFill && !hasStroke)) return;
+
+        this.setProjection(projection);
+        this._ensureCapacity(6);
+
+        const fCol = hasFill ? fillCol : [0, 0, 0, 0];
+        const sCol = hasStroke ? strokeCol : [0, 0, 0, 0];
+        const halfW = hasStroke ? strokeW * 0.5 : 0;
+        const camScale = Math.max(this.ctx.camera?.scale || 1, 0.01);
+        const pad = halfW + Math.max(2, 2 / camScale);
+        const qx = rx + pad;
+        const qy = ry + pad;
+
+        const cos = Math.cos(rot);
+        const sin = Math.sin(rot);
+        const x0 = cx + (-qx * cos - (-qy) * sin);
+        const y0 = cy + (-qx * sin + (-qy) * cos);
+        const x1 = cx + (qx * cos - (-qy) * sin);
+        const y1 = cy + (qx * sin + (-qy) * cos);
+        const x2 = cx + (-qx * cos - qy * sin);
+        const y2 = cy + (-qx * sin + qy * cos);
+        const x3 = cx + (qx * cos - qy * sin);
+        const y3 = cy + (qx * sin + qy * cos);
+
+        this._pushSDFVertex(x0, y0, -qx, -qy, fCol, sCol, rx, ry, halfW);
+        this._pushSDFVertex(x1, y1, qx, -qy, fCol, sCol, rx, ry, halfW);
+        this._pushSDFVertex(x2, y2, -qx, qy, fCol, sCol, rx, ry, halfW);
+        this._pushSDFVertex(x1, y1, qx, -qy, fCol, sCol, rx, ry, halfW);
+        this._pushSDFVertex(x3, y3, qx, qy, fCol, sCol, rx, ry, halfW);
+        this._pushSDFVertex(x2, y2, -qx, qy, fCol, sCol, rx, ry, halfW);
     }
 
     _ensureCapacity(vertexCount) {
@@ -145,18 +266,7 @@ export default class ShapeRenderer {
     }
 
     drawCircle(cx, cy, r, color = [1, 1, 1, 1], segments = 32, projection) {
-        if (color[3] <= 0) return;
-        this.setProjection(projection);
-
-        const step = (Math.PI * 2) / segments;
-        for (let i = 0; i < segments; i++) {
-            const a1 = i * step;
-            const a2 = (i + 1) * step;
-            this._ensureCapacity(3);
-            this._push(cx, cy, color);
-            this._push(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, color);
-            this._push(cx + Math.cos(a2) * r, cy + Math.sin(a2) * r, color);
-        }
+        this._pushSDFEllipse(cx, cy, r, r, color, null, 0, 0, projection);
     }
 
     _fillConvexPolygon(verts, color) {
@@ -171,13 +281,129 @@ export default class ShapeRenderer {
     }
 
     _strokePolyline(verts, color, thickness, proj, isClosed = false) {
-        if (verts.length < 2 || color[3] <= 0) return;
-        const len = isClosed ? verts.length : verts.length - 1;
-        
-        for (let i = 0; i < len; i++) {
-            const v1 = verts[i];
-            const v2 = verts[(i + 1) % verts.length];
-            this.drawLine(v1.x, v1.y, v2.x, v2.y, color, thickness, proj);
+        if (verts.length < 2 || color[3] <= 0 || thickness <= 0) return;
+
+        const pts = [];
+        for (let i = 0; i < verts.length; i++) {
+            const v = verts[i];
+            const prev = pts[pts.length - 1];
+            if (!prev || Math.hypot(v.x - prev.x, v.y - prev.y) >= 1e-4) {
+                pts.push(v);
+            }
+        }
+        if (isClosed && pts.length > 1) {
+            const first = pts[0];
+            const last = pts[pts.length - 1];
+            if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-4) {
+                pts.pop();
+            }
+        }
+
+        const n = pts.length;
+        if (n < 2) return;
+        const closed = isClosed && n >= 3;
+        const segCount = closed ? n : n - 1;
+
+        this.setProjection(proj);
+        const halfW = thickness * 0.5;
+        const miterLimit = 4.0;
+
+        const tx = new Float64Array(segCount);
+        const ty = new Float64Array(segCount);
+        for (let i = 0; i < segCount; i++) {
+            const a = pts[i];
+            const b = pts[(i + 1) % n];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const len = Math.hypot(dx, dy);
+            tx[i] = dx / len;
+            ty[i] = dy / len;
+        }
+
+        const joins = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const p = pts[i];
+            const hasPrev = closed || i > 0;
+            const hasNext = closed || i < n - 1;
+
+            if (!hasPrev) {
+                const nx = -ty[0] * halfW;
+                const ny = tx[0] * halfW;
+                joins[i] = {
+                    outLx: p.x + nx, outLy: p.y + ny,
+                    outRx: p.x - nx, outRy: p.y - ny
+                };
+            } else if (!hasNext) {
+                const pi = segCount - 1;
+                const nx = -ty[pi] * halfW;
+                const ny = tx[pi] * halfW;
+                joins[i] = {
+                    inLx: p.x + nx, inLy: p.y + ny,
+                    inRx: p.x - nx, inRy: p.y - ny
+                };
+            } else {
+                const pi = (i - 1 + segCount) % segCount;
+                const ni = i % segCount;
+                const ptx = tx[pi], pty = ty[pi];
+                const ntx = tx[ni], nty = ty[ni];
+                const pnx = -pty, pny = ptx;
+                const nnx = -nty, nny = ntx;
+
+                const bx = pnx + nnx;
+                const by = pny + nny;
+                const bLen = Math.hypot(bx, by);
+                const mx = bLen > 1e-4 ? bx / bLen : 0;
+                const my = bLen > 1e-4 ? by / bLen : 0;
+                const denom = mx * pnx + my * pny;
+
+                if (bLen > 1e-4 && denom > 1e-4 && (1 / denom) <= miterLimit) {
+                    const mLen = halfW / denom;
+                    const ox = mx * mLen;
+                    const oy = my * mLen;
+                    joins[i] = {
+                        inLx: p.x + ox, inLy: p.y + oy,
+                        inRx: p.x - ox, inRy: p.y - oy,
+                        outLx: p.x + ox, outLy: p.y + oy,
+                        outRx: p.x - ox, outRy: p.y - oy
+                    };
+                } else {
+                    const cross = ptx * nty - pty * ntx;
+                    const outerSign = cross > 0 ? -1 : 1;
+                    joins[i] = {
+                        inLx: p.x + pnx * halfW, inLy: p.y + pny * halfW,
+                        inRx: p.x - pnx * halfW, inRy: p.y - pny * halfW,
+                        outLx: p.x + nnx * halfW, outLy: p.y + nny * halfW,
+                        outRx: p.x - nnx * halfW, outRy: p.y - nny * halfW,
+                        bevel: {
+                            px: p.x, py: p.y,
+                            ax: p.x + pnx * halfW * outerSign,
+                            ay: p.y + pny * halfW * outerSign,
+                            bx: p.x + nnx * halfW * outerSign,
+                            by: p.y + nny * halfW * outerSign
+                        }
+                    };
+                }
+            }
+        }
+
+        for (let i = 0; i < segCount; i++) {
+            const s = joins[i];
+            const e = joins[(i + 1) % n];
+            this._ensureCapacity(6);
+            this._push(s.outLx, s.outLy, color);
+            this._push(s.outRx, s.outRy, color);
+            this._push(e.inLx, e.inLy, color);
+            this._push(e.inLx, e.inLy, color);
+            this._push(s.outRx, s.outRy, color);
+            this._push(e.inRx, e.inRy, color);
+
+            const bv = s.bevel;
+            if (bv) {
+                this._ensureCapacity(3);
+                this._push(bv.px, bv.py, color);
+                this._push(bv.ax, bv.ay, color);
+                this._push(bv.bx, bv.by, color);
+            }
         }
     }
 
@@ -225,13 +451,17 @@ export default class ShapeRenderer {
                 verts = offsets.map(([ox, oy]) => this._transformPoint(ox, oy, x, y, scaleX, scaleY, cos, sin));
             }
         } else if (type === "ellipse" || type === "circle") {
-            const segs = 32;
-            for (let i = 0; i < segs; i++) {
-                const ang = (i / segs) * Math.PI * 2;
-                const ox = (Math.cos(ang) * 0.5) + (0.5 - px);
-                const oy = (Math.sin(ang) * 0.5) + (0.5 - py);
-                verts.push(this._transformPoint(ox, oy, x, y, scaleX, scaleY, cos, sin));
-            }
+            const center = this._transformPoint(0.5 - px, 0.5 - py, x, y, scaleX, scaleY, cos, sin);
+            const rx = Math.abs(scaleX) * 0.5;
+            const ry = Math.abs(scaleY) * 0.5;
+            this._pushSDFEllipse(
+                center.x, center.y, rx, ry,
+                isFilled ? fillCol : null,
+                strokeW > 0 ? strokeCol : null,
+                strokeW > 0 ? strokeW : 0,
+                rot, proj
+            );
+            return;
         }
 
         if (isFilled && fillCol) this._fillConvexPolygon(verts, fillCol);
@@ -374,25 +604,14 @@ export default class ShapeRenderer {
                 if (pCenter && pEdge) {
                     const wCenter = toWorld(pCenter.x, pCenter.y);
                     const wEdge = toWorld(pEdge.x, pEdge.y);
-                    
                     const r = Math.hypot(wEdge.x - wCenter.x, wEdge.y - wCenter.y);
-                    
-                    let verts = [];
-                    const segs = elem.segments || 32;
-                    for (let i = 0; i < segs; i++) {
-                        const ang = (i / segs) * Math.PI * 2;
-                        verts.push({
-                            x: wCenter.x + Math.cos(ang) * r,
-                            y: wCenter.y + Math.sin(ang) * r
-                        });
-                    }
-                    
-                    if (canFill) {
-                        this._fillConvexPolygon(verts, fillCol);
-                    }
-                    if (strokeW > 0) {
-                        this._strokePolyline(verts, strokeCol, strokeW, proj, true);
-                    }
+                    this._pushSDFEllipse(
+                        wCenter.x, wCenter.y, r, r,
+                        canFill ? fillCol : null,
+                        strokeW > 0 ? strokeCol : null,
+                        strokeW > 0 ? strokeW : 0,
+                        0, proj
+                    );
                 }
             }
         }
@@ -458,16 +677,7 @@ export default class ShapeRenderer {
             else if (ds.tool === 'circle' && draftPts.length === 1) {
                 const pt = toWorld(draftPts[0].x, draftPts[0].y);
                 const r = Math.hypot(m.x - pt.x, m.y - pt.y);
-                
-                this.drawCircle(pt.x, pt.y, r, [0, 1, 0, 0.2], 32, proj);
-                
-                const ghostBorder = [];
-                const segs = 32;
-                for (let i = 0; i < segs; i++) {
-                    const ang = (i / segs) * Math.PI * 2;
-                    ghostBorder.push({ x: pt.x + Math.cos(ang) * r, y: pt.y + Math.sin(ang) * r });
-                }
-                this._strokePolyline(ghostBorder, [0, 0.8, 0, 0.8], 2, proj, true);
+                this._pushSDFEllipse(pt.x, pt.y, r, r, [0, 1, 0, 0.2], [0, 0.8, 0, 0.8], 2, 0, proj);
             }
         }
 
